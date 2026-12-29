@@ -218,6 +218,11 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'false')
   await page.goto('/#/settings/libraries')
   await page.getByLabel('Skip files and folders named').fill('*.part'); await page.getByRole('button', { name: 'Save' }).click(); await expect(page.getByRole('status')).toContainText('Saved')
+  await page.goto('/#/scene/9')
+  await page.locator('.rrow:visible').getByRole('button', { name: 'Find details', exact: true }).click()
+  const withoutKey = page.getByRole('dialog', { name: 'Find details' })
+  await expect(withoutKey).toContainText('add a database key in Settings under Metadata')
+  await withoutKey.getByRole('button', { name: 'Cancel' }).click()
   // Nothing was asked yet. With a key for the made-up service, one click fills in everything, and one takes it back.
   await page.goto('/#/settings/metadata')
   await page.getByRole('button', { name: 'Another database' }).click()
@@ -337,6 +342,122 @@ test('who is hidden among performers is one’s own setting, and the list says s
   await page.route('**/api/v1/me', async r => { if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 700)); await r.continue() })
   await page.goto('/#/settings/taste'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
   await context.close()
+})
+
+test('finds details from a scene page on a phone and undoes the date and cover together', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const page = await context.newPage()
+  const read = async () => (await page.request.get('/api/v1/scenes/9')).json()
+  const row = page.locator('.rrow:visible')
+  const find = row.getByRole('button', { name: 'Find details', exact: true })
+  const d = page.getByRole('dialog', { name: 'Find details' })
+  const search = async (words: string) => { await d.getByRole('textbox').fill(words); await d.getByRole('button', { name: 'Search', exact: true }).click() }
+  try {
+    await page.goto('/#/scene/9')
+    await expect(find).toBeVisible()
+    const before = await read()
+    expect(before.title).toBeTruthy(); expect(before.date).toBeNull()
+    await find.click()
+    await expect(d.getByRole('button', { name: 'Search', exact: true })).toBeEnabled()
+    await search('there is no scene by these words')
+    await expect(d.getByRole('status')).toHaveText(/Nothing found/)
+    await search('golden kites')
+    await expect(d.getByRole('button', { name: /^Compare A Field of Kites/ })).toHaveCount(2)
+    await d.getByRole('button', { name: 'Compare A Field of Kites', exact: true }).click()
+    await expect(d.getByRole('checkbox', { name: 'Title', exact: true })).not.toBeChecked()
+    await search('http://127.0.0.1:8651/scenes/kites')
+    const date = d.getByRole('checkbox', { name: 'Released', exact: true }), cover = d.getByRole('checkbox', { name: 'Cover', exact: true })
+    await expect(date).toBeChecked(); await expect(cover).not.toBeChecked()
+    await expect(d.getByRole('checkbox', { name: 'Title', exact: true })).not.toBeChecked()
+    await expect(d.getByText(/\d+ × \d+ px/)).toHaveCount(2)
+    await noSideScroll(page)
+    expect(await d.locator('.ebody').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+    for (const other of await d.getByRole('checkbox').all()) if (await other.isChecked()) await other.uncheck()
+    await date.check(); await cover.check()
+    await d.getByRole('button', { name: 'Take changes' }).click()
+    await expect(d).toHaveCount(0)
+    const after = await read()
+    expect(after.title).toBe(before.title); expect(after.date).toBe('2023-04-05'); expect(after.cover).not.toBe(before.cover)
+    await row.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(async () => { const s = await read(); return [s.date, s.cover] }).toEqual([before.date, before.cover])
+    await find.click(); await expect(d.getByRole('button', { name: 'Search', exact: true })).toBeEnabled()
+    await search('there is no scene by these words')
+    await expect(d.getByRole('status')).toHaveText(/Nothing found/)
+    await d.getByRole('button', { name: 'Cancel' }).click()
+  } finally { await context.close() }
+})
+
+test('finds performer details with a remote and undoes the field and photo together', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 1920, height: 1080 }, userAgent: 'Mozilla/5.0 (Android; TV) Chrome/130.0 Safari/537.36' })
+  const page = await context.newPage()
+  const read = async () => (await page.request.get('/api/v1/performers/1')).json()
+  const row = page.locator('.rrow:visible'), d = page.getByRole('dialog', { name: 'Find details' })
+  const find = row.getByRole('button', { name: 'Find details', exact: true })
+  const press = (key: string) => page.keyboard.press(key)
+  const open = async () => { await find.focus(); await press('Enter') }
+  try {
+    await page.goto('/#/performer/1')
+    await expect(find).toBeVisible()
+    const before = await read()
+    await open()
+    const birth = d.getByRole('checkbox', { name: 'Born', exact: true })
+    const eyes = d.getByRole('checkbox', { name: 'Eyes', exact: true })
+    const photo = d.getByRole('checkbox', { name: 'Photo', exact: true })
+    await expect(birth).toBeFocused(); await expect(birth).not.toBeChecked()
+    await expect(eyes).toBeChecked(); await expect(photo).not.toBeChecked()
+    await expect(d.getByText(/\d+ × \d+ px/)).toHaveCount(2)
+    // Keep only Eyes and Photo, using the remote from the first offered field.
+    const options = d.getByRole('checkbox')
+    for (const box of await options.all()) {
+      await expect(box).toBeFocused()
+      const label = await box.getAttribute('aria-label')
+      if (label === 'Photo' || (label !== 'Eyes' && await box.isChecked())) await press('Enter')
+      await press('ArrowDown')
+    }
+    const take = d.getByRole('button', { name: 'Take changes' })
+    if (!await take.evaluate(e => e === document.activeElement)) await press('ArrowRight')
+    await expect(take).toBeFocused(); await press('Enter')
+    await expect(d).toHaveCount(0)
+    const after = await read()
+    expect(after.birthdate).toBe(before.birthdate); expect(after.eye_color).toBe('Green'); expect(after.picture).not.toBe(before.picture)
+    await row.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(async () => { const p = await read(); return [p.eye_color, p.picture] }).toEqual([before.eye_color, before.picture])
+  } finally { await context.close() }
+})
+
+test('find details can retry and reviews an intervening edit before saving', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  const lookup = '**/api/v1/performers/4/look-up'
+  const d = page.getByRole('dialog', { name: 'Find details' }), eyes = d.getByRole('checkbox', { name: 'Eyes', exact: true })
+  const find = page.locator('.rrow:visible').getByRole('button', { name: 'Find details', exact: true })
+  const take = d.getByRole('button', { name: 'Take changes' })
+  let run: number | undefined
+  const headers = { origin: baseURL! }
+  try {
+    await page.route(lookup, r => r.fulfill({ status: 502, json: { error: { code: 'service_down', message: 'The database is down' } } }), { times: 1 })
+    await page.goto('/#/performer/4'); await find.click()
+    await expect(d.getByRole('alert')).toHaveText('The database is down')
+    await d.getByRole('button', { name: 'Search', exact: true }).click(); await expect(eyes).toBeChecked()
+    const edit = await page.request.patch('/api/v1/performers/4', { headers, data: { eye_color: 'Blue' } })
+    expect(edit.ok()).toBe(true); run = (await edit.json()).run
+    await take.click()
+    await expect(d.getByRole('status')).toContainText('The details changed')
+    await expect(eyes).not.toBeChecked()
+    await expect(d.getByRole('region', { name: 'Eyes', exact: true })).toContainText('Blue')
+    await d.getByRole('button', { name: 'Cancel' }).click()
+    await page.route(lookup, async r => {
+      const ms = await (await r.fetch()).json()
+      await r.fulfill({ json: ms.map((m: { found: { name: string } }) => ({
+        ...m, has_picture: false, found: { name: m.found.name.toUpperCase().replace(' ', '  '), aliases: [], links: [] },
+      })) })
+    }, { times: 1 })
+    await find.click()
+    await expect(d.getByRole('status')).toHaveText('Nothing differs.')
+    await expect(take).toHaveCount(0)
+  } finally {
+    if (run) expect((await page.request.post(`/api/v1/runs/${run}/undo`, { headers, data: {} })).ok()).toBe(true)
+    await context.close()
+  }
 })
 
 test('a performer is changed by hand, with a new photo, and it can all be undone', async ({ browser }) => {
@@ -757,7 +878,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
 
     if (!edits) {
       // The rest isn't there for someone who can only look, not in the menu either.
-      for (const n of [/^Add a moment/, 'Edit']) await expect(page.getByRole('button', { name: n })).toHaveCount(0)
+      for (const n of [/^Add a moment/, 'Edit', 'Find details']) await expect(page.getByRole('button', { name: n })).toHaveCount(0)
       await page.locator('.menub').first().click(); await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible()
       await expect(menu.getByRole('link', { name: /^Library/ })).toHaveCount(0)
       await page.goto('/#/tags'); await expect(page.locator('.tile').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Tidy up' })).toHaveCount(0)

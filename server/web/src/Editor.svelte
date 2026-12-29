@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, Problem, type Schemas } from './lib/api'
+  import { lookScene, sceneTexts, sceneTitle } from './lib/find-details'
   import Icon from './Icon.svelte'
   import Match from './Match.svelte'
   import Photo from './Photo.svelte'
@@ -13,7 +14,7 @@
   type Texts = 'title' | 'date' | 'code' | 'director' | 'details'
   const TEXTS: [Texts, string, boolean][] = [['title', 'Title', false], ['date', 'Released', false], ['details', 'About', true], ['code', 'Code', false], ['director', 'Director', false]]
   const start = () => ({
-    title: s.title === s.file?.path.split('/').pop()?.replace(/\.\w{2,4}$/, '') ? '' : s.title, date: s.date ?? '', code: s.code ?? '', director: s.director ?? '', details: s.details ?? '',
+    title: sceneTitle(s), date: s.date ?? '', code: s.code ?? '', director: s.director ?? '', details: s.details ?? '',
     studio: s.studio ? ({ pick: s.studio.id, name: s.studio.name } as Item) : null, performers: s.cast.map(p => ({ pick: p.id, name: p.name, picture: p.picture }) as Item),
     tags: s.tags.map(t => ({ pick: t.id, name: t.name }) as Item), links: [...s.links],
   })
@@ -25,13 +26,13 @@
 
   async function look(w?: string) {
     looking = true; wrong = ''
-    try { found = await api.post<Schemas['Looked']>(`/scenes/${s.id}/look-up`, { apply: false, ...(w ? { words: w } : {}) }) } catch (e) { wrong = (e as Error).message } finally { looking = false }
+    try { found = await lookScene(s.id, w) } catch (e) { wrong = (e as Error).message } finally { looking = false }
   }
   const none = (x: unknown) => x == null || x === '' || (Array.isArray(x) && !x.length)
   /** Fills what is empty from a match, and keeps the rest of it to offer. */
   function take(m: Schemas['Candidate']) {
     offer = m; got = {}
-    const from = m.service, their: Record<Texts, string | null | undefined> = { title: m.title, date: m.date, code: m.more.code, director: m.more.director, details: m.more.details }
+    const from = m.service, their = sceneTexts(m)
     for (const [k] of TEXTS) if (none(v[k]) && their[k]) { v[k] = their[k]!; got[k] = from }
     const st = m.more.studio
     if (!v.studio && st) { v.studio = st.here ? { pick: st.here.id, name: st.here.name, got: from } : { pick: { found: st.id }, name: st.name, got: from, fresh: true }; got.studio = from }
@@ -48,7 +49,7 @@
   }
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const undoField = (k: Texts) => { v[k] = (was[k] ?? '') as string; delete got[k] }
-  const their = (k: Texts) => offer && ({ title: offer.title, date: offer.date, code: offer.more.code, director: offer.more.director, details: offer.more.details })[k]
+  const their = (k: Texts) => offer && sceneTexts(offer)[k]
 
   async function save() {
     saving = true; wrong = bad = ''
