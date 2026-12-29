@@ -33,7 +33,7 @@
   const plain = (l: New[]): Choice[] => l.map(s => ({ scene: s.scene.id, people: {} }))
   const leave = (l: number[]) => save(async () => { await api.post('/new-scenes/leave', { scenes: l }); chosen = [] })
   const undo = (run: number, scenes?: number[]) => demo.matching ? undefined : save(() => api.post(`/runs/${run}/undo`, scenes ? { scenes } : {}))
-  const search = (s: New) => save(async () => { searching = s.scene.id; try { await api.post(`/new-scenes/${s.scene.id}/search`, { words: words[s.scene.id] ?? '' }) } finally { searching = null } })
+  const search = (s: New) => demo.matching ? tried() : save(async () => { searching = s.scene.id; try { await api.post(`/new-scenes/${s.scene.id}/search`, { words: words[s.scene.id] ?? '' }) } finally { searching = null } })
   const set = (new_files: Schemas['NewFiles']) => save(() => api.patch('/settings', { new_files }))
   const toggle = (i: number) => (chosen = chosen.includes(i) ? chosen.filter(x => x !== i) : [...chosen, i])
   const picked = $derived((all?.scenes ?? []).filter(s => chosen.includes(s.scene.id))), toFind = $derived(picked.filter(s => s.askable && ['new', 'nothing'].includes(s.state))), toAdd = $derived(picked.filter(s => ['ready', 'choice'].includes(s.state)))

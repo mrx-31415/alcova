@@ -78,7 +78,7 @@
   // Help shows an example among them, also on the line.
   const moments = $derived(demo.moments ?? s?.moments_list ?? []); let shown1 = false
   $effect(() => { const l = demo.moments, v = view; untrack(() => { if (v && s && (l || shown1)) { v.marks(l ?? s.moments_list); shown1 = !!l } }) })
-  function mark(id?: number) { if (demo.moments) return tried(); const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
+  function mark(id?: number) { if (demo.moments) { if (!id) { demo.adding = { at: view?.video.currentTime ?? 0, tag: null }; tried() } return } const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
   // A quick one asks only for its tag, and the video goes on afterwards if it was playing.
   let quick = $state<{ at: number; playing: boolean } | null>(null)
   function quickly() { const v = view?.video; if (!v || quick || marking || editing) return; quick = { at: v.currentTime, playing: !v.paused }; v.pause() }
@@ -187,7 +187,7 @@
         {#if moments.length}<div class="mgrid">{#each moments as m, i (m.id)}<div class="mk" class:now={i === now} class:example={m.id === EXAMPLE}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (!demo.moments && innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section></div>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
-      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
+      {#if demo.adding}<MomentEditor scene={s.id} at={demo.adding.at} length={s.duration ?? null} close={() => (demo.adding = null)} />{:else if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
       {#if quick}<QuickMoment scene={s.id} at={quick.at} close={goOn} done={m => { goOn(); marked(m) }} more={first => { marking = { at: quick!.at, first }; quick = null }} />{/if}
       {#if shown === 'about'}<div role="tabpanel" id="part-about" aria-labelledby="tab-about">
       {#if s.details}<section><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}

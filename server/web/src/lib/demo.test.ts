@@ -9,6 +9,6 @@ test('the example for matching mixes up two that are near each other, and tells 
 })
 test('an example moment is put among those that are there, by time', () => {
   const there = [{ id: 1, seconds: 10, title: 'A' }, { id: 2, seconds: 90, title: 'B' }], it = moments(there, 100)
-  expect(it.some).toEqual(there); expect(it.more.map(m => m.title)).toEqual(['A', 'Your moment', 'B'])
-  const none = moments([], 100); expect(none.some).toHaveLength(2); expect(none.more.every(m => m.id < 0)).toBe(true)
+  expect(it.some).toEqual(there); expect(it.more(45).map(m => m.title)).toEqual(['A', 'Your moment', 'B'])
+  const none = moments([], 100); expect(none.some).toHaveLength(2); expect(none.more(45).every(m => m.id < 0)).toBe(true)
 })

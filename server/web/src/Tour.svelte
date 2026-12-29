@@ -71,6 +71,7 @@
     let settled = 0
     const follow = () => {
       frame = requestAnimationFrame(follow)
+      raise()
       if (!s) { if (hole) hole = null; return }
       let el = help && !tour.busy ? seen(s.at) : null
       if (el && coming(el)) el = null
@@ -82,13 +83,25 @@
     untrack(follow)
     return () => { over = true; cancelAnimationFrame(frame) }
   })
+  /** What opens last is on top, so this goes on top of a window that opened. */
+  let under: Element | null = null
+  function raise() {
+    const it = document.querySelector('dialog:popover-open')
+    if (it && it !== under) { root?.hidePopover(); root?.showPopover(); go?.focus({ preventScroll: true }) }
+    under = it
+  }
   /** A panel that is still sliding in. */
   const coming = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return performance.now() - since < 3000 && !!el.closest('#side,#menu') && (r.top >= innerHeight || r.bottom <= 0 || r.left >= innerWidth || r.right <= 0) }
   /** There has to be room for what is said, below it. On a phone the video stays at the top and covers what is under it. */
   function settle(el: HTMLElement) {
     const r = el.getBoundingClientRect(), side = el.closest('#side')
     // Only the filters move, not the page behind them.
-    if (side) { side.scrollBy({ top: r.top + r.height / 2 - innerHeight * .44 }); return }
+    if (side) {
+      // What was chosen stays at the top of them.
+      const bar = side.querySelector('.top'), below = bar && !bar.contains(el) ? bar.getBoundingClientRect().bottom + 14 : 0
+      side.scrollBy({ top: Math.min(r.top + r.height / 2 - innerHeight * .44, r.top - below) }); return
+    }
+    if (el.closest('dialog')) { if (el.closest('.ebody')) el.scrollIntoView({ block: 'center' }); return }
     if (pinned(el)) return
     if (r.top < innerHeight * .36 || r.bottom > innerHeight - 260) scrollBy({ top: r.height < innerHeight * .3 ? r.top - innerHeight * .4 : r.top - 90 })
     // However large the video is, what is under it comes out all the way.
@@ -106,15 +119,15 @@
     if (over()) return
     const r = el.getBoundingClientRect(), y = base == null ? 0 : scrollY - base
     hand = { x: r.left + Math.min(r.width / 2, 120), y: r.top + r.height / 2 + y, down: false }
-    await wait(440); if (over()) return
+    await wait(950); if (over()) return
     hand = { ...hand, down: true }
-    await wait(140); if (over()) return
+    await wait(220); if (over()) return
     if (a.type != null) {
       const box = el as HTMLInputElement
-      for (let n = 1; n <= a.type.length; n++) { box.value = a.type.slice(0, n); box.dispatchEvent(new Event('input', { bubbles: true })); if (n < 9) await wait(25); if (over()) return }
+      for (let n = 1; n <= a.type.length; n++) { box.value = a.type.slice(0, n); box.dispatchEvent(new Event('input', { bubbles: true })); if (n < 14) await wait(75); if (over()) return }
     } else if (!a.show) el.click()
     hand = { ...hand, down: false }
-    await tick(); await wait(150)
+    await tick(); await wait(a.type != null ? 700 : 500)
   }
   /** On to the next stop. What leads there is done the way one would do it oneself. Another press doesn't wait for that. */
   async function next() {
@@ -146,6 +159,7 @@
     const side = m ?? (r.height > 120 ? r : null)
     if (side && side.right + 22 + W < innerWidth - 16) { x = side.right + 22; y = r.top }
     else if (y + H > innerHeight - 16) y = (m?.top ?? r.top) - H - 20
+    if (s.above && r.top - H - 20 >= 16) y = r.top - H - 20
     if (y < 16 && y + H > r.top) y = r.top - H - 20 >= 16 ? r.top - H - 20 : 16
     const p = { x: Math.max(16, Math.min(x, innerWidth - W - 16)), y: Math.max(16, Math.min(y, innerHeight - H - 16)) + off }
     if (Math.abs(open.x - h.x) + Math.abs(open.y - (h.y - off)) > .5) open = { x: h.x, y: h.y - off }
@@ -173,6 +187,7 @@
         <div aria-live="polite"><h2 id="tour-title">{stop.title}</h2><p id="tour-says">{stop.says}</p></div>
         <div class="tnav">{#if !last}<button class="quiet" onclick={end}>Skip</button>{/if}<small>{tour.at} of {stops.length}</small><button class="go" bind:this={go} onclick={next}>{last ? 'Done' : 'Next'}</button></div></div>
       {#if hand}<i class="hand" class:down={hand.down} style="left:{hand.x}px;top:{hand.y}px" aria-hidden="true"></i>{/if}
+      {#if tour.busy}<small class="hurry" aria-hidden="true">{points ? 'Click' : 'Tap'} anywhere to skip ahead</small>{/if}
     {:else}<div class="offer3"><div class="tip3" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-says">
         <h2 id="tour-title">Take a quick look around?</h2><p id="tour-says">{COUNT[stops.length]} stops, less than a minute. You can stop at any point.</p>
         <div class="tnav"><button class="quiet" onclick={end}>Skip</button><button class="go" bind:this={go} onclick={() => tour.at++}>Show me</button></div></div></div>{/if}
@@ -183,14 +198,15 @@
   .tour { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: none; color: var(--ink); pointer-events: none; } .tour > :global(*) { pointer-events: auto; }
   /* In the page, so that it can't come apart from what it lights, also while a phone moves its own bars. */
   .tour.page { position: absolute; inset: auto; left: 0; height: 0; overflow: visible; }
-  .busy .hole { transition-duration: .3s; }
+  .busy .hole { transition: all .7s cubic-bezier(.4, .1, .2, 1); }
+  .hurry { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50%; padding: 9px 16px; border-radius: 20px; background: var(--bg2); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px #0008; font-size: 14px; white-space: nowrap; pointer-events: none !important; animation: comes .3s .6s both; }
   .busy .tip3 { opacity: 0; pointer-events: none; }
-  .hand { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: color-mix(in srgb, #fff 78%, transparent); box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0009, 0 6px 20px #000a; pointer-events: none !important; transition: left .4s cubic-bezier(.3, .7, .2, 1), top .4s cubic-bezier(.3, .7, .2, 1), scale .15s; animation: comes .2s both; }
+  .hand { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: color-mix(in srgb, #fff 78%, transparent); box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0009, 0 6px 20px #000a; pointer-events: none !important; transition: left .7s cubic-bezier(.4, .1, .2, 1), top .7s cubic-bezier(.4, .1, .2, 1), scale .15s; animation: comes .2s both; }
   .hand.down { scale: .72; } .hand.down::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 3px var(--accent); animation: rings .45s ease-out both; }
   @keyframes rings { to { scale: 2.4; opacity: 0; } }
   .shield { position: fixed; inset: 0; } .dark { background: #000a; animation: comes .3s both; }
-  .hole { position: absolute; border-radius: 18px; box-shadow: 0 0 0 200vmax #000a, 0 0 0 2px var(--accent); transition: all .45s cubic-bezier(.2, .8, .2, 1); pointer-events: none !important; }
-  .tip3 { position: absolute; width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: calc(20px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line), 0 24px 60px #0008; transition: left .45s cubic-bezier(.2, .8, .2, 1), top .45s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
+  .hole { position: absolute; border-radius: 18px; box-shadow: 0 0 0 200vmax #000a, 0 0 0 2px var(--accent); transition: all .7s cubic-bezier(.3, .3, .2, 1); pointer-events: none !important; }
+  .tip3 { position: absolute; width: min(340px, calc(100vw - 32px)); padding: 20px; border-radius: calc(20px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line), 0 24px 60px #0008; transition: left .7s cubic-bezier(.3, .3, .2, 1), top .7s cubic-bezier(.3, .3, .2, 1), opacity .3s; }
   h2 { font-stretch: var(--tight); font-weight: 800; font-size: 25px; line-height: 1.1; margin: 0 0 8px; text-wrap: balance; } p { margin: 0; color: var(--dim); text-wrap: pretty; }
   .tnav { display: flex; align-items: center; gap: 6px; margin-top: 16px; } small { color: var(--dim); font-variant-numeric: tabular-nums; }
   .go { min-height: 44px; margin-left: auto; padding: 0 22px; border-radius: calc(22px * var(--rs)); background: var(--accent); color: var(--on); font-weight: 700; } .quiet { min-height: 44px; margin-left: -12px; padding: 0 12px; border-radius: calc(22px * var(--rs)); color: var(--dim); font-weight: 600; } .quiet:hover { color: var(--ink); background: var(--up); }

@@ -4,10 +4,11 @@ type Shown = {
   /** New scenes, as if one of one's own had just come in */ matching: { all: Schemas['NewScenes']; pick: number; own: boolean; pictures: Record<number, string> } | null
   /** Duplicates, as if there was a smaller copy of one */ duplicates: { got: Schemas['Duplicates']; said: string } | null
   /** The moments of a scene, with some that aren't there */ moments: Schemas['Moment'][] | null
+  /** The window that adds a moment is open, at this time and with this tag */ adding: { at: number; tag: number | null } | null
 }
 /** What help shows on a page in place of what is there. It is only ever shown: while help is open, nothing is sent that changes anything. */
-export const demo = $state<Shown>({ matching: null, duplicates: null, moments: null })
-export const clear = () => { demo.matching = demo.duplicates = demo.moments = null }
+export const demo = $state<Shown>({ matching: null, duplicates: null, moments: null, adding: null })
+export const clear = () => { demo.matching = demo.duplicates = demo.moments = demo.adding = null }
 export const EXAMPLE = -9
 const named = (c: Card, lines = c.height) => [c.studio?.name, c.title, lines && `${lines}p`].filter(Boolean).join('.').replace(/[^\p{L}\p{N}.]+/gu, '.') + '.mp4'
 const page = (limit: number) => api.post<Schemas['Page']>('/scenes/query', { filter: null, sort: 'created_at', desc: true, limit }).then(p => p.items)
@@ -53,8 +54,9 @@ export async function duplicates(): Promise<Twice | null> {
 }
 
 /** The moments that are there, or two that aren't if there are none, and one more that is added. */
-export function moments(there: Schemas['Moment'][], length: number) {
+export function moments(there: Schemas['Moment'][], length: number, name = 'Your moment') {
   const at = (id: number, share: number, title: string): Schemas['Moment'] => ({ id, seconds: Math.round(length * share), title })
+  const added = (seconds: number) => ({ id: EXAMPLE, seconds, title: name })
   const some = there.length ? there : [at(EXAMPLE - 1, .2, 'Beginning'), at(EXAMPLE - 2, .7, 'The best part')]
-  return { some, more: [...some, at(EXAMPLE, .45, 'Your moment')].toSorted((a, b) => a.seconds - b.seconds) }
+  return { some, more: (seconds: number) => [...some, added(seconds)].toSorted((a, b) => a.seconds - b.seconds) }
 }
