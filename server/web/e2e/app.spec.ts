@@ -3693,7 +3693,7 @@ test('a plugin suggests scenes for a tag, and only who looks at them puts it on'
   await expect(main.getByText('It has to pass an exam first')).toBeVisible(); await expect(main.getByRole('button', { name: 'Find scenes' })).toHaveCount(0)
   why = 'ok'; await page.reload(); await expect(main.getByText('No scene gets the tag until you say so')).toBeVisible(); await shot('find-start')
   await press(main.getByRole('button', { name: 'Find scenes' })); await expect(page.getByRole('region', { name: 'Looking' })).toBeVisible(); expect(goes[0]).toEqual({ run: 7 }); await shot('find-looks')
-  await expect(one.getByRole('heading')).toHaveText(`${tag.name}?`, { timeout: 15000 }); await expect(left).toHaveText('4 to look at'); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`); await expect(button('Add tag')).toBeEnabled(); await expect(button('Undo')).toBeDisabled(); await shot('find-asks')
+  await expect(one.getByRole('heading')).toHaveText(`${tag.name}?`, { timeout: 15000 }); await expect(left).toHaveText('4 to look at'); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`); await expect(button('Add tag')).toBeEnabled(); await expect(button('Undo')).toBeDisabled(); await whole(page.getByAltText(/^The scene at/)); await shot('find-asks')
   // The tag goes on, and off again.
   await press(button('Add tag')); await expect(left).toHaveText('3 to look at'); await expect.poll(() => has(ids[0])).toBe(true)
   await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect(left).toHaveText('4 to look at'); expect(await has(ids[0])).toBe(false); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`)
