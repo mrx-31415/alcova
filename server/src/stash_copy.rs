@@ -39,6 +39,7 @@ pub struct Copying {
     /** For `/runs/{id}/undo` */ pub run: Option<i64>,
     pub counts: Option<Brought>, pub error: Option<String>,
     /** What stayed in Stash, in plain words */ pub left_out: Vec<String>,
+    /** How many comparisons with Stash were made, each over all values of one kind. Nothing differed, or there would be no copy */ #[serde(default)] pub checks: Option<usize>,
     pub at: i64,
     /** When it started what it does now */ #[serde(default)] pub since: i64,
     /// What happens afterwards is arranged. A choice made later has to arrange it itself.
@@ -346,7 +347,7 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let (run, counts, _) = merged?;
     work::step(a, job, "adding the copy", Some(took.elapsed().as_secs_f64()), Some(&format!("{} new scenes, {} here already", counts.scenes.new, counts.scenes.existing)));
     let left_out = left_out(report, &counts);
-    show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; n.phase = Some("finishing".into()); });
+    show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; n.checks = Some(report.checks); n.phase = Some("finishing".into()); });
     let took = std::time::Instant::now();
     a.names_changed()?;
     a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: json!({"plan": run, "only": "plan", "sync": false}), priority: 40, delay_s: 0 }).map(drop))?;

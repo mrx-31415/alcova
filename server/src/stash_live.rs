@@ -378,7 +378,26 @@ fn folders_with(s: &Saved, found: Vec<(String, usize, usize)>) -> Vec<FolderChec
 }
 fn plugin_tags(all: BTreeMap<String, i64>) -> Vec<PluginTags> { all.into_iter().map(|(plugin, tags)| PluginTags { plugin, tags }).collect() }
 
+/// A folder nobody said anything about yet may be called something else here, as when Stash runs in a container. Told by
+/// a few of the files Stash has in each.
+fn guess_folders(s: &mut Saved, roots: Vec<(String, Vec<(String, u64)>)>, places: &[PathBuf]) {
+    let until = Instant::now() + Duration::from_secs(4);
+    for (root, files) in roots {
+        if s.folders.iter().any(|f| f.stash == root) { continue; }
+        let inside: Vec<(String, u64)> = files.iter().filter_map(|(p, n)| Some((p.get(root.len() + 1..)?.replace('\\', "/"), *n))).collect();
+        if inside.is_empty() || crate::stash_pictures::holds(std::path::Path::new(&root), &inside) { continue; }
+        if let Some(d) = crate::stash_pictures::folder_with(places, &inside, until) { s.folders.push(Mapping { stash: root, here: d.display().to_string(), copy: true }); }
+    }
+}
+
 fn from_file(s: &Saved, d: &std::path::Path) -> Result<StashPreview> {
+    let mut s = s.clone();
+    let roots: Vec<(String, Vec<(String, u64)>)> = stash::some_files(&db::read_only(d)?)?.into_iter().map(|(r, l)| (r, l.into_iter().map(|(p, n)| (p, n as u64)).collect())).collect();
+    // Videos kept beside Stash's own files are found at once, before large disks are gone through.
+    let near: Vec<PathBuf> = d.ancestors().skip(1).take(2).filter(|p| p.parent().is_some()).map(PathBuf::from).collect();
+    guess_folders(&mut s, roots.clone(), &near);
+    guess_folders(&mut s, roots, &crate::stash_pictures::PLACES.map(PathBuf::from));
+    let s = &s;
     let o = stash::Options { database: d.into(), pictures: s.pictures_folder(), keep: Default::default(), known: Default::default(), map: s.map(), leave: s.leave.clone(), owner: String::new() };
     let l = stash::look(&o)?;
     let c = db::read_only(d)?;
@@ -428,14 +447,9 @@ fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
     let files: Vec<(&str, u64)> = some["data"]["findScenes"]["scenes"].as_array().into_iter().flatten().flat_map(|x| x["files"].as_array().into_iter().flatten())
         .filter_map(|f| Some((f["path"].as_str()?, f["size"].as_u64().or_else(|| f["size"].as_str()?.parse().ok())?))).collect();
     let root_of = |p: &str| roots.iter().enumerate().filter(|(_, r)| p.starts_with(r.as_str()) && p[r.len()..].starts_with(['/', '\\'])).max_by_key(|(_, r)| r.len()).map(|(i, _)| i);
-    // A folder nobody said anything about yet may be called something else here, as when Stash runs in a container.
     let mut s = s.clone();
-    let until = Instant::now() + Duration::from_secs(4);
-    for (i, r) in roots.iter().enumerate().filter(|(_, r)| s.folders.iter().all(|f| f.stash != **r)).collect::<Vec<_>>() {
-        let mine: Vec<(String, u64)> = files.iter().filter(|(p, _)| root_of(p) == Some(i)).map(|(p, n)| (p[r.len() + 1..].replace('\\', "/"), *n)).collect();
-        if mine.is_empty() || crate::stash_pictures::holds(std::path::Path::new(r), &mine) { continue; }
-        if let Some(d) = crate::stash_pictures::folder_with(&crate::stash_pictures::PLACES.map(PathBuf::from), &mine, until) { s.folders.push(Mapping { stash: r.clone(), here: d.display().to_string(), copy: true }); }
-    }
+    let inside = roots.iter().enumerate().map(|(i, r)| (r.clone(), files.iter().filter(|(p, _)| root_of(p) == Some(i)).map(|(p, n)| (p.to_string(), *n)).collect())).collect();
+    guess_folders(&mut s, inside, &crate::stash_pictures::PLACES.map(PathBuf::from));
     let map = s.map();
     let mut found: Vec<(String, usize, usize)> = roots.iter().map(|r| (r.clone(), 0, 0)).collect();
     for (p, size) in &files {

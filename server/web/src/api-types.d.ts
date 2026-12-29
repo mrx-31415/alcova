@@ -2493,6 +2493,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for Stash's database file where Stash and containers usually keep it, for when Stash doesn't run any more. The one used last comes first */
+        post: operations["files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/find": {
         parameters: {
             query?: never;
@@ -4114,6 +4131,8 @@ export interface components {
         Copying: {
             /** Format: int64 */
             at: number;
+            /** @description How many comparisons with Stash were made, each over all values of one kind. Nothing differed, or there would be no copy */
+            checks?: number | null;
             counts?: components["schemas"]["Brought"] | null;
             done: number;
             error?: string | null;
@@ -5002,6 +5021,8 @@ export interface components {
             rests_until?: number | null;
         };
         Inside: {
+            /** @description Databases directly in it, such as Stash's. Whole addresses */
+            databases: string[];
             /** @description Whole addresses */
             folders: string[];
             path: string;
@@ -7481,6 +7502,22 @@ export interface components {
             /** Format: int64 */
             count: number;
             what: string;
+        };
+        StashFile: {
+            /**
+             * Format: int64
+             * @description When it was changed last
+             */
+            changed_at: number;
+            /**
+             * @description For `PUT /stash`
+             * @example /srv/stash/stash-go.sqlite
+             */
+            path: string;
+            /** Format: int64 */
+            scenes: number;
+            /** @description Its Stash is too old: it has to be updated and started once first */
+            too_old: boolean;
         };
         StashFound: {
             /** @description For `PUT /stash` */
@@ -14375,6 +14412,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashFile"][];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

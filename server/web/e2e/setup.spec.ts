@@ -181,6 +181,44 @@ test('a new server brings a Stash library along: found, copied while the setup g
   } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
 })
 
+test('a Stash that no longer runs is brought along from its database file, and what came over is kept', async ({ browser }) => {
+  test.slow()
+  const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), base = 'http://127.0.0.1:8653', lib = join(at, 'home/.stash')
+  mkdirSync(join(at, 'data')); for (const d of ['videos', 'blobs']) cpSync(`test-library/${d}`, join(lib, d), { recursive: true, preserveTimestamps: true })
+  cpSync('test-library/stash.sqlite', join(lib, 'stash-go.sqlite')); writeFileSync(join(lib, 'notes.sqlite'), 'not a database')
+  let said = ''
+  const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653'], { env: { ...process.env, HOME: join(at, 'home') } }); server.stdout.on('data', d => { said += d })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  try {
+    await expect.poll(() => said).toMatch(/#\/setup\/\S+/)
+    const wrong: string[] = []; page.on('pageerror', e => wrong.push(e.message))
+    const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 20_000 }), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    const fits = async (shot = '') => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page); if (shot && process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${shot}-${width}.png`, fullPage: true }) } await page.setViewportSize({ width: 390, height: 844 }) }
+    const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    await page.route('**/stash/find', r => r.fulfill({ json: [] }))
+    // The computer this runs on may have a Stash of its own, which is none of this test's business.
+    await page.route('**/stash/files', async r => { const a = await r.fetch(); await r.fulfill({ response: a, json: (await a.json()).filter((f: { path: string }) => f.path.startsWith(at)) }) })
+    await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
+    // Whoever moves has a password from the start, like anyone else.
+    await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await press('Get started')
+    await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); await press("My Stash doesn't run any more"); await title("Choose Stash's database")
+    const found = page.getByRole('group', { name: 'Databases of Stash' }); await expect(found.getByRole('button')).toHaveCount(1, { timeout: 20_000 }); await expect(found.getByRole('button')).toContainText(join(lib, 'stash-go.sqlite')); await expect(found.getByRole('button')).toContainText(/\d+ videos, last changed/); await fits('file')
+    // Another can be looked for. One that isn't Stash's says so.
+    await press('Choose another file'); await page.getByLabel('Folder on the server').fill(lib); await press('Open'); await expect(page.getByRole('button', { name: 'Use this folder' })).toHaveCount(0); await fits('browse')
+    await page.getByRole('button', { name: /^notes\.sqlite/ }).click(); await expect(page.getByRole('alert')).toBeVisible(); await press('Cancel')
+    await found.getByRole('button').click(); await title('Found your library')
+    // Its videos have another name here than in Stash, and are found beside its database without asking.
+    await expect(page.getByText(`Here it is ${join(lib, 'videos')}. 100 of 100 files tried are there`)).toBeVisible(); await expect(page.getByRole('group', { name: 'Covers and photos' })).toContainText(join(lib, 'blobs'), { timeout: 20_000 }); await fits('found')
+    await press('Copy my library'); await title('And after that?'); await expect(page.getByRole('radio', { name: 'Move over for good' })).toBeChecked(); await expect(page.getByRole('radio', { name: 'Sync both ways' })).toBeDisabled(); await press('Continue'); await title('When new videos arrive')
+    await expect.poll(async () => (await ask('/stash')).left != null, { timeout: 60_000 }).toBe(true)
+    await press('Back'); await title('Your library is here'); const table = page.getByRole('table', { name: 'What came over' }); await expect(table.getByRole('row', { name: /^Scenes/ })).toContainText('150'); await expect(page.getByText(/^Every value was compared with Stash, in \d+ comparisons, and nothing differed\.$/)).toBeVisible(); await fits('report')
+    // It stays under Settings, also now that Stash is left for good.
+    expect(await page.evaluate(async () => (await fetch('/api/v1/server/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"step":null}' })).ok)).toBe(true); await page.goto(base + '/#/settings/stash'); await page.reload()
+    await expect(page.getByText('Alcova is the only home now')).toBeVisible(); await page.getByText('What came over, and what stayed in Stash').click(); await expect(table).toBeVisible(); await fits('kept')
+    expect(readFileSync(join(lib, 'stash-go.sqlite')).equals(readFileSync('test-library/stash.sqlite'))).toBe(true); expect(wrong).toEqual([])
+  } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
+})
+
 // What the others count on from the next test, without trying it all: a key for the made-up database, and one look at the files.
 if (process.env.SHORT_START) test('the library is made ready for the others', async ({ playwright, baseURL }) => {
   const api = await playwright.request.newContext({ baseURL, storageState: 'test-results/signed-in.json', extraHTTPHeaders: { origin: baseURL! } })

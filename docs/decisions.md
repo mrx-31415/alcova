@@ -312,8 +312,14 @@ a full disk, or a Stash folder that can't be read, leaves the connection as it w
 Alcova can make its own. Stash's ids and the values both last agreed on stay, so connecting the same Stash again carries on instead of
 copying everything twice. Syncing is off then, because Stash may have changed a lot. What still differs is shown before, not refused:
 someone who is done with Stash may not care. Clips of moments are the exception to copying: Alcova makes its own unless told to copy, so
-the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready. Moving in one step during setup, from Stash's database file, is still done from the
-command line.
+the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready.
+
+## Moving from Stash's database file is the same copy, without an address (2026-12-29)
+For someone whose Stash is gone, the setup was going to run the command line's move as a job of its own. The copy already reads the
+same file through the same mapping and comparison, can be stopped and undone, and keeps Stash's ids. So the setup only got a way to
+choose the file, and there is one kind of copy. The file is looked for where Stash and containers keep it, for a few seconds, and only
+read. Stash's kind of database can't be opened in a folder shared read-only, so there it is read as it stands, unless changes still wait
+in a file beside it: then it says to stop Stash first. The command line stays for moving without a browser.
 
 ## Stash's covers and photos stay where they are until Alcova moves for good (2026-12-27)
 The copy used to ask Stash for a backup with every picture in it. Stash says nothing until such a file is ready, which takes a large

@@ -69,6 +69,16 @@ pub fn here(map: &[(String, String)], path: &str) -> String {
 }
 const ROOTS: &str = "SELECT path FROM folders WHERE parent_folder_id IS NULL AND zip_file_id IS NULL ORDER BY path";
 
+/// Stash's own folders, each with a few files from all over it: their paths there and their sizes.
+pub fn some_files(c: &Connection) -> Result<Vec<(String, Vec<(String, i64)>)>> {
+    list(c, ROOTS)?.into_iter().map(|root| {
+        let some = c.prepare("SELECT d.path||'/'||f.basename,f.size FROM files f JOIN video_files v ON v.file_id=f.id JOIN folders d ON d.id=f.parent_folder_id
+            WHERE f.zip_file_id IS NULL AND (d.path=?1 OR substr(d.path,1,length(?1)+1)=?1||'/') ORDER BY (f.id*7919)%10007 LIMIT 100")?
+            .query_map([&root], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok((root, some))
+    }).collect()
+}
+
 /// What is there and what would go wrong. Changes nothing.
 pub fn look(o: &Options) -> Result<Look> {
     let c = db::read_only(&o.database)?;
@@ -81,12 +91,9 @@ pub fn look(o: &Options) -> Result<Look> {
     for (what, sql) in [("scenes", "scenes"), ("performers", "performers"), ("studios", "studios"), ("tags", "tags"), ("markers", "scene_markers"), ("files", "video_files"), ("pictures", "blobs"), ("saved filters", "saved_filters"), ("plays", "scenes_view_dates")] {
         l.counts.insert(what, one(&c, &format!("SELECT count(*) FROM {sql}"))?);
     }
-    for root in list(&c, ROOTS)? {
+    // A few files from all over a folder tell whether it is the right one.
+    for (root, some) in some_files(&c)? {
         let to = here(&o.map, &root);
-        // A few files from all over the folder tell whether it is the right one.
-        let some: Vec<(String, i64)> = c.prepare("SELECT d.path||'/'||f.basename,f.size FROM files f JOIN video_files v ON v.file_id=f.id JOIN folders d ON d.id=f.parent_folder_id
-            WHERE f.zip_file_id IS NULL AND (d.path=?1 OR substr(d.path,1,length(?1)+1)=?1||'/') ORDER BY (f.id*7919)%10007 LIMIT 100")?
-            .query_map([&root], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let found = some.iter().filter(|(p, size)| std::fs::metadata(here(&o.map, p)).is_ok_and(|m| m.len() as i64 == *size)).count();
         if found * 10 < some.len() * 9 {
             l.warnings.push(format!("Only {found} of {} files tried are in {to}. If the folder has another name here, say so with --map {root}=/its/name/here", some.len()));
