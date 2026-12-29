@@ -58,6 +58,6 @@ export function sorted(r: Sorted, name: string, other: string): string[] {
     const n = (f: (c: Sorted['groups'][0]['cells'][0]) => boolean) => g.cells.filter(f).reduce((a, c) => a + c.n, 0), all = n(() => true)
     if (!all) return []
     const parts = SIDES.map(s => [n(c => c.answer === s), words[s]] as const).filter(p => p[0]).map(p => `${p[0]} ${p[1]}`).join(', ')
-    return [`${g.part === 'check' ? 'Taken at random from what it is most sure of' : 'Chosen because they are hard'}: ${parts}. What shows it could be seen in ${n(c => !['neither', 'unsure'].includes(c.evidence))} of ${all}.`]
+    return [`${g.part === 'check' ? 'Taken at random from its shortlist' : 'Chosen because they are hard'}: ${parts}. What shows it could be seen in ${n(c => !['neither', 'unsure'].includes(c.evidence))} of ${all}.`]
   })
 }

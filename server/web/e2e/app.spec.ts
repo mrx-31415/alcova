@@ -3654,7 +3654,7 @@ test('someone tells two things apart that look alike, without hearing why a pict
   // Left and come back to, it goes on.
   await press(page.getByRole('button', { name: 'Go on later' })); await expect(card).toContainText('1 of 3 pictures'); await press(card.getByRole('button', { name: 'Go on' })); await expect(where).toHaveText('2 of 3')
   for (const n of [2, 3]) { await expect(where).toHaveText(`${n} of 3`); await say('Both', 'Both') }
-  await expect(main).toContainText('Taken at random from what it is most sure of: 1 Kites, 1 Balls. What shows it could be seen in 1 of 2.'); await expect(main).toContainText('It learns nothing from these answers'); expect(said).toEqual([['peer', 'unsure'], ['both', 'both'], ['both', 'both']]); await shot('compare-done')
+  await expect(main).toContainText('Taken at random from its shortlist: 1 Kites, 1 Balls. What shows it could be seen in 1 of 2.'); await expect(main).toContainText('It learns nothing from these answers'); expect(said).toEqual([['peer', 'unsure'], ['both', 'both'], ['both', 'both']]); await shot('compare-done')
 })
 
 test('a plugin’s list: look through it, and change one', async ({ page }, info) => {
