@@ -351,6 +351,7 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     a.names_changed()?;
     a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: json!({"plan": run, "only": "plan", "sync": false}), priority: 40, delay_s: 0 }).map(drop))?;
     work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), None);
+    crate::pictures::fill_sizes_logged(a, Some(job));
     let _one = AFTER.lock().unwrap_or_else(|e| e.into_inner());
     arrange(a, a.db.setting("stash")?.context("Connect to Stash first")?)?;
     show(a, |n| n.settled = true);

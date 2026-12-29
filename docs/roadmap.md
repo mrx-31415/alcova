@@ -53,7 +53,6 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [G13](https://github.com/mrx-31415/alcova/issues/328) | See above |
 | [G15](https://github.com/mrx-31415/alcova/issues/330) | See above |
 | **Filters and speed** | |
-| [F19](https://github.com/mrx-31415/alcova/issues/332) | Filter scenes by the size of their cover, and performers by that of their photo |
 | [F13](https://github.com/mrx-31415/alcova/issues/58) | Filtering on waiting matches and failed lookups is in ([#186](https://github.com/mrx-31415/alcova/pull/186)). Compare with the issue and close, or say what is missing |
 | [F14](https://github.com/mrx-31415/alcova/issues/59) | Time watched and stopped part-way are in ([#183](https://github.com/mrx-31415/alcova/pull/183)). The same |
 | [F16](https://github.com/mrx-31415/alcova/issues/61) | Whether patterns such as regular expressions are worth it |

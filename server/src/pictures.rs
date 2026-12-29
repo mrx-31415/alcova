@@ -123,6 +123,70 @@ impl Kept {
     }
     pub fn note(&self, c: &rusqlite::Connection) -> Result<()> { c.execute("INSERT OR IGNORE INTO pictures VALUES(?1,?2,?3,?4)", rusqlite::params![self.hash, self.width, self.height, self.bytes])?; Ok(()) }
 }
+// A recorded zero means the original was tried and its size couldn't be read.
+const UNMEASURED: &str = "FROM pictures p JOIN (SELECT cover AS hash FROM scenes WHERE cover IS NOT NULL
+    UNION SELECT picture FROM performers WHERE picture IS NOT NULL) used USING(hash) WHERE p.width IS NULL OR p.height IS NULL";
+
+pub fn unmeasured(a: &App) -> Result<i64> {
+    a.db.read(|c| Ok(c.query_row(&format!("SELECT count(*) {UNMEASURED}"), [], |r| r.get(0))?))
+}
+
+/// A finite pass over originals, outside the database write lock.
+pub fn fill_sizes(a: &App) -> Result<usize> {
+    use std::io::Read;
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap();
+    let todo: Vec<String> = a.db.read(|c| Ok(c.prepare(&format!("SELECT p.hash {UNMEASURED}"))?
+        .query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    let size = |h: &str| -> Result<(u32, u32)> {
+        anyhow::ensure!(h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit()), "invalid picture hash");
+        let p = original(a, h).context("original picture is missing")?;
+        let mut file = std::fs::File::open(p)?;
+        let mut start = Vec::new();
+        // shortcut: headers beyond 256 KiB stay unknown, revisit if common formats need longer headers.
+        for limit in [4096, 32768, 262144] {
+            (&mut file).take((limit - start.len()) as u64).read_to_end(&mut start)?;
+            let format = image::guess_format(&start)?;
+            let reader = ImageReader::with_format(std::io::Cursor::new(&start), format);
+            match reader.into_dimensions() {
+                Ok(size) => return Ok(size),
+                Err(e) if start.len() < limit => return Err(e.into()),
+                Err(_) => {}
+            }
+        }
+        anyhow::bail!("picture size is outside the header limit")
+    };
+    let mut found = 0;
+    let result = todo.chunks(256).try_for_each(|part| -> Result<()> {
+        let sizes: Vec<_> = part.iter().map(|h| size(h).unwrap_or_default()).collect();
+        found += a.db.write(|c| {
+            let mut q = c.prepare_cached("UPDATE pictures SET width=?2,height=?3 WHERE hash=?1 AND (width IS NULL OR height IS NULL)")?;
+            let mut n = 0;
+            for (h, (w, height)) in part.iter().zip(sizes) {
+                let changed = q.execute(rusqlite::params![h, w, height])?;
+                if w > 0 && height > 0 { n += changed; }
+            }
+            Ok(n)
+        })?;
+        Ok(())
+    });
+    if found > 0 { a.names_changed()?; }
+    result?;
+    Ok(found)
+}
+
+/// Runs on the startup thread or as a step of an import.
+pub fn fill_sizes_logged(a: &App, job: Option<i64>) {
+    let at = std::time::Instant::now();
+    match fill_sizes(a) {
+        Ok(n) => {
+            if let Some(job) = job { crate::work::step(a, job, "measuring pictures", Some(at.elapsed().as_secs_f64()), Some(&format!("{n} sizes found"))); }
+            else if n > 0 { tracing::info!("Found {n} original picture sizes in {:.2}s", at.elapsed().as_secs_f64()); }
+        }
+        Err(e) => tracing::warn!("measuring pictures: {e:#}"),
+    }
+}
+
 /// Its size as it is shown, from the start of the file only.
 pub fn measure(p: &Path) -> Result<(u32, u32)> {
     use image::metadata::Orientation::*;

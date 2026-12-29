@@ -576,7 +576,9 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
     let a = library(t.path(), 5);
     a.db.write(|c| Ok(c.execute_batch("
         UPDATE scenes SET title='Paper kite', details='A paper kite', date='2020', production_date='2019-05', code='pk-1', director='Ada Fern', updated_at=12, organized=1 WHERE id IN (2,5);
-        UPDATE scenes SET cover=NULL WHERE id=2;
+        INSERT INTO pictures(hash) VALUES('unknown');
+        UPDATE scenes SET cover=CASE id WHEN 2 THEN NULL WHEN 3 THEN 'unknown' ELSE cover END;
+        UPDATE pictures SET width=480,height=270 WHERE width=1;
         UPDATE files SET height=720, duration=12, missing_since=1, video_codec='hevc', audio_codec='opus', container='mp4', width=1280, frame_rate=24, bit_rate=5000 WHERE id IN (2,5);
         DELETE FROM scene_performers;
         INSERT INTO scene_performers VALUES(2,1),(5,1);
@@ -628,6 +630,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "folder" => ("(d.root_id||iif(d.path='','','/'||d.path))", json!(["1"])),
                 "collections" => ("(SELECT collection_id FROM collection_scenes WHERE scene_id=s.id)", json!([1])),
                 "cover" => ("s.cover", Value::Null),
+                "cover_size" => ("(SELECT CASE WHEN min(width,height)>0 THEN max(height,width) END FROM pictures WHERE hash=s.cover)", json!(480)),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
                 "captions" => ("coalesce(f.captions,0)", json!(true)),
                 "indexed" => ("(f.missing_since IS NULL AND (SELECT count(*) FROM visual_sets v WHERE v.file_id=f.id AND v.size=f.size AND v.mtime_ns=f.mtime_ns)>0)", json!(true)),
@@ -695,12 +698,14 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                     "lte" => "v<=json_extract(?1,'$')",
                     "between" => "v BETWEEN json_extract(?1,'$') AND json_extract(?1,'$')",
                     "is_null" => "v IS NULL AND ?1 IS NOT NULL",
+                    "is_unknown" => "cover IS NOT NULL AND v IS NULL AND ?1 IS NOT NULL",
+                    "is_missing" => "cover IS NULL AND ?1 IS NOT NULL",
                     _ => panic!("missing SQL operation for {filter}"),
                 };
                 let (join, id) = if moments { ("JOIN markers m ON m.scene_id=s.id", "m.id") } else { ("", "s.id") };
                 let want = a.db.read(|c| {
                     let mut q = c.prepare(&format!("SELECT id FROM (
-                        SELECT {id} AS id,{expr} AS v FROM scenes s {join} JOIN files f ON f.id=s.file_id
+                        SELECT {id} AS id,{expr} AS v,s.cover FROM scenes s {join} JOIN files f ON f.id=s.file_id
                         JOIN folders d ON d.id=f.folder_id WHERE d.root_id=1
                     ) WHERE {cmp} ORDER BY id"))?;
                     Ok(q.query_map([scalar.to_string()], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -712,7 +717,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 got.sort();
                 assert_eq!(got, want, "{path} {filter}");
                 assert_eq!(page["total"], json!(want.len()), "{path} {filter}");
-                if op != "is_null" {
+                if !op.starts_with("is_") {
                     let bad = json!({"field": field, "op": op, "value": {}});
                     assert_eq!(two.ask("POST", path, Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{path} {bad}");
                 }
@@ -1666,6 +1671,86 @@ async fn performers_in_scenes_that_fit() {
     let save = |q: &Value| json!({"page": "performers", "name": "By scenes", "query": q});
     assert_eq!(one.ask("POST", "/me/filters", Some(save(&bad))).await.status, 400);
     assert_eq!(one.ask("POST", "/me/filters", Some(save(&json!({"in_scenes": {"field": "studio", "op": "any", "value": [2]}})))).await.status, 201);
+}
+
+#[tokio::test]
+async fn picture_sizes_filter_and_order_scene_covers_and_performer_photos() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 6);
+    let hashes: Vec<_> = [(480, 270), (720, 1280), (1920, 1080), (0, 0)].into_iter().enumerate().map(|(i, (w, h))| {
+        let hash = format!("{:032x}", i + 1);
+        let path = crate::stash::picture(&dir.path().join("pictures"), &hash);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if w == 0 { std::fs::write(path, "unreadable").unwrap(); }
+        else { image::RgbImage::new(w, h).save_with_format(path, image::ImageFormat::Jpeg).unwrap(); }
+        hash
+    }).collect();
+    a.db.write(|c| {
+        c.execute("DELETE FROM scene_performers", [])?;
+        for (i, h) in hashes.iter().enumerate() {
+            let id = (i + 1) as i64;
+            c.execute("INSERT INTO pictures(hash) VALUES(?1)", [h])?;
+            c.execute("UPDATE scenes SET cover=?2 WHERE id=?1", params![id, h])?;
+            c.execute("UPDATE performers SET picture=?2 WHERE id=?1", params![id, h])?;
+            c.execute("INSERT INTO scene_performers VALUES(?1,?1)", [id])?;
+        }
+        c.execute_batch("UPDATE scenes SET cover=(SELECT picture FROM performers WHERE id=1) WHERE id=5;
+            UPDATE performers SET picture=(SELECT picture FROM performers WHERE id=1) WHERE id=11;
+            INSERT INTO scene_performers VALUES(5,11);
+            UPDATE scenes SET cover=NULL WHERE id=6;
+            INSERT INTO scene_performers VALUES(6,6);
+            INSERT OR IGNORE INTO markers(id,scene_id,seconds,tag_id,created_at) VALUES(10,1,1,1,0);")?;
+        Ok(())
+    }).unwrap();
+    a.names_changed().unwrap();
+    let two = Client::signed_in(&a, "Two").await;
+    let ids = |page: Value| page["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let small = json!({"field": "cover_size", "op": "lte", "value": 700});
+    let scenes = |filter: Value| json!({"filter": filter, "sort": "cover_size", "desc": false});
+    assert!(ids(two.ask("POST", "/scenes/query", Some(scenes(small.clone()))).await.json()).is_empty());
+    assert_eq!(crate::pictures::fill_sizes(&a).unwrap(), 3);
+    assert_eq!(crate::pictures::unmeasured(&a).unwrap(), 0);
+    assert_eq!(crate::pictures::fill_sizes(&a).unwrap(), 0);
+    for (filter, pred) in [
+        (small.clone(), "size<=700"),
+        (json!({"not": small}), "NOT coalesce(size<=700,0)"),
+        (json!({"field": "cover_size", "op": "is_unknown"}), "cover IS NOT NULL AND size IS NULL"),
+        (json!({"field": "cover_size", "op": "is_missing"}), "cover IS NULL"),
+    ] {
+        let want = a.db.read(|c| Ok(c.prepare(&format!("SELECT id FROM (
+            SELECT s.id,s.cover,(SELECT CASE WHEN min(width,height)>0 THEN max(height,width) END
+            FROM pictures WHERE hash=s.cover) AS size FROM scenes s WHERE id<>5
+        ) WHERE {pred} ORDER BY size IS NULL,size,id"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?)).unwrap();
+        let body = scenes(filter);
+        let got = ids(two.ask("POST", "/scenes/query", Some(body.clone())).await.json());
+        assert_eq!(got, want, "{body}");
+    }
+    assert_eq!(ids(two.ask("POST", "/moments/query", Some(scenes(small.clone()))).await.json()), [10]);
+
+    let me = a.db.read(|c| crate::auth::person(c, 2, crate::auth::Scope::Read, None)).unwrap().unwrap();
+    for (mut body, pred) in [
+        (json!({"photo_size": {"to": 700}}), "size<=700"),
+        (json!({"photo_size": {"from": 700, "to": 1500}}), "size BETWEEN 700 AND 1500"),
+        (json!({"photo_size": {"from": 1280}}), "size>=1280"),
+        (json!({"photo_size_unknown": true}), "picture IS NOT NULL AND size IS NULL"),
+        (json!({"photo": false}), "picture IS NULL"),
+    ] {
+        body["sort"] = json!("photo_size");
+        body["desc"] = json!(false);
+        let want = a.db.read(|c| Ok(c.prepare(&format!("SELECT id FROM (
+            SELECT p.id,p.picture,(SELECT CASE WHEN min(width,height)>0 THEN max(height,width) END
+            FROM pictures WHERE hash=p.picture) AS size FROM performers p
+            WHERE EXISTS (SELECT 1 FROM scene_performers sp WHERE sp.performer_id=p.id AND sp.scene_id<>5)
+        ) WHERE {pred} ORDER BY size IS NULL,size,id"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?)).unwrap();
+        assert_eq!(ids(two.ask("POST", "/performers/query", Some(body.clone())).await.json()), want, "{body}");
+        assert_eq!(crate::performers::every(&a, &me, serde_json::from_value(body.clone()).unwrap()).unwrap(), want);
+        let saved = json!({"page": "performers", "name": pred, "query": body});
+        assert_eq!(two.ask("POST", "/me/filters", Some(saved)).await.status, StatusCode::CREATED);
+    }
+    assert_eq!(two.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "Small covers", "query": scenes(small.clone())}))).await.status, StatusCode::CREATED);
+    a.db.write(|c| Ok(c.execute("UPDATE scenes SET cover=?1 WHERE id=1", [&hashes[2]])?)).unwrap();
+    a.library_changed(&[1]).unwrap();
+    assert!(ids(two.ask("POST", "/scenes/query", Some(scenes(small))).await.json()).is_empty());
 }
 
 /// Performers who lack something, compared with plain SQL, for someone who sees everything and someone who doesn't.

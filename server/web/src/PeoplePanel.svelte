@@ -25,7 +25,7 @@
     people.who = next.length === mine.length && next.every(x => mine.includes(x)) ? null : next
     keep()
   }
-  type Ranges = 'age' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
+  type Ranges = 'age' | 'photo_size' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
   type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing'
   type Yes = 'tattoos' | 'piercings' | 'alive' | 'linked' | 'photo'
   let pause: ReturnType<typeof setTimeout>
@@ -34,7 +34,19 @@
     clearTimeout(pause)
     const r: Range = { ...(people.f[k] ?? {}) }
     if (v.trim() === '' || !Number.isFinite(+v)) delete r[end]; else r[end] = +v * times
+    if (k === 'photo_size') return photoSize(r)
     people.f = { ...people.f, [k]: r }; keep()
+  }
+  function photoSize(range?: Range, status?: 'unknown' | 'missing') {
+    clearTimeout(pause)
+    const f = { ...people.f }
+    delete f.photo_size_unknown
+    if (f.photo === false || status) delete f.photo
+    delete f.photo_size
+    if (range) f.photo_size = range
+    if (status === 'unknown') f.photo_size_unknown = true
+    if (status === 'missing') f.photo = false
+    people.f = f; keep()
   }
   function flip(k: Lists, v: string) {
     const now = people.f[k] ?? [], next = now.some(x => x.toLowerCase() === v.toLowerCase()) ? now.filter(x => x.toLowerCase() !== v.toLowerCase()) : [...now, v]
@@ -75,6 +87,7 @@
       { key: 'breast_type', name: 'Breasts', as: 'breast type', picks: words('Natural', 'Fake') }, { key: 'breasts', name: 'Breast size', picks: SIZES }, { key: 'butt', name: 'Butt', picks: SIZES },
       { key: 'shape', name: 'Shape', as: 'figure', picks: words('Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle') }] },
     { name: 'Favourites and rating', has: [{ key: 'loved', name: 'Favourites', as: 'favorites heart', loved: true }, { key: 'rating', name: 'My rating, out of 10', as: 'stars score', range: [0, 10, 10] }] },
+    { name: 'Pictures', has: [{ key: 'photo_size', name: 'Photo size', as: 'picture image small longest side pixels', range: [1, 20000] }] },
     { name: 'Details missing', has: [{ key: 'missing', name: 'Details missing', picks: LACKS.map(([value, name]) => ({ value, name })) }, { key: 'photo', name: 'Photo', as: 'picture image', three: ['Has one', 'Has none'] }, { key: 'linked', name: 'At a database', as: 'stashdb link', three: ['Linked', 'Not linked'] }] },
   ])
   const n = (keys: string[]) => peopleParts().filter(p => keys.includes(p.key.split(':')[0])).length
@@ -101,7 +114,18 @@
 {#snippet control(c: Control, titled = true)}
   <section>{#if titled && !('loved' in c)}<h4>{c.name}</h4>{/if}
     {#if 'range' in c}{@const k = c.key as Ranges}{@const [min, max, times] = c.range}
-      <div class="two" data-edit={k}>{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<input type="number" {min} {max} step="1" inputmode="numeric" placeholder={l} aria-label="{c.name} {l.toLowerCase()}" value={value(k, end, times)} oninput={e => typing(k, end, e.currentTarget.value, times)} onchange={e => put(k, end, e.currentTarget.value, times)} />{/each}</div>
+      {#if k === 'photo_size'}
+        <p class="hint2">Longest side of the original photo, in pixels.</p>
+        <div class="pchips" role="group" aria-label="Photo size choices">
+          {#each [[699, 'Smaller than 700 px'], [480, 'At most 480 px']] as const as [to, name] (to)}
+            {@const on = people.f.photo_size?.to === to && people.f.photo_size?.from == null}
+            <button aria-pressed={on} onclick={() => photoSize(on ? undefined : { to })}>{name}</button>
+          {/each}
+          <button data-edit="photo_size_unknown" aria-pressed={people.f.photo_size_unknown === true} onclick={() => photoSize(undefined, people.f.photo_size_unknown ? undefined : 'unknown')}>Unknown size</button>
+          <button aria-pressed={people.f.photo === false} onclick={() => photoSize(undefined, people.f.photo === false ? undefined : 'missing')}>No photo</button>
+        </div>
+      {/if}
+      <div class="two" data-edit={k}>{#each [['from', k === 'photo_size' ? 'At least' : 'From'], ['to', k === 'photo_size' ? 'At most' : 'To']] as const as [end, l] (end)}<input type="number" {min} {max} step="1" inputmode="numeric" placeholder={l} aria-label="{c.name} {l.toLowerCase()}" value={value(k, end, times)} oninput={e => typing(k, end, e.currentTarget.value, times)} onchange={e => put(k, end, e.currentTarget.value, times)} />{/each}</div>
     {:else if 'cups' in c}
       <div class="two" data-edit="cup">{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<select aria-label="Cup {l.toLowerCase()}" value={value('cup', end)} onchange={e => put('cup', end, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div>
     {:else if 'picks' in c}
