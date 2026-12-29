@@ -2191,6 +2191,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "image",
+            "in": "query",
+            "description": "Which of its pictures, by an id in `pictures`. The best one if left out",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11141,6 +11150,7 @@
           "why",
           "sure",
           "has_picture",
+          "pictures",
           "performers",
           "tags",
           "other_tags",
@@ -11197,6 +11207,13 @@
             "items": {
               "$ref": "#/components/schemas/Somebody"
             }
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchPicture"
+            },
+            "description": "All it has, the best first"
           },
           "service": {
             "type": "string",
@@ -15722,6 +15739,28 @@
           }
         }
       },
+      "MatchPicture": {
+        "type": "object",
+        "description": "A picture to choose, for `image` at `/matches/{id}/picture` and `match_picture` when saving. The size is the original's, 0 if the service doesn't say.",
+        "required": [
+          "id",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Matched": {
         "type": "object",
         "required": [
@@ -18097,6 +18136,13 @@
             "format": "int64",
             "description": "The match from `/performers/{id}/look-up` these come from, if any. They are then tied to it there, and what is\nthe same as it says is marked as its"
           },
+          "match_picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which of its pictures, by an id in the match's `pictures`. The best one if left out"
+          },
           "measurements": {
             "type": [
               "string",
@@ -18435,6 +18481,7 @@
           "service_name",
           "linked",
           "has_picture",
+          "pictures",
           "found"
         ],
         "properties": {
@@ -18459,6 +18506,13 @@
               "null"
             ],
             "description": "Their page there"
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchPicture"
+            },
+            "description": "All it has, the best first"
           },
           "service": {
             "type": "string",
@@ -20156,6 +20210,13 @@
             ],
             "format": "int64",
             "description": "The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it"
+          },
+          "match_picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which of its pictures, by an id in the match's `pictures`. The best one if left out"
           },
           "organized": {
             "type": [

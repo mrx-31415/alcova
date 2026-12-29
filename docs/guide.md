@@ -120,6 +120,7 @@ You should see the scene under **Filled in**, with **Undo** beside it.
 **Alcova filled in the wrong scene, or something is missing.** If it was the wrong one, first [undo it](#undo-a-change). Then open the
 scene and press **Find details**. Type better words or paste a link if you need to. You see what differs, yours beside theirs. What you
 have empty is ticked, and what you filled in is not. Tick what you want, and press **Take changes**. Performers have the same button.
+If the database has several pictures, you see them all, and can take one.
 
 You should see the new details on the page, with **Undo** beside them.
 

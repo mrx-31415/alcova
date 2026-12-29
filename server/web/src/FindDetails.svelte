@@ -15,6 +15,9 @@
   let matches = $state<DetailMatch[] | null>(null), match = $state<DetailMatch | null>(null)
   let fields = $state<Field[]>([]), picked = $state<boolean[][]>([])
   let sizes = $state<Record<string, string>>({})
+  /** Every picture is loaded from the service, so only the first few are at once. */
+  const FEW = 6
+  let all = $state(false)
   let active = true
   const noKey = 'An administrator can add a database key in Settings under Metadata.'
   let missing = $state(false)
@@ -42,7 +45,7 @@
     const next = await m.compare()
     if (!active) return
     show(next)
-    match = m
+    match = m; all = false
   }
 
   async function look() {
@@ -64,6 +67,13 @@
     busy = true; wrong = ''
     try { await choose(m) } catch (e) { wrong = (e as Error).message } finally { busy = false }
     if (match) void focus('.comparison input:not(:disabled)')
+  }
+
+  /** The button is gone then, so the focus goes to the first picture it brought. */
+  async function focusNext(i: number) {
+    await tick()
+    const to = box.querySelectorAll('.comparison section')[i]?.querySelectorAll<HTMLElement>('.many label')[FEW]
+    to?.scrollIntoView({ block: 'nearest' }); (to?.querySelector<HTMLInputElement>('input:not(:disabled)') ?? box.querySelector<HTMLElement>('.comparison .many input:not(:disabled)'))?.focus()
   }
 
   function toggle(i: number, j: number, yes: boolean) {
@@ -90,10 +100,10 @@
   }
 </script>
 
-{#snippet image(src: string, label: string)}
+{#snippet image(src: string, label: string, size?: string)}
   <img {src} alt={label} onload={e => { const { naturalWidth, naturalHeight } = e.currentTarget as HTMLImageElement; sizes[src] = `${naturalWidth} × ${naturalHeight} px` }}
     onerror={() => { sizes[src] = 'Picture unavailable' }} class:broken={sizes[src] === 'Picture unavailable'} />
-  <small>{sizes[src] ? (sizes[src] !== 'Picture unavailable' ? `${sizes[src]} preview` : sizes[src]) : 'Loading picture…'}</small>
+  <small>{sizes[src] ? (sizes[src] !== 'Picture unavailable' ? size ?? `${sizes[src]} preview` : sizes[src]) : 'Loading picture…'}</small>
 {/snippet}
 
 <dialog id="edit" aria-label="Find details" data-arrow-dialog bind:this={box} oncancel={e => { e.preventDefault(); if (!saving) close() }}>
@@ -113,20 +123,22 @@
         <div class="comparison">
           <div class="labels"><b>Yours</b><b>Theirs</b></div>
           {#each fields as f, i (f.key)}
+            {@const many = f.picture && f.theirs.length > 1}
             <section aria-label={f.label}>
               <h3>{f.label}</h3>
-              <div class="values">
+              <div class="values" class:many>
                 <div>{#each f.ours as x}{#if f.picture}{@render image(x, 'Your ' + f.label.toLowerCase())}{:else}<div>{x}</div>{/if}{:else}<span class="hint2">Empty</span>{/each}</div>
-                <div>{#each f.theirs as x, j}
+                <div>{#each many && !all ? f.theirs.slice(0, FEW) : f.theirs as x, j (j)}
                   <label>
-                    <input type="checkbox" aria-label={f.picture ? f.label : f.theirs.length === 1 && !f.keep ? f.label : `${f.label}: ${x.label}`}
+                    <input type="checkbox" aria-label={many ? `${f.label} ${j + 1} of ${f.theirs.length}` : f.picture ? f.label : f.theirs.length === 1 && !f.keep ? f.label : `${f.label}: ${x.label}`}
                       checked={picked[i][j]} disabled={saving || (f.picture && (!sizes[x.label] || sizes[x.label] === 'Picture unavailable'))}
                       onchange={e => toggle(i, j, e.currentTarget.checked)}
                       onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.click() } }} />
-                    <span>{#if f.picture}{@render image(x.label, 'Their ' + f.label.toLowerCase())}{:else}{x.label}{#if f.mergeInto}<small>Merge with the existing tag</small>{/if}{/if}</span>
+                    <span>{#if f.picture}{@render image(x.label, `Their ${f.label.toLowerCase()}${many ? ` ${j + 1}` : ''}`, x.size)}{:else}{x.label}{#if f.mergeInto}<small>Merge with the existing tag</small>{/if}{/if}</span>
                   </label>
                 {/each}</div>
               </div>
+              {#if many && !all && f.theirs.length > FEW}<button class="do" onclick={() => { all = true; void focusNext(i) }}>Show all {f.theirs.length} pictures</button>{/if}
             </section>
           {/each}
         </div>
@@ -164,5 +176,12 @@
   input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 2px 0; accent-color: var(--accent) }
   .values img { display: block; width: 100%; max-height: 240px; object-fit: contain; object-position: left }
   .values img.broken { display: none }
+  /* Several to choose from get the whole width, below one's own. */
+  .values.many { grid-template-columns: minmax(0, 1fr) }
+  .values.many > div:first-child img { max-height: 160px }
+  .values.many > div:last-child { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr)); gap: 12px }
+  .values.many label { flex-direction: column }
+  .values.many label span { width: 100% }
+  .values.many + .do { margin-top: 10px }
   small { display: block; color: var(--dim) }
 </style>

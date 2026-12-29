@@ -3743,6 +3743,8 @@ export interface components {
             /** @description The scene there */
             page?: string | null;
             performers: components["schemas"]["Somebody"][];
+            /** @description All it has, the best first */
+            pictures: components["schemas"]["MatchPicture"][];
             /** @example StashDB */
             service: string;
             studio?: string | null;
@@ -5489,6 +5491,14 @@ export interface components {
             /** @description The folder as Stash calls it */
             stash: string;
         };
+        /** @description A picture to choose, for `image` at `/matches/{id}/picture` and `match_picture` when saving. The size is the original's, 0 if the service doesn't say. */
+        MatchPicture: {
+            /** Format: int64 */
+            height: number;
+            id: string;
+            /** Format: int64 */
+            width: number;
+        };
         Matched: {
             page?: string | null;
             service: string;
@@ -6205,6 +6215,8 @@ export interface components {
              *     the same as it says is marked as its
              */
             match?: number | null;
+            /** @description Which of its pictures, by an id in the match's `pictures`. The best one if left out */
+            match_picture?: string | null;
             /** @description Such as `34C-25-36`; bust, cup, waist and hips are read from it */
             measurements?: string | null;
             name?: string | null;
@@ -6326,6 +6338,8 @@ export interface components {
             linked: boolean;
             /** @description Their page there */
             page?: string | null;
+            /** @description All it has, the best first */
+            pictures: components["schemas"]["MatchPicture"][];
             /** @description Its address */
             service: string;
             /** @example StashDB */
@@ -6935,6 +6949,8 @@ export interface components {
              * @description The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it
              */
             match?: number | null;
+            /** @description Which of its pictures, by an id in the match's `pictures`. The best one if left out */
+            match_picture?: string | null;
             organized?: boolean | null;
             /** @description Everyone in it: the list replaces the one there is */
             performers?: components["schemas"]["Pick"][] | null;
@@ -10067,6 +10083,8 @@ export interface operations {
             query?: {
                 /** @description Someone in it, by their id at the service. The scene itself if left out */
                 person?: string;
+                /** @description Which of its pictures, by an id in `pictures`. The best one if left out */
+                image?: string;
             };
             header?: never;
             path: {

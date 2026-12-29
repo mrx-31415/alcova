@@ -796,11 +796,15 @@ pub(crate) fn read_tags(a: &App, client: &services::Client) -> Result<()> {
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct Candidate {
-    pub id: i64, #[schema(example = "StashDB")] pub service: String, /** The scene there */ pub page: Option<String>, /** Why it was found */ pub why: String, pub sure: bool, pub title: Option<String>, pub studio: Option<String>, pub date: Option<String>, pub duration: Option<f64>, /** See `/matches/{id}/picture` */ pub has_picture: bool,
+    pub id: i64, #[schema(example = "StashDB")] pub service: String, /** The scene there */ pub page: Option<String>, /** Why it was found */ pub why: String, pub sure: bool, pub title: Option<String>, pub studio: Option<String>, pub date: Option<String>, pub duration: Option<f64>, /** See `/matches/{id}/picture` */ pub has_picture: bool, /** All it has, the best first */ pub pictures: Vec<MatchPicture>,
     pub performers: Vec<Somebody>, /** Tags this library has too */ pub tags: Vec<String>, /** How many it doesn't have */ pub other_tags: usize, /** Those of them that are added when this match is used */ pub new_tags: Vec<String>,
     /// Everything else it knows, for the editor
     pub more: More,
 }
+/// A picture to choose, for `image` at `/matches/{id}/picture` and `match_picture` when saving. The size is the original's, 0 if the service doesn't say.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct MatchPicture { pub id: String, pub width: i64, pub height: i64 }
+pub fn offered(all: &[services::Image]) -> Vec<MatchPicture> { all.iter().map(|i| MatchPicture { id: i.id(), width: i.width, height: i.height }).collect() }
 /// What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it.
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct More { pub code: Option<String>, pub director: Option<String>, pub details: Option<String>, pub links: Vec<String>, pub studio: Option<Theirs>, pub tags: Vec<Theirs> }
@@ -826,19 +830,18 @@ pub fn candidates(a: &App, c: &Connection, who: &Viewer, scene: i64) -> Result<V
         let known = |kind: &str, list: &str, n: &crate::services::Named| -> Result<Theirs> { Ok(Theirs { id: n.id.clone(), name: n.name.clone(), here: same(c, kind, &service, n)?.and_then(|i| Some(Ref { id: i, name: a.index.name(c, who, list, i)? })) }) };
         let more = More { code: s.code.clone(), director: s.director.clone(), details: s.details.clone(), links: s.links.clone(), studio: s.studio.as_ref().map(|n| known("studio", "studio", n)).transpose()?, tags: s.tags.iter().map(|n| known("tag", "tags", n)).collect::<Result<_>>()? };
         let tags: Vec<String> = more.tags.iter().filter_map(|t| t.here.as_ref().map(|h| h.name.clone())).collect();
-        Ok(Candidate { id, page: services::page(&service, &s.id), service: services::name(&service), why, sure, title: s.title, studio: s.studio.map(|t| t.name), date: s.date, duration: s.duration, has_picture: s.cover.is_some(), performers, other_tags: s.tags.len() - tags.len(), new_tags: if grow { more.tags.iter().filter(|t| t.here.is_none()).map(|t| t.name.clone()).collect() } else { vec![] }, tags, more })
+        Ok(Candidate { id, page: services::page(&service, &s.id), service: services::name(&service), why, sure, title: s.title, studio: s.studio.map(|t| t.name), date: s.date, duration: s.duration, has_picture: s.cover.is_some(), pictures: offered(&s.pictures), performers, other_tags: s.tags.len() - tags.len(), new_tags: if grow { more.tags.iter().filter(|t| t.here.is_none()).map(|t| t.name.clone()).collect() } else { vec![] }, tags, more })
     }).collect()
 }
-/// A picture of a match, or of someone in it, made small and kept for a while.
-pub fn picture(a: &App, id: i64, person: Option<&str>) -> Result<Option<std::path::PathBuf>> {
+/// A picture of a match, or of someone in it, made small and kept for a while. The best one, or the one asked for.
+pub fn picture(a: &App, id: i64, person: Option<&str>, image: Option<&str>) -> Result<Option<std::path::PathBuf>> {
     let Some((service, data, kind)): Option<(String, String, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT service,data,kind FROM matches WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))? else { return Ok(None) };
-    let at = if kind == "performer" { serde_json::from_str::<services::PersonFound>(&data)?.picture } else {
+    let at = if kind == "performer" { let p: services::PersonFound = serde_json::from_str(&data)?; services::chosen(&p.pictures, p.picture.as_deref(), image).map(str::to_string) } else {
         let s: SceneFound = serde_json::from_str(&data)?;
-        match person { Some(p) => s.performers.into_iter().find(|x| x.id == p).and_then(|x| x.picture), None => s.cover }
+        match person { Some(p) => s.performers.into_iter().find(|x| x.id == p).and_then(|x| x.picture), None => services::chosen(&s.pictures, s.cover.as_deref(), image).map(str::to_string) }
     };
     let Some(at) = at else { return Ok(None) };
-    let name: String = { use md5::Digest; md5::Md5::digest(at.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() };
-    let to = a.data.join("cache/found").join(format!("{name}.webp"));
+    let to = a.data.join("cache/found").join(format!("{}.webp", services::picture_id(&at)));
     if !to.exists() {
         let Some(client) = services::clients(a)?.into_iter().find(|c| c.endpoint == service) else { return Ok(None) };
         let Ok(b) = client.picture(&at) else { return Ok(None) };

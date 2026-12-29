@@ -206,7 +206,7 @@ Built. For whoever may edit; services for administrators only.
 | `POST /new-scenes/add` | Fill in a match: the certain one, a chosen one, or the first. `people` says who the unclear ones are |
 | `POST /new-scenes/leave` | Takes them off the list |
 | `POST /runs/{id}/undo` | Put back what a run changed, or only some scenes of it, except where someone has changed it since |
-| `GET /matches/{id}/picture` | The picture of a match or someone in it, loaded by the server, so the service never sees who looks |
+| `GET /matches/{id}/picture` | The picture of a match or someone in it, loaded by the server, so the service never sees who looks. A match lists all it has in `pictures`, with the size of each original; `image` asks for one of them. Saving takes the best one, or the one in `match_picture` |
 | `GET`, `PUT`, `DELETE /services` | Which services have a key. The key is tried first, and never told |
 | `POST /services/link` | Asks a service about every scene it doesn't know yet, by fingerprints only, in the background. `GET /services` tells how far it is, and the run to undo |
 | `PUT /services/order` | The order they are asked in. The first that is certain fills in, the others what it leaves empty |
