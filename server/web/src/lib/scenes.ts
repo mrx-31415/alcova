@@ -261,40 +261,69 @@ export function leaves(t: Set): Scene {
   }
   return { focus: 1120, planes }
 }
-/** Clockwork: cogs whose teeth fit, so that they turn each other as the page scrolls. */
+type Cog = { x: number; y: number; m: number; teeth: number; R: number; from: number; way: number; kind: number }
+/** Clockwork: a huge old machine, in depth. Vast wheels far in, the train with wheels stacked on its axles, and dark ones close by.
+ * The teeth of a layer fit, so that its wheels turn each other as the page scrolls. */
 export function cogs(t: Set): Scene {
-  const [A, B, C] = colours(t), r = dice(4 + t.draw * 1009), m = (11.5 * t.shape) / 100, x0 = Math.round(vary(t, 1)(1130, 520, 1180)), y0 = Math.round(vary(t, 2)(440, 330, 620))
-  type Cog = { x: number; y: number; teeth: number; R: number; from: number; way: number }
-  const cog = (x: number, y: number, teeth: number, from: number, way: number): Cog => ({ x, y, teeth, R: (m * teeth) / 2, from, way }), all = [cog(x0, y0, 44, 0, 1)]
-  // Each next one is put against one that is there, where it touches no other.
-  for (let i = 0; i < 900 && all.length < t.amount; i++) {
-    const to = all[Math.floor(r() * all.length)], teeth = [14, 18, 24, 30, 36, 52][Math.floor(r() * 6)], a = r() * TAU, far = (m * (to.teeth + teeth)) / 2, x = to.x + Math.cos(a) * far, y = to.y + Math.sin(a) * far, R = (m * teeth) / 2
-    if (x < -60 || x > W + 60 || y < -60 || y > H + 60 || all.some(c => c !== to && Math.hypot(c.x - x, c.y - y) < c.R + R + m * 2.4)) continue
-    // A tooth of one stands in a gap of the other.
-    const share = (((a - to.from) * to.teeth) / TAU) % 1
-    all.push(cog(x, y, teeth, a + Math.PI - ((0.5 - share) * TAU) / teeth, -to.way))
-  }
+  const [A, B, C] = colours(t), r = dice(4 + t.draw * 1009), big = t.shape / 100, x0 = Math.round(vary(t, 1)(1000, 640, 1060)), y0 = Math.round(vary(t, 2)(470, 380, 600))
+  const cog = (x: number, y: number, m: number, teeth: number, from: number, way: number, kind: number): Cog => ({ x, y, m, teeth, R: (m * teeth) / 2, from, way, kind })
   const at = (c: { x: number; y: number }, R: number, a: number) => [c.x + Math.cos(a) * R, c.y + Math.sin(a) * R] as const
-  const rim = (c: Cog) => path(Array.from({ length: c.teeth }, (_, k) => [[-0.27, -1.2], [-0.23, -0.35], [-0.13, 0.9], [0.13, 0.9], [0.23, -0.35], [0.27, -1.2]].map(([w, h]) => at(c, c.R + h * m, c.from + ((k + w) * TAU) / c.teeth))).flat()) + 'z'
-  /** Openings between arms as wide all the way, or round holes, or none in the small ones. */
-  const open = (c: Cog, kind: number) => {
-    if (c.teeth < 20) return ''
-    if (kind === 1) return Array.from({ length: 6 }, (_, k) => { const [x, y] = at(c, c.R * 0.56, c.from + (k * TAU) / 6); return round(x, y, c.R * 0.17) }).join('')
-    const arms = kind === 2 ? 4 : 6, wide = c.R * 0.055, low = c.R * 0.34, high = c.R - m * 3.1, edge = (q: number, k: number, side: number) => c.from + ((k + 0.5) * TAU) / arms + side * (Math.PI / arms - Math.asin(wide / q))
-    return Array.from({ length: arms }, (_, k) => path([...Array.from({ length: 13 }, (_, j) => at(c, high, edge(high, k, -1 + j / 6))), ...Array.from({ length: 9 }, (_, j) => at(c, low, edge(low, k, 1 - j / 4)))]) + 'z').join('')
+  /** One more in a layer, against one that is there and touching no other. */
+  const join = (layer: Cog[], sizes: number[], room: number) => {
+    for (let i = 0; i < 400; i++) {
+      const to = layer[Math.floor(r() * layer.length)], teeth = sizes[Math.floor(r() * sizes.length)], a = r() * TAU, [x, y] = at(to, (to.m * (to.teeth + teeth)) / 2, a), R = (to.m * teeth) / 2
+      if (x < -room || x > W + room || y < -room || y > H + room || layer.some(c => c !== to && Math.hypot(c.x - x, c.y - y) < c.R + R + c.m * 2.4)) continue
+      // A tooth of one stands in a gap of the other.
+      const share = (((a - to.from) * to.teeth) / TAU) % 1
+      layer.push(cog(x, y, to.m, teeth, a + Math.PI - ((0.5 - share) * TAU) / teeth, -to.way, layer.length)); return
+    }
   }
-  const metal = (c: Cog, colour: string, much: number): Fade => ({ line: [c.x - c.R, c.y - c.R, c.x + c.R, c.y + c.R], stops: [[0, solid(colour, 2.3 * much)], [0.35, solid(colour, 1.35 * much)], [0.55, solid(colour, 1.75 * much)], [1, solid(colour, 0.75 * much)]] })
-  // Large ones far behind, still and faint.
-  const deep: Piece[] = [[330, 260, 64], [1500, 900, 70], [760, 980, 46], [900, -40, 40]].map(([x, y, teeth], i) => { const c = cog(x, y, teeth, i, 0); c.R *= 1.05; return { d: rim(c) + open(c, i % 3), holes: true, fill: solid(A, 0.34) } })
-  return { focus: x0 - 40, planes: [{ up: 0, pieces: [{ d: ALL, fill: { line: [0, 0, W, H], stops: [[0, solid(A, 0.55)], [0.5, solid(A, 0.12)], [1, solid(B, 0.4)]] } }, glow(x0, y0, 800, [[0, C, 0.9], [1, C, 0]]), ...deep] },
-    ...all.map((c, i): Plane => {
-      const colour = i % 4 === 1 ? C : i % 4 === 3 ? B : A, R = c.R, ring = (q: number, see: number, width: number): Piece => ({ d: round(c.x, c.y, q), stroke: { line: [c.x - q, c.y - q, c.x + q, c.y + q], stops: [[0, 'var(--shine)', see], [0.5, colour, see * 0.5], [1, 'var(--shine)', see * 0.35]] }, width }), hub = Math.min(R * 0.24, 46), [sx, sy] = at(c, hub * 0.42, c.from), [ex, ey] = at(c, hub * 0.42, c.from + Math.PI)
-      return { up: 30, turn: (c.way * 34 * 44) / c.teeth, about: [c.x, c.y], pieces: [
-        { d: round(c.x, c.y, R * 1.12 + 14), fill: { round: [c.x, c.y, R * 1.12 + 14], stops: [[0.6, 'var(--cast)', 0], [0.84, 'var(--cast)', 1.2], [1, 'var(--cast)', 0]] } },
-        { d: rim(c) + open(c, i % 3), holes: true, fill: metal(c, colour, 1), stroke: { line: [c.x - R, c.y - R, c.x + R, c.y + R], stops: [[0, 'var(--shine)', 3], [0.5, colour, 1.6], [1, colour, 0.9]] }, width: 1.3 },
-        ring(R - m * 2.1, 1.5, 1.4), ...(c.teeth < 20 ? [] : [ring(R * 0.3, 1.3, 1.4)]),
-        { d: round(c.x, c.y, hub), fill: metal(c, colour, 1.35), stroke: solid(colour, 2.6), width: 1.2 }, { d: round(c.x, c.y, hub * 0.55), fill: metal(c, C, 1.7) }, { d: path([[sx, sy], [ex, ey]]), stroke: 'var(--slot)', width: hub * 0.13 },
-      ] }
-    })] }
+  const side = x0 > 800 ? 1 : -1, mid = [cog(x0, y0, 14 * big, 50, 0.1, 1, 0)], far: Cog[] = [], near: Cog[] = []
+  // Which layer each next wheel goes to, so that few of them are a machine too.
+  for (const layer of 'nfmnfmmfn'.slice(0, t.amount - 1)) {
+    if (layer === 'm') join(mid, [22, 28, 34, 40], 60)
+    else if (layer === 'f') { if (far.length) join(far, [24, 30, 38], 160); else far.push(cog(800 - side * 430, 270, 21 * big, 44, 0.3, -1, 2)) }
+    else near.push(near.length === 0 ? cog(800 - side * 610, 1040, 25 * big, 36, 0.2, 1, 3) : near.length === 1 ? cog(800 + side * 790, 1010, 23 * big, 30, 0, -1, 1) : cog(800 - side * 700, -90, 23 * big, 26, 0, -1, 2))
+  }
+  /** Worn teeth: no two are quite as long. */
+  const rim = (c: Cog) => { const wear = dice(c.teeth * 31 + c.kind); return path(Array.from({ length: c.teeth }, (_, k) => { const tip = 0.9 - wear() * 0.28; return [[-0.29, -1.15], [-0.24, -0.35], [-0.12, tip], [0.12, tip - wear() * 0.12], [0.24, -0.35], [0.29, -1.15]].map(([w, h]) => at(c, c.R + h * c.m, c.from + ((k + w) * TAU) / c.teeth)) }).flat()) + 'z' }
+  const band = (c: Cog) => c.R - c.m * 1.3 - c.R * 0.15
+  /** What is cut out between the hub and the band: straight arms, holes, a cross, or bent arms. */
+  const open = (c: Cog) => {
+    const kind = c.kind % 4, high = band(c), low = c.R * 0.36
+    if (kind === 1) return Array.from({ length: 6 }, (_, k) => { const [x, y] = at(c, (high + low) / 2 + c.R * 0.01, c.from + (k * TAU) / 6); return round(x, y, (high - low) * 0.44) }).join('')
+    const arms = [6, 0, 4, 5][kind], bend = kind === 3 ? 0.55 : 0
+    const edge = (q: number, k: number, s: number) => at(c, q, c.from + ((k + 0.5) * TAU) / arms + bend * ((q - low) / (high - low)) ** 1.4 + s * (Math.PI / arms - Math.asin((c.R * (0.085 - 0.03 * ((q - low) / (high - low)))) / q)))
+    const up = Array.from({ length: bend ? 15 : 5 }, (_, j) => low + ((high - low) * j) / (bend ? 14 : 4))
+    return Array.from({ length: arms }, (_, k) => path([...up.map(q => edge(q, k, -1)), ...Array.from({ length: 19 }, (_, j) => edge(high, k, -0.9 + j * 0.1)), ...up.map(q => edge(q, k, 1)).reverse(), ...Array.from({ length: 7 }, (_, j) => edge(low, k, 0.75 - j * 0.25))]) + 'z').join('')
+  }
+  const dots = (c: Cog, R: number, n: number, size: number) => Array.from({ length: n }, (_, k) => { const [x, y] = at(c, R, c.from + ((k + 0.5) * TAU) / n); return round(x, y, size) }).join('')
+  /** A scale cut in the metal, as on an old instrument: a longer line at every fifth. */
+  const scale = (c: { x: number; y: number }, R: number, n: number, long: number) => Array.from({ length: n }, (_, k) => path([at(c, R, (k * TAU) / n), at(c, R - (k % 5 ? long * 0.5 : long), (k * TAU) / n)])).join('')
+  /** Green that crept over the band in thin, uneven flecks, more of them near one side. */
+  const patina = (c: Cog) => { const n = dice(c.teeth * 7 + c.kind), low = band(c) + 3, high = c.R - c.m * 1.3; return Array.from({ length: 46 }, () => { const a = c.from + 0.6 + (n() + n() + n() - 1.5) * 3.4, q = low + (high - low) * n(), long = c.R * (0.012 + n() ** 3 * 0.09), thick = Math.min(high - q, q - low, long * 0.5) * (0.35 + n() * 0.6), x = Array.from({ length: 10 }, (_, j) => { const w = (j / 10) * TAU, k = 0.7 + n() * 0.45; return at(c, q + Math.sin(w) * thick * k, a + (Math.cos(w) * long * k) / q) }); return path(x) + 'z' }).join('') }
+  const slope = (c: Cog, R: number, stops: Stop[]): Fade => ({ line: [c.x - R * 0.7, c.y - R * 0.7, c.x + R * 0.7, c.y + R * 0.7], stops })
+  const metal = (c: Cog, R: number, colour: string, much: number) => slope(c, R, [[0, solid(colour, 2.1 * much)], [0.3, solid(colour, 1.2 * much)], [0.52, solid(colour, 1.65 * much)], [0.72, solid(colour, 0.95 * much)], [1, solid(colour, 1.25 * much)]])
+  const shine = (c: Cog, R: number, colour: string, see: number) => slope(c, R, [[0, 'var(--shine)', see], [0.5, colour, see * 0.5], [1, 'var(--shine)', see * 0.3]])
+  const shade = (c: Cog, R: number, see: number): Piece => ({ d: round(c.x, c.y, R * 1.1 + 26), fill: { round: [c.x, c.y, R * 1.1 + 26], stops: [[0.55, 'var(--cast)', 0], [0.8, 'var(--cast)', see], [1, 'var(--cast)', 0]] } })
+  /** Hub, bolts and the pin that holds it. */
+  const axle = (c: Cog, R: number, colour: string, top: string): Piece[] => [{ d: round(c.x, c.y, R), fill: metal(c, R, colour, 1.2), stroke: shine(c, R, colour, 2.4), width: 1.4 }, { d: dots(c, R * 0.76, 8, R * 0.075), fill: 'var(--slot)' }, { d: round(c.x, c.y, R * 0.5), fill: metal(c, R * 0.5, top, 1.7), stroke: 'var(--slot)', width: 2 }, { d: path([at(c, R * 0.36, c.from), at(c, -R * 0.36, c.from)]) + path([at(c, R * 0.36, c.from + TAU / 4), at(c, -R * 0.36, c.from + TAU / 4)]), stroke: 'var(--slot)', width: R * 0.1 }]
+  const wheel = (c: Cog, i: number): Piece[] => {
+    const colour = i % 3 === 1 ? C : i % 3 === 2 ? B : A, over = i % 3 === 1 ? A : C, n = Math.max(12, Math.round(c.teeth * 0.42)), small: Cog = { ...c, teeth: n, m: c.m * 0.92, R: (c.m * 0.92 * n) / 2, from: c.from + 0.2 }, high = c.R - c.m * 1.5
+    return [shade(c, c.R, 1.3), { d: rim(c) + open(c), holes: true, fill: metal(c, c.R, colour, 0.95), stroke: shine(c, c.R, colour, 2.6), width: 1.5 },
+      ...(colour === B ? [] : [{ d: patina(c), fill: solid(B, 1.25) }]),
+      { d: round(c.x, c.y, high) + round(c.x, c.y, high - c.R * 0.075) + round(c.x, c.y, band(c) + 3), stroke: shine(c, c.R, colour, 1.5), width: 1.3 }, { d: scale(c, high, c.teeth * 2, c.R * 0.07), stroke: 'var(--slot)', width: 1.4 }, { d: dots(c, band(c) + c.R * 0.036, 12, Math.max(2.4, c.R * 0.012)), fill: solid(over, 2.6) },
+      // The smaller one on the same axle.
+      shade(small, small.R, 1.8), { d: rim(small), fill: metal(small, small.R, over, 1.15), stroke: shine(small, small.R, over, 2.8), width: 1.3 }, { d: round(c.x, c.y, small.R - c.m * 1.5), stroke: 'var(--slot)', width: 1.6 }, ...axle(c, small.R * 0.56, colour, over)]
+  }
+  const dial = { x: x0 + side * 40, y: y0 - 20 }, D = 600 * big
+  const deep = (c: Cog): Piece[] => [{ d: rim(c) + open(c), holes: true, fill: solid(A, 0.5), stroke: solid(A, 0.95), width: 1.5 }, { d: round(c.x, c.y, c.R - c.m * 1.6) + round(c.x, c.y, c.R * 0.2), stroke: solid(A, 0.85), width: 2 }]
+  const close = (c: Cog): Piece[] => [shade(c, c.R, 2.4), { d: rim(c) + open(c), holes: true, fill: slope(c, c.R, [[0, solid('var(--near)', 3.4)], [1, solid('var(--near)', 2.6)]]), stroke: shine(c, c.R, A, 2), width: 2.2 }, { d: round(c.x, c.y, c.R - c.m * 1.5) + round(c.x, c.y, band(c) + 5) + round(c.x, c.y, c.R * 0.24), stroke: shine(c, c.R, A, 1), width: 2 }, { d: dots(c, (c.R - c.m * 1.5 + band(c) + 5) / 2, 20, c.R * 0.017), fill: solid(A, 1.5) }, { d: dots(c, c.R * 0.3, 10, c.R * 0.014), fill: solid(A, 1.5) }]
+  const turning = (up: number, much: number, draw: (c: Cog, i: number) => Piece[]) => (c: Cog, i: number): Plane => ({ up, turn: (c.way * much) / c.teeth, about: [c.x, c.y], pieces: draw(c, i) })
+  return { focus: x0, planes: [
+    { up: 0, pieces: [{ d: ALL, fill: { line: [0, 0, W, H], stops: [[0, solid(A, 0.3)], [0.5, solid(A, 0.1)], [1, solid(B, 0.25)]] } }, glow(x0, y0, 900, [[0, C, 1.5], [0.4, A, 0.8], [1, A, 0]])] },
+    ...far.map(turning(10, 620, deep)),
+    { up: 22, turn: -7, about: [dial.x, dial.y], pieces: [{ d: round(dial.x, dial.y, D) + round(dial.x, dial.y, D * 0.84), holes: true, fill: solid(C, 0.75), stroke: solid(C, 1.5), width: 1.5 }, { d: scale(dial, D * 0.985, 180, D * 0.05) + round(dial.x, dial.y, D * 0.925), stroke: solid(C, 1.7), width: 1.6 }, { d: scale(dial, D * 0.905, 60, D * 0.045), stroke: solid(C, 1.7), width: 3 }] },
+    ...mid.map(turning(34, 1500, wheel)), ...near.map(turning(80, 1100, close))] }
 }
 export const NAMED: Record<string, (t: Set) => Scene> = { stems, arcade, leaves, dunes, embers, marble, slabs, moons, planets, city, retro, clouds, cogs, threads }

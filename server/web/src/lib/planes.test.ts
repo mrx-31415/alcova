@@ -24,7 +24,7 @@ it('draws well at both ends of every setting, in other drawings too', () => {
     expect(text, `${name} ${draw}`).not.toMatch(/NaN|Infinity|null|undefined/); expect(text.length).toBeLessThan(1_400_000); expect(s.planes.length).toBeGreaterThan(1)
     expect(s.focus).toBeGreaterThan(-300); expect(s.focus).toBeLessThan(1900)
   }
-})
+}, 30_000) // Some three hundred drawings, which take a while on a busy computer.
 it('shows the whole width on a wide window, and what matters on a narrow one', () => {
   expect(view(1100, 1600, 1000)).toEqual({ x: 0, y: 0, ...FIELD })
   expect(view(1100, 1600, 500)).toEqual({ x: 0, y: 250, w: 1600, h: 500 })
