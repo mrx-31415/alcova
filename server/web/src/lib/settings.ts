@@ -34,9 +34,13 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'name', name: 'Name', words: 'username rename' },
       { id: 'password', name: 'Password', words: 'change choose old new security sign in login' },
       { id: 'devices', name: 'Signed-in devices', words: 'my devices sessions sign out phone computer tv log out' },
-      { id: 'tour', name: 'Quick tour', words: 'help guide start introduction look around where things are' },
-      { id: 'help', name: 'How pages work', words: 'help tutorial guide learn explain filters matching moments duplicates' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
+    ] },
+    { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', settings: [
+      { id: 'tour', name: 'Quick tour', words: 'help guide start introduction look around where things are' },
+      { id: 'pages', name: 'How pages work', words: 'help tutorial guide learn explain filters matching moments duplicates' },
+      { id: 'guide', name: 'The guide', words: 'help manual documentation instructions steps' },
+      { id: 'report', name: 'Report a problem or ask for something', words: 'github issue bug feature request feedback contact support' },
     ] },
     { id: 'api', name: 'API', icon: 'out', about: 'Keys for scripts and other apps', words: 'developer requests', settings: [
       { id: 'keys', name: 'API keys', words: 'token scripts apps access make key remove' },
@@ -107,7 +111,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
   ] },
 ]
 /** Where pages went that had an address of their own, so old links still open them. */
-const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
+const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', 'account/tour': 'help/tour', 'account/help': 'help/pages', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
 /** The parts of an address in Settings, or null when it is right already. */
 export function moved(path: string[]): string[] | null {
   const to = path[0] === 'settings' && (MOVED[path.slice(1, 3).join('/')] ?? MOVED[path[1]])

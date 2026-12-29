@@ -32,7 +32,7 @@
   const add = (l: Choice[], first = false) => demo.matching ? tried() : save(async () => { await api.post('/new-scenes/add', { scenes: l, first }); chosen = [] })
   const plain = (l: New[]): Choice[] => l.map(s => ({ scene: s.scene.id, people: {} }))
   const leave = (l: number[]) => save(async () => { await api.post('/new-scenes/leave', { scenes: l }); chosen = [] })
-  const undo = (run: number, scenes?: number[]) => save(() => api.post(`/runs/${run}/undo`, scenes ? { scenes } : {}))
+  const undo = (run: number, scenes?: number[]) => demo.matching ? undefined : save(() => api.post(`/runs/${run}/undo`, scenes ? { scenes } : {}))
   const search = (s: New) => save(async () => { searching = s.scene.id; try { await api.post(`/new-scenes/${s.scene.id}/search`, { words: words[s.scene.id] ?? '' }) } finally { searching = null } })
   const set = (new_files: Schemas['NewFiles']) => save(() => api.patch('/settings', { new_files }))
   const toggle = (i: number) => (chosen = chosen.includes(i) ? chosen.filter(x => x !== i) : [...chosen, i])
@@ -74,8 +74,8 @@
             <p class="iti-l">{ms.length > 1 ? `Is it this one? Match ${k + 1} of ${ms.length}` : 'Is it this one?'}</p>
             <div class="cands">{#key m.id}<Match {m} picture={demo.matching?.pictures[m.id]} label="Yes, use it" use={people => add([{ scene: cur.scene.id, match: m.id, people }])} />{/key}</div>
             <div class="iti-do">
-              {#if ms.length > 1}<button class="do" onclick={() => (pick[cur.scene.id] = (k + 1) % ms.length)}>Show the other match{ms.length > 2 ? 'es' : ''}</button>{/if}
-              <button class="do" aria-expanded={own === cur.scene.id} onclick={() => (own = own === cur.scene.id ? null : cur.scene.id)}>No, search myself</button>
+              {#if ms.length > 1}<button class="do" onclick={() => { if (demo.matching) demo.matching.pick = (k + 1) % ms.length; else pick[cur.scene.id] = (k + 1) % ms.length }}>Show the other match{ms.length > 2 ? 'es' : ''}</button>{/if}
+              <button class="do" aria-expanded={own === cur.scene.id} onclick={() => { if (demo.matching) demo.matching.own = !demo.matching.own; else own = own === cur.scene.id ? null : cur.scene.id }}>No, search myself</button>
               <button class="do" onclick={skip}>Skip for now</button>
             </div>
             {#if demo.matching ? demo.matching.own : own === cur.scene.id}{@render other(cur)}{/if}

@@ -166,10 +166,12 @@ An undo can't be undone itself.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
 6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.
 7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.
-8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** in Settings, under **Account**, shows it again.
+8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** under **Help** in the menu shows it again.
 
-Some pages can explain themselves, with what you have there. Press their **?**, or see all of them in Settings, under **Account**,
-in **How pages work**.
+Some pages can explain themselves, with what you have there. Press their **?**, or see all of them under **Help** in the menu,
+in **How pages work**. **Next** shows what to press on the way. Press it again if you don't want to wait for that.
+
+Help also has this guide, and **Open GitHub**, where you can report a problem or ask for something.
 
 You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
 

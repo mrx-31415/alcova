@@ -178,6 +178,7 @@
     <section class="mline" aria-label="Library and settings">
       {#if app.me?.can_edit}<a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
       <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+      <a href="#/settings/help" onclick={shut}><Icon name="help" /><span>Help</span></a>
     </section>
     <!-- What these change shows behind the menu, so it stays open. -->
     <div class="qset">
