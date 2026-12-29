@@ -11,7 +11,7 @@
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
-  import { close, closed } from './lib/seen'
+  import { carry, close, closed } from './lib/seen'
   import { steady } from './lib/steady'
   import Collect from './Collect.svelte'
   import Did from './Did.svelte'
@@ -139,7 +139,7 @@
   const scanner = $derived(app.me?.made_by.find(m => m.kind === 'moments')?.name)
   const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture'))
   let improving = $state(false), improved = $state(0)
-  let shut = $state(false), run = $state<Schemas['FindState'] | null>(null), said = $state('')
+  let run = $state<Schemas['FindState'] | null>(null), said = $state('')
   const picks = selection('scenes', () => items, () => total, () => shownQuery === asked ? { query: asked, turn } : null)
   const { state: selected, held, pick, stop } = picks
   $effect(() => { if (app.page !== 'scenes') untrack(stop) })
@@ -152,7 +152,7 @@
   // Added as a list shows them: in its order, else in the order they were tapped.
   const covers = $derived(selected.whole ? { scenes: JSON.parse(asked || '{}') } : { ids: selected.picked })
   const collect = $derived(selected.whole ? { query: JSON.parse(asked || '{}') } : { scenes: selected.picked })
-  async function refresh() { if (!app.me?.can_edit) return; try { const was = run?.last?.run; run = await api.get<Schemas['FindState']>('/scenes/find-details'); if (run?.last?.run !== was) shut = false } catch { /* shown again with the next change */ } }
+  async function refresh() { if (!app.me?.can_edit) return; try { run = await api.get<Schemas['FindState']>('/scenes/find-details'); carry('scenes', run?.last?.run) } catch { /* shown again with the next change */ } }
   $effect(() => { void app.work; untrack(refresh) })
   $effect(() => { if (!run?.now) return; const t = setInterval(refresh, 1500); return () => clearInterval(t) })
   async function undoFind(id: number) { await api.post(`/runs/${id}/undo`, {}); said = ''; await refresh(); first(asked) }
@@ -170,7 +170,7 @@
 {#if app.page === 'scenes'}<Did /><Scanning turn={scans} />{/if}
 {#if improved}<div class="strip" role="status"><span>{num(improved)} {improved === 1 ? 'cover is' : 'covers are'} being made sharper</span><a class="do" href="#/results/sharper">Look through</a><button class="ex" aria-label="Close" onclick={() => (improved = 0)}><Icon name="close" /></button></div>{/if}
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
-{:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}
+{:else if run?.last && !closed('scenes', run.last.run)}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => close('scenes', run!.last!.run)}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="grid" bind:this={grid} {@attach steady} {@attach held} onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>

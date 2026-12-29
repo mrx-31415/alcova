@@ -11,7 +11,7 @@
   import FindPeople from './FindPeople.svelte'
   import ImproveMany from './ImproveMany.svelte'
   import Icon from './Icon.svelte'
-  import { close, closed } from './lib/seen'
+  import { carry, close, closed } from './lib/seen'
   import { steady } from './lib/steady'
   import Photo from './Photo.svelte'
   import { selection } from './lib/selection.svelte'
@@ -46,7 +46,7 @@
   const picks = selection('performers', () => items ?? [], () => total, () => shownTurn && shownTurn === turn ? { query: shownQuery, turn } : null)
   const { state: selected, held, pick, stop } = picks
   let finding = $state(false)
-  let shut = $state(false), run = $state<Schemas['PeopleFindState'] | null>(null), said = $state('')
+  let run = $state<Schemas['PeopleFindState'] | null>(null), said = $state('')
   $effect(() => { if (!visible) untrack(stop) })
   // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
   const changed = since(() => app.revision)
@@ -58,7 +58,7 @@
   const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture'))
   let improving = $state(false), improved = $state(0)
   const ask = $derived(selected.whole ? { query: body() } : { performers: selected.picked })
-  async function refresh() { if (!app.me?.can_edit) return; try { const was = run?.last?.run; run = await api.get<Schemas['PeopleFindState']>('/performers/find-details'); if (run?.last?.run !== was) shut = false } catch { /* shown again with the next change */ } }
+  async function refresh() { if (!app.me?.can_edit) return; try { run = await api.get<Schemas['PeopleFindState']>('/performers/find-details'); carry('performers', run?.last?.run) } catch { /* shown again with the next change */ } }
   $effect(() => { void app.work; untrack(refresh) })
   $effect(() => { if (!run?.now) return; const t = setInterval(refresh, 1500); return () => clearInterval(t) })
   // What it filled in shows as it comes.
@@ -76,7 +76,7 @@
 </div>
 {#if improved}<div class="strip" role="status"><span>{num(improved)} {improved === 1 ? 'photo is' : 'photos are'} being made sharper</span><a class="do" href="#/results/sharper">Look through</a><button class="ex" aria-label="Close" onclick={() => (improved = 0)}><Icon name="close" /></button></div>{/if}
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
-{:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.performers)} ${run.last.performers === 1 ? 'performer' : 'performers'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{:else if said}<div class="strip" role="status"><span>{said}</span></div>{/if}
+{:else if run?.last && !closed('performers', run.last.run)}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.performers)} ${run.last.performers === 1 ? 'performer' : 'performers'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => close('performers', run!.last!.run)}><Icon name="close" /></button></div>{:else if said}<div class="strip" role="status"><span>{said}</span></div>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if items}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
