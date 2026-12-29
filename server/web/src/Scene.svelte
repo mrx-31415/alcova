@@ -6,7 +6,7 @@
   import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
-  import { api, picture, type Schemas } from './lib/api'
+  import { api, poster, type Schemas } from './lib/api'
   import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
   import { ask } from './lib/pages'
@@ -90,7 +90,7 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? poster(x.cover) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
     const v = p.video
     box.prepend(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, silent = () => {}, saved = Promise.resolve()
