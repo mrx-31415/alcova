@@ -25,18 +25,16 @@ Do not block unrelated work on an experiment. A negative result with measurement
 
 ## Next, in order
 
-1. **[G13](https://github.com/mrx-31415/alcova/issues/328) Files that can't be read go to the trash**, after another check that says what is wrong. Health lists them already, with
-   the reason. Unlike with duplicates, it may be a scene's only file.
-2. **[G15](https://github.com/mrx-31415/alcova/issues/330) Find details for a tag**, as the pages of scenes and performers have: it shows what differs, to take field by field.
-3. **[H10](https://github.com/mrx-31415/alcova/issues/88) Move for good from Stash.** Copies the previews Alcova still shows from Stash's folder, then ends the
+1. **[G15](https://github.com/mrx-31415/alcova/issues/330) Find details for a tag**, as the pages of scenes and performers have: it shows what differs, to take field by field.
+2. **[H10](https://github.com/mrx-31415/alcova/issues/88) Move for good from Stash.** Copies the previews Alcova still shows from Stash's folder, then ends the
    connection. The one-step move during setup, from Stash's database file, is a part of its own.
-4. **Workers on Windows and Mac**, the rest of [X15](https://github.com/mrx-31415/alcova/issues/123). Try it on a real Windows computer. A second setup line on one
+3. **Workers on Windows and Mac**, the rest of [X15](https://github.com/mrx-31415/alcova/issues/123). Try it on a real Windows computer. A second setup line on one
    computer silently replaces the first worker, and should warn.
-5. **Curator as a plugin**, from the trial in [X4](https://github.com/mrx-31415/alcova/issues/40): recommendation lanes, then matchups, Expand and insights.
+4. **Curator as a plugin**, from the trial in [X4](https://github.com/mrx-31415/alcova/issues/40): recommendation lanes, then matchups, Expand and insights.
    One plugin at a time. Interactive pages by plugins are being designed first.
-6. **[H3](https://github.com/mrx-31415/alcova/issues/19) Guided setup** is there: account, folders or Stash, details, files, Auto Seek, look and a tour. See how it does for
+5. **[H3](https://github.com/mrx-31415/alcova/issues/19) Guided setup** is there: account, folders or Stash, details, files, Auto Seek, look and a tour. See how it does for
    someone new.
-7. **A page to search by picture.** The [index and its API](v1/visual-index.md) are there. Decide what the page is for first.
+6. **A page to search by picture.** The [index and its API](v1/visual-index.md) are there. Decide what the page is for first.
 
 ## Open issues
 
@@ -50,7 +48,6 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [H5](https://github.com/mrx-31415/alcova/issues/21) | An opt-in notice of new versions |
 | [F15](https://github.com/mrx-31415/alcova/issues/60) | More of Stash's saved filters come along, now that Alcova can ask most of them |
 | **Details and repair** | |
-| [G13](https://github.com/mrx-31415/alcova/issues/328) | See above |
 | [G15](https://github.com/mrx-31415/alcova/issues/330) | See above |
 | **Filters and speed** | |
 | [F13](https://github.com/mrx-31415/alcova/issues/58) | Filtering on waiting matches and failed lookups is in ([#186](https://github.com/mrx-31415/alcova/pull/186)). Compare with the issue and close, or say what is missing |

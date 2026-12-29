@@ -4,7 +4,9 @@ use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::duplicates;
 use crate::problem::{Json, Problem, R};
-use crate::{App, db, scan, scenes, system};
+use crate::media::{self, Question};
+use crate::unreadable::{self, Reason};
+use crate::{App, db, scan, scenes, system, work};
 use anyhow::{Context, Result, bail, ensure};
 use axum::extract::State;
 use rusqlite::{Connection, OptionalExtension};
@@ -13,10 +15,11 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list, put)).routes(routes!(restore)).routes(routes!(empty)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list, put)).routes(routes!(put_unreadable)).routes(routes!(restore)).routes(routes!(empty)) }
 
 /// In the folder of a library, so on the same disk: moving is instant. A scan passes over names that start with a dot.
 pub const FOLDER: &str = ".alcova-trash";
@@ -26,14 +29,14 @@ static ONE: Mutex<()> = Mutex::new(());
 
 /// One file in the trash. Written down before it is moved, so that a power cut in between loses nothing.
 #[derive(Serialize, Deserialize, Clone)]
-struct Entry { file: i64, scene: i64, library: i64, from: PathBuf, to: PathBuf, size: i64, at: i64 }
+struct Entry { file: i64, /** None for a file that never could be read */ scene: Option<i64>, library: i64, from: PathBuf, to: PathBuf, size: i64, at: i64, /** Why it couldn't be read, if that is why it is here */ #[serde(default)] reason: Option<Reason> }
 fn entries(c: &Connection) -> Result<Vec<Entry>> { Ok(db::setting_in(c, KEPT)?.unwrap_or_default()) }
 fn forget(c: &Connection, file: i64) -> Result<()> { let mut all = entries(c)?; all.retain(|e| e.file != file); db::set_setting(c, KEPT, &all) }
 
 #[derive(Serialize, ToSchema)]
 struct Trash { /** Whether the setting `trash` is on */ on: bool, /** The last one first */ files: Vec<InTrash>, /** Bytes that emptying it would free */ size: i64 }
 #[derive(Serialize, ToSchema)]
-struct InTrash { id: i64, name: String, /** Where it was, and goes back to */ path: String, size: i64, /** When it was moved here */ at: i64, scene: i64, /** The scene it is a file of, if that is still there */ title: Option<String> }
+struct InTrash { id: i64, name: String, /** Where it was, and goes back to */ path: String, size: i64, /** When it was moved here */ at: i64, scene: Option<i64>, /** The scene it is a file of, if that is still there */ title: Option<String>, /** What was wrong with it, if it is here because it couldn't be read */ reason: Option<Reason>, /** Whether its scene has no other file. The scene stays, without a video */ last: bool }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"files": [7]}))]
@@ -79,31 +82,67 @@ fn move_one(a: &App, file: i64, keep: i64) -> Result<Option<i64>> {
     let (kept, _, kept_size) = a.db.read(|c| place(c, keep))?;
     let (m, k) = (as_known(&from, size)?, as_known(&kept, kept_size).context("the one to keep can’t be checked")?);
     ensure!(apart((&from, &m), (&kept, &k)), "it is the same file as the one to keep, found in two places");
+    into_trash(a, file, &from, &root, size, None)
+}
+/// Whether a file still can't be read. An error says why it has to stay.
+fn check(a: &App, file: i64, p: &Path, root: &Path) -> Result<(i64, Reason)> {
+    ensure!(unreadable::reached(root), "its folder can’t be reached. Is its disk connected?");
+    // What it was when Alcova last looked doesn't matter here: it is looked at again now.
+    let size = fs::symlink_metadata(p).with_context(|| format!("“{}” isn’t there", name(p)))?.len() as i64;
+    let before = as_known(p, size)?;
+    let said = match media::ask(&Question::About { path: p.into() }, Duration::from_secs(90), |_: serde_json::Value| Ok(())) {
+        Ok(()) => {
+            a.db.write(|c| work::add(c, &work::read(file)))?;
+            a.work.changed();
+            bail!("it can be read after all, so it stays");
+        }
+        Err(e) => format!("{e:#}"),
+    };
+    let reason = unreadable::why(p, &said);
+    a.db.write(|c| unreadable::note(c, file, reason, &said))?;
+    match reason {
+        Reason::Gone => bail!("it isn’t there"),
+        Reason::NotAllowed => bail!("Alcova may not open it, so it can’t tell what is in it"),
+        Reason::Slow | Reason::Crashed | Reason::Other => bail!("Alcova couldn’t find out what is wrong with it: {said}"),
+        Reason::Empty | Reason::CutOff | Reason::Damaged | Reason::NoVideo | Reason::Unknown => {}
+    }
+    let after = as_known(p, size)?;
+    ensure!(system::untouched(&before, &after), "it was changed just now");
+    Ok((size, reason))
+}
+/// Unlike a duplicate, a file that can't be read may be the only one of its scene: it plays nothing.
+fn move_unreadable(a: &App, file: i64) -> Result<Option<i64>> {
+    let (from, root, _) = a.db.read(|c| place(c, file))?;
+    let (size, reason) = check(a, file, &from, &root)?;
+    into_trash(a, file, &from, &root, size, Some(reason))
+}
+fn into_trash(a: &App, file: i64, from: &Path, root: &Path, size: i64, reason: Option<Reason>) -> Result<Option<i64>> {
     let dir = root.join(FOLDER);
     let may = |e: std::io::Error| match e.kind() { std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => anyhow::anyhow!("Alcova may not change that folder"), _ => anyhow::anyhow!("the trash folder couldn’t be made: {e}") };
     fs::create_dir_all(&dir).map_err(may)?;
     let own = dir.join(format!("{file}-{}", db::now()));
     fs::create_dir(&own).map_err(may)?;
-    let to = own.join(name(&from));
+    let to = own.join(name(from));
     let scene = a.db.write(|c| {
-        let (scene, library): (i64, i64) = c.query_row("SELECT x.scene_id,r.library_id FROM scene_files x JOIN files f ON f.id=x.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE x.file_id=?1", [file], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let (scene, library): (Option<i64>, i64) = c.query_row("SELECT (SELECT scene_id FROM scene_files WHERE file_id=f.id),r.library_id FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id=?1", [file], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let mut all = entries(c)?;
-        all.push(Entry { file, scene, library, from: from.clone(), to: to.clone(), size, at: db::now() });
+        all.push(Entry { file, scene, library, from: from.into(), to: to.clone(), size, at: db::now(), reason });
         db::set_setting(c, KEPT, &all)?;
         gone(c, file, scene, true)?;
         Ok(scene)
     });
-    let moved = scene.and_then(|s| rename(&from, &to).map(|_| s));
+    let moved = scene.and_then(|s| rename(from, &to).map(|_| s));
     if moved.is_err() {
-        a.db.write(|c| { forget(c, file)?; if let Some(s) = scene_of(c, file)? { gone(c, file, s, false)?; } Ok(()) })?;
+        a.db.write(|c| { forget(c, file)?; let s = scene_of(c, file)?; gone(c, file, s, false) })?;
         let _ = fs::remove_dir(&own);
     }
-    moved.map(Some)
+    moved
 }
 fn scene_of(c: &Connection, file: i64) -> Result<Option<i64>> { Ok(c.query_row("SELECT scene_id FROM scene_files WHERE file_id=?1", [file], |r| r.get(0)).optional()?) }
 /// A file in the trash is like one that isn't there: its scene plays another.
-fn gone(c: &Connection, file: i64, scene: i64, yes: bool) -> Result<()> {
+fn gone(c: &Connection, file: i64, scene: Option<i64>, yes: bool) -> Result<()> {
     c.execute("UPDATE files SET missing_since=?2 WHERE id=?1", (file, yes.then(db::now)))?;
+    let Some(scene) = scene else { return Ok(()) };
     scan::choose_file(c, scene)?;
     scenes::words_changed(c, scene)
 }
@@ -120,12 +159,12 @@ fn restore_one(a: &App, e: &Entry) -> Result<Option<i64>> {
         forget(c, e.file)?;
         // Without its folder in the library it is only back on the disk.
         let scene = scene_of(c, e.file)?;
-        if let Some(s) = scene { gone(c, e.file, s, false)?; }
+        gone(c, e.file, scene, false)?;
         Ok(scene)
     })
 }
 
-/// Deletes one for good. Only what is in a trash folder, is still the same, and whose scene has another file.
+/// Deletes one for good. Only what is in a trash folder, is still the same, and whose scene has another file or never could play this one.
 fn delete_one(a: &App, e: &Entry) -> Result<Option<i64>> {
     ensure!(e.to.parent().and_then(Path::parent).is_some_and(|d| d.ends_with(FOLDER)), "it isn’t in a trash folder");
     if fs::symlink_metadata(&e.to).is_ok() {
@@ -135,7 +174,7 @@ fn delete_one(a: &App, e: &Entry) -> Result<Option<i64>> {
             let ids: Vec<i64> = c.prepare_cached("SELECT y.file_id FROM scene_files x JOIN scene_files y ON y.scene_id=x.scene_id AND y.file_id<>x.file_id JOIN files f ON f.id=y.file_id WHERE x.file_id=?1 AND f.missing_since IS NULL")?.query_map([e.file], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             ids.into_iter().map(|f| place(c, f)).collect::<Result<Vec<_>>>()
         })?;
-        if !others.iter().any(|(p, _, size)| as_known(p, *size).is_ok()) { bail!("its scene has no other file any more, so this may be the last one. Put it back first"); }
+        if e.reason.is_none() && !others.iter().any(|(p, _, size)| as_known(p, *size).is_ok()) { bail!("its scene has no other file any more, so this may be the last one. Put it back first"); }
         fs::remove_file(&e.to).map_err(|x| anyhow::anyhow!("it couldn’t be deleted: {x}"))?;
         if let Some(d) = e.to.parent() { let _ = fs::remove_dir(d); }
     } else {
@@ -174,16 +213,17 @@ fn chosen(a: &App, who: &Who, b: &TrashFiles) -> R<Vec<Entry>> {
 
 /// What is in the trash
 ///
-/// Only for administrators, as are the three below.
+/// Only for administrators, as are the four below.
 #[utoipa::path(get, path = "/trash", tag = "Server", responses((status = 200, body = Trash)))]
 async fn list(State(a): S, who: Who) -> R<Json<Trash>> {
     who.must_administer()?;
     blocking(move || a.db.read(|c| {
         let mut files = vec![];
         for e in entries(c)?.into_iter().rev().filter(|e| who.sees_library(e.library)) {
-            let scene = scene_of(c, e.file)?.unwrap_or(e.scene);
+            let scene = scene_of(c, e.file)?.or(e.scene);
+            let last = scene_of(c, e.file)?.is_some_and(|s| Some(s) == scene) && !c.prepare_cached("SELECT EXISTS(SELECT 1 FROM scene_files x JOIN files f ON f.id=x.file_id WHERE x.scene_id=?1 AND x.file_id<>?2 AND f.missing_since IS NULL)")?.query_row([scene, Some(e.file)], |r| r.get::<_, bool>(0))?;
             let title = c.query_row("SELECT coalesce(s.title,f.name) FROM scenes s LEFT JOIN files f ON f.id=s.file_id WHERE s.id=?1", [scene], |r| r.get(0)).optional()?;
-            files.push(InTrash { id: e.file, name: name(&e.from), path: e.from.to_string_lossy().into_owned(), size: e.size, at: e.at, scene, title });
+            files.push(InTrash { id: e.file, name: name(&e.from), path: e.from.to_string_lossy().into_owned(), size: e.size, at: e.at, scene, title, reason: e.reason, last });
         }
         Ok(Json(Trash { on: a.work.settings().trash, size: files.iter().map(|f| f.size).sum(), files }))
     })).await
@@ -207,6 +247,25 @@ async fn put(State(a): S, who: Who, Json(b): Json<TrashFiles>) -> R<Json<Trashed
         Ok(Json(done))
     }).await
 }
+/// Move files that can't be read to the trash
+///
+/// Only those in `/files/unreadable`, and only with the setting `trash` on. Each is tried again just before it is moved. One that can be
+/// read after all stays, and so does one that can't be reached or opened, as nothing can be said about what is in it. The scene of the
+/// file stays too, also without another file.
+#[utoipa::path(post, path = "/trash/unreadable", tag = "Server", request_body = TrashFiles, responses((status = 200, body = Trashed)))]
+async fn put_unreadable(State(a): S, who: Who, Json(b): Json<TrashFiles>) -> R<Json<Trashed>> {
+    who.must_administer()?;
+    blocking(move || {
+        ensure!(a.work.settings().trash, "the trash is off. Turn it on under Settings, Folders and files");
+        let want = some(&b)?;
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let known: Vec<i64> = unreadable::known(&a, &who)?.into_iter().filter(|f| want.contains(f)).collect();
+        let names = a.db.read(|c| known.iter().map(|f| Ok((*f, name(&place(c, *f)?.0)))).collect::<Result<Vec<_>>>())?;
+        let mut done = each(&a, names, |f| move_unreadable(&a, f))?;
+        for f in want { if !known.contains(&f) { done.failed.push(NotTrashed { file: f, name: String::new(), why: "it isn’t one that can’t be read any more".into() }); } }
+        Ok(Json(done))
+    }).await
+}
 /// Put files from the trash back where they were
 #[utoipa::path(post, path = "/trash/restore", tag = "Server", request_body = TrashFiles, responses((status = 200, body = Trashed)))]
 async fn restore(State(a): S, who: Who, Json(b): Json<TrashFiles>) -> R<Json<Trashed>> {
@@ -219,7 +278,7 @@ async fn restore(State(a): S, who: Who, Json(b): Json<TrashFiles>) -> R<Json<Tra
 }
 /// Delete files in the trash for good
 ///
-/// This can't be undone. One stays if its scene has no other file any more.
+/// This can't be undone. One that can be read stays if its scene has no other file any more.
 #[utoipa::path(post, path = "/trash/empty", tag = "Server", request_body = TrashFiles, responses((status = 200, body = Trashed)))]
 async fn empty(State(a): S, who: Who, Json(b): Json<TrashFiles>) -> R<Json<Trashed>> {
     who.must_administer()?;

@@ -62,6 +62,13 @@ pub fn one_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool { use std:
 #[cfg(windows)]
 pub fn one_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool { false }
 
+/// Whether nobody wrote to a file or put another in its place between these two looks.
+pub fn untouched(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    { use std::os::unix::fs::MetadataExt; if (a.dev(), a.ino(), a.ctime(), a.ctime_nsec()) != (b.dev(), b.ino(), b.ctime(), b.ctime_nsec()) { return false; } }
+    a.len() == b.len() && a.modified().ok() == b.modified().ok()
+}
+
 /// Lets everything else on this computer go first. For helper processes.
 #[cfg(unix)]
 pub fn step_back() {

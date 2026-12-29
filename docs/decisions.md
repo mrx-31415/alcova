@@ -16,6 +16,8 @@ What the tests and discussions settled, and why. Change them when there's a reas
   go, because their scene has the same or a better one, are moved to `.alcova-trash` in the folder of the library, on the same disk. They
   come back with one press, and are deleted only when someone empties the trash. Before moving and before deleting, the server checks on
   the disk that the file to keep is there and has its size, so a scene never loses its last file. Mounted read-only, nothing can be moved.
+  Files that can't be read may go too, also a scene's only one, as it plays nothing. Each is tried again just before, and stays if it reads,
+  or if it can't be reached or opened, since then nothing is known about what is in it.
 - **Everything else only reads the media library.**
 
 ## Work in the background

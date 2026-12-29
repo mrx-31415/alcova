@@ -659,6 +659,33 @@ test('files that can’t be read are listed under what is wrong with them, and c
   files = []; away = []; await page.getByRole('button', { name: /Files that can’t be read/ }).click(); await expect(page.getByText('Every file can be read.')).toBeVisible()
 })
 
+test('files that can’t be read go to the trash after another try, and those that stay say why', async ({ page }) => {
+  const file = (id: number, name: string, reason: string) => ({ id, name, folder: '', library: 'Films', size: 5000, reason, said: 'no', tried_at: 1_700_000_000, trying: false, scene: null })
+  const all = [file(1, 'half.mp4', 'cut_off'), file(2, 'mended.mp4', 'cut_off'), file(3, 'locked.mp4', 'not_allowed')]
+  let gone: number[] = [], on = false, whole = false
+  const asked: unknown[] = []
+  await page.route('**/api/v1/files/unreadable', r => { const files = all.filter(f => !gone.includes(f.id) && !(whole && f.id === 2)); return r.fulfill({ json: { total: files.length, files, away: [] } }) })
+  await page.route('**/api/v1/trash', r => r.fulfill({ json: { on, size: 5000 * gone.length, files: gone.map(id => ({ id, name: all[id - 1].name, path: '/made-up/' + all[id - 1].name, size: 5000, at: 1_700_000_000, scene: 7, title: 'Half a film', reason: 'cut_off', last: true })) } }))
+  await page.route('**/api/v1/trash/unreadable', r => { const { files } = r.request().postDataJSON(); asked.push(files); whole = true; gone = files.filter((f: number) => f !== 2); return r.fulfill({ json: { files: gone, failed: files.includes(2) ? [{ file: 2, name: 'mended.mp4', why: 'it can be read after all, so it stays' }] : [] } }) })
+  await page.route('**/api/v1/trash/restore', r => { const { files } = r.request().postDataJSON(); gone = []; return r.fulfill({ json: { files, failed: [] } }) })
+  await open(page); await page.goto('/#/health/unreadable')
+  const cut = page.getByRole('region', { name: 'Cut off' }), move = page.getByRole('button', { name: 'Move 2 to the trash' })
+  await expect(cut.getByRole('listitem')).toHaveCount(2); await expect(page.getByText('Turn it on under')).toBeVisible(); await expect(move).toHaveCount(0)
+  on = true; await page.reload(); await expect(move).toBeVisible(); await noSideScroll(page)
+  // Nothing can be said about what is in it, so it isn't offered.
+  await expect(page.getByRole('button', { name: 'Move locked.mp4 to the trash' })).toHaveCount(0)
+  await move.click(); await page.getByRole('button', { name: 'Cancel' }).click(); expect(asked).toEqual([])
+  await move.click(); await page.getByRole('button', { name: 'Move them' }).click()
+  await expect(page.getByRole('alert')).toHaveText('“mended.mp4”: it can be read after all, so it stays.'); await expect(page.getByText('1 file moved to the trash')).toBeVisible(); await expect(cut).toHaveCount(0)
+  expect(asked).toEqual([[1, 2]])
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect(cut.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Move half.mp4 to the trash' }).click(); await expect(cut).toHaveCount(0); await expect(page.getByRole('alert')).toHaveCount(0)
+  // The trash says what was wrong, and what is lost when it is emptied.
+  await page.goto('/#/health/duplicates/trash'); const trash = page.getByRole('region', { name: 'Files in the trash' }); await expect(trash).toContainText('Cut off')
+  await trash.getByRole('button', { name: 'Empty the trash' }).click(); await expect(trash).toContainText('1 scene has no other file.'); await noSideScroll(page)
+  await trash.getByRole('button', { name: 'Cancel' }).click()
+})
+
 test('duplicates are shown side by side: the same file, those that look alike, and those of another length', async ({ page }) => {
   await open(page); await page.goto('/#/health'); await page.getByRole('button', { name: /Files there more than once/ }).click()
   await expect(page).toHaveURL(/health\/duplicates\/same$/); await expect(page.locator('main h1:visible')).toHaveText('Duplicates')

@@ -23,7 +23,7 @@ const MOST: usize = 1000;
 
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "snake_case")]
-pub enum Reason { /** It isn't there */ Gone, /** Alcova may not open it */ NotAllowed, Empty, /** The end is missing */ CutOff, /** A kind of file that can hold a video, but broken */ Damaged, /** Sound only, for example */ NoVideo, /** Not a video, or a kind that isn't known */ Unknown, /** It took too long */ Slow, /** Something else, which may not be the file's fault */ Other }
+pub enum Reason { /** It isn't there */ Gone, /** Alcova may not open it */ NotAllowed, Empty, /** The end is missing */ CutOff, /** A kind of file that can hold a video, but broken */ Damaged, /** Sound only, for example */ NoVideo, /** Not a video, or a kind that isn't known */ Unknown, /** It took too long */ Slow, /** The program that reads it stopped, which may not be the file's fault */ Crashed, /** Something else, which may not be the file's fault */ Other }
 
 /// Why a file couldn't be read. `said` is what the helper said about it; the file itself tells more.
 pub fn why(path: &Path, said: &str) -> Reason {
@@ -36,7 +36,7 @@ pub fn why(path: &Path, said: &str) -> Reason {
     match said {
         "there is no video in it" => Reason::NoVideo,
         "it is damaged, or not a video" => broken(&mut f, size).unwrap_or(Reason::Other),
-        "the file crashed the decoder" => Reason::Damaged,
+        "the file crashed the decoder" => Reason::Crashed,
         s if s.starts_with("it took longer than") => Reason::Slow,
         _ => Reason::Other,
     }
@@ -109,8 +109,13 @@ struct Away { library: String, /** Files in it that couldn't be read before */ f
 #[schema(example = json!({"files": [7]}))]
 struct TryAgain { /** All of them, if left out */ files: Option<Vec<i64>> }
 
+/// Those this person sees, also on a disk that is off.
+pub fn known(a: &App, who: &Who) -> Result<Vec<i64>> {
+    let all: Vec<(i64, i64)> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT f.id,r.library_id {FROM}"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
+    Ok(all.into_iter().filter(|x| who.sees_library(x.1)).map(|x| x.0).collect())
+}
 /// The same as a scan does: a disk that is off can also look like an empty folder.
-fn reached(root: &str) -> bool { std::fs::read_dir(root).is_ok_and(|mut d| d.next().is_some()) }
+pub fn reached(root: impl AsRef<Path>) -> bool { std::fs::read_dir(root).is_ok_and(|mut d| d.next().is_some()) }
 
 /// The files that can't be read, and why
 ///
@@ -146,7 +151,7 @@ async fn list(State(a): S, who: Who) -> R<Json<Unreadable>> {
 async fn again(State(a): S, who: Who, Json(b): Json<TryAgain>) -> R<StatusCode> {
     who.must_edit()?;
     blocking(move || {
-        let mut all: Vec<i64> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT f.id,r.library_id {FROM}"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, i64)>>>()?))?.into_iter().filter(|x| who.sees_library(x.1)).map(|x| x.0).collect();
+        let mut all = known(&a, &who)?;
         if let Some(want) = b.files {
             let want: HashSet<i64> = want.into_iter().collect();
             all.retain(|f| want.contains(f));
@@ -183,6 +188,6 @@ mod tests {
         ] { assert_eq!(of(&[&start[..], &b].concat(), bad), is, "{what}"); }
         for (long, is) in [(500u32, Reason::CutOff), (12, Reason::Damaged)] { assert_eq!(of(&[b"RIFF", &long.to_le_bytes()[..], b"AVI LIST", &[1; 4]].concat(), bad), is); }
         assert_eq!(of(b"\x1a\x45\xdf\xa3 and nothing that makes sense", bad), Reason::Damaged);
-        for (said, is) in [("there is no video in it", Reason::NoVideo), ("the file crashed the decoder", Reason::Damaged), ("it took longer than 90 seconds", Reason::Slow), ("starting a helper", Reason::Other)] { assert_eq!(of(&start, said), is, "{said}"); }
+        for (said, is) in [("there is no video in it", Reason::NoVideo), ("the file crashed the decoder", Reason::Crashed), ("it took longer than 90 seconds", Reason::Slow), ("starting a helper", Reason::Other)] { assert_eq!(of(&start, said), is, "{said}"); }
     }
 }

@@ -4,6 +4,7 @@
   import { word } from './lib/conditions'
   import { ago, bytes, day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import { REASONS } from './lib/unreadable'
   import Icon from './Icon.svelte'
   /** Files that are there more than once, side by side, and which to keep. Their scenes can become one, and files that can go be moved to the trash, if an administrator turned that on. */
   type Kind = 'same' | 'alike' | 'other_length'
@@ -22,6 +23,8 @@
   const kind = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
   let extra = $state.raw<Schemas['Extra'] | null>(null)
   let trash = $state.raw<Schemas['Trash'] | null>(null), emptying = $state(false)
+  /** Scenes that lose their last file when the trash is emptied, of those that go in one time. */
+  const alone = $derived(new Set((trash?.files ?? []).slice(0, 1000).filter(f => f.last).map(f => f.scene)).size)
   // Someone who may not change the server hears nothing of the trash.
   const pages = $derived(KINDS.filter(k => k[0] !== 'trash' || kind === 'trash' || trash && (trash.on || trash.files.length)))
   const count = (k: Page) => k === 'extra' ? extra?.files.length : k === 'trash' ? trash?.files.length : got?.[k]
@@ -108,8 +111,8 @@
   <section class="dp-group" aria-label="Files in the trash">
     <div class="dp-top"><h2>{num(trash.files.length)} {trash.files.length === 1 ? 'file' : 'files'}<small>Emptying the trash frees {bytes(trash.size)}</small></h2>
       <span class="dp-acts">{#if emptying}<button class="do" disabled={busy} onclick={() => (emptying = false)}>Cancel</button><button class="do danger" disabled={busy} onclick={() => send('/trash/empty', trash!.files.slice(0, 1000).map(x => x.id), 'deleted for good')}>Delete {say(Math.min(1000, trash.files.length), 'for good')}</button>{:else}<button class="do" disabled={busy} onclick={() => (emptying = true)}>Empty the trash…</button>{/if}</span></div>
-    {#if emptying}<p class="mock" role="status">They are deleted from the disk. This can’t be undone.</p>{/if}
-    <ul class="dp-can">{#each trash.files as x (x.id)}<li>{#if x.title}<a class="dp-title" href="#/scene/{x.scene}">{x.title}</a>{/if}<p><b>{bytes(x.size)}</b><b>moved {ago(x.at)}</b></p><small class="dp-path">{x.path}</small><button class="do" disabled={busy} aria-label="Put {x.name} back" onclick={() => send('/trash/restore', [x.id], 'put back')}>Put back</button></li>{/each}</ul>
+    {#if emptying}<p class="mock" role="status">They are deleted from the disk. This can’t be undone.{#if alone}{' '}<b>{num(alone)} {alone === 1 ? 'scene has' : 'scenes have'} no other file.</b> {alone === 1 ? 'It keeps its' : 'They keep their'} details, without a video.{/if}</p>{/if}
+    <ul class="dp-can">{#each trash.files as x (x.id)}<li>{#if x.title}<a class="dp-title" href="#/scene/{x.scene}">{x.title}</a>{/if}<p><b>{bytes(x.size)}</b><b>moved {ago(x.at)}</b>{#if x.reason}<b>{REASONS[x.reason][0]}</b>{/if}</p><small class="dp-path">{x.path}</small><button class="do" disabled={busy} aria-label="Put {x.name} back" onclick={() => send('/trash/restore', [x.id], 'put back')}>Put back</button></li>{/each}</ul>
   </section>{/if}
 {#if got?.groups.length && kind !== 'extra' && kind !== 'trash' && got.groups.length < got[kind]}<button class="every" disabled={busy} onclick={() => read(true)}>Show more</button>{/if}
 {#if got?.left}<p class="mock dp-left">{num(got.left)} {got.left === 1 ? 'pair is' : 'pairs are'} left alone. <button class="lnk" disabled={busy} onclick={() => leave(null, false)}>Bring {got.left === 1 ? 'it' : 'them'} back</button></p>{/if}
