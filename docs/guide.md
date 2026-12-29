@@ -108,7 +108,7 @@ The pen on a moment changes it later.
 
 *Needs someone who may edit, and a key that an administrator [has added](#let-alcova-look-up-details). This asks other sites.*
 
-**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**.
+**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**. The first time, Alcova offers to show how it works, with your own file. The **?** beside **Is this it?** shows it again.
 
 1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
 2. If a name could be someone you already have, say so first. The button waits for your answer.
