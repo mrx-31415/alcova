@@ -262,7 +262,7 @@ export function leaves(t: Set): Scene {
   return { focus: 1120, planes }
 }
 type Cog = { x: number; y: number; m: number; teeth: number; R: number; from: number; way: number; kind: number }
-/** Clockwork: a huge old machine, in depth. Vast wheels far in, the train with wheels stacked on its axles, and dark ones close by.
+/** Clockwork: a huge old machine, in depth. Vast wheels far in, the train with wheels stacked on its axles, and large ones close by, all in haze: it is seen behind text, so nothing in it is sharp or bright.
  * The teeth of a layer fit, so that its wheels turn each other as the page scrolls. */
 export function cogs(t: Set): Scene {
   const [A, B, C] = colours(t), r = dice(4 + t.draw * 1009), big = t.shape / 100, x0 = Math.round(vary(t, 1)(1000, 640, 1060)), y0 = Math.round(vary(t, 2)(470, 380, 600))
@@ -306,24 +306,25 @@ export function cogs(t: Set): Scene {
   const metal = (c: Cog, R: number, colour: string, much: number) => slope(c, R, [[0, solid(colour, 2.1 * much)], [0.3, solid(colour, 1.2 * much)], [0.52, solid(colour, 1.65 * much)], [0.72, solid(colour, 0.95 * much)], [1, solid(colour, 1.25 * much)]])
   const shine = (c: Cog, R: number, colour: string, see: number) => slope(c, R, [[0, 'var(--shine)', see], [0.5, colour, see * 0.5], [1, 'var(--shine)', see * 0.3]])
   const shade = (c: Cog, R: number, see: number): Piece => ({ d: round(c.x, c.y, R * 1.1 + 26), fill: { round: [c.x, c.y, R * 1.1 + 26], stops: [[0.55, 'var(--cast)', 0], [0.8, 'var(--cast)', see], [1, 'var(--cast)', 0]] } })
-  /** Hub, bolts and the pin that holds it. */
-  const axle = (c: Cog, R: number, colour: string, top: string): Piece[] => [{ d: round(c.x, c.y, R), fill: metal(c, R, colour, 1.2), stroke: shine(c, R, colour, 2.4), width: 1.4 }, { d: dots(c, R * 0.76, 8, R * 0.075), fill: 'var(--slot)' }, { d: round(c.x, c.y, R * 0.5), fill: metal(c, R * 0.5, top, 1.7), stroke: 'var(--slot)', width: 2 }, { d: path([at(c, R * 0.36, c.from), at(c, -R * 0.36, c.from)]) + path([at(c, R * 0.36, c.from + TAU / 4), at(c, -R * 0.36, c.from + TAU / 4)]), stroke: 'var(--slot)', width: R * 0.1 }]
+  /** Hub and bolts. */
+  const axle = (c: Cog, R: number, colour: string, top: string): Piece[] => [{ d: round(c.x, c.y, R), fill: metal(c, R, colour, 0.8), stroke: shine(c, R, colour, 0.8), width: 1.4 }, { d: dots(c, R * 0.76, 8, R * 0.075), fill: solid(top, 0.35) }, { d: round(c.x, c.y, R * 0.5), fill: metal(c, R * 0.5, top, 0.95) }]
   const wheel = (c: Cog, i: number): Piece[] => {
     const colour = i % 3 === 1 ? C : i % 3 === 2 ? B : A, over = i % 3 === 1 ? A : C, n = Math.max(12, Math.round(c.teeth * 0.42)), small: Cog = { ...c, teeth: n, m: c.m * 0.92, R: (c.m * 0.92 * n) / 2, from: c.from + 0.2 }, high = c.R - c.m * 1.5
-    return [shade(c, c.R, 1.3), { d: rim(c) + open(c), holes: true, fill: metal(c, c.R, colour, 0.95), stroke: shine(c, c.R, colour, 2.6), width: 1.5 },
-      ...(colour === B ? [] : [{ d: patina(c), fill: solid(B, 1.25) }]),
-      { d: round(c.x, c.y, high) + round(c.x, c.y, high - c.R * 0.075) + round(c.x, c.y, band(c) + 3), stroke: shine(c, c.R, colour, 1.5), width: 1.3 }, { d: scale(c, high, c.teeth * 2, c.R * 0.07), stroke: 'var(--slot)', width: 1.4 }, { d: dots(c, band(c) + c.R * 0.036, 12, Math.max(2.4, c.R * 0.012)), fill: solid(over, 2.6) },
+    return [shade(c, c.R, 0.75), { d: rim(c) + open(c), holes: true, fill: metal(c, c.R, colour, 0.62), stroke: shine(c, c.R, colour, 0.8), width: 1.5 },
+      ...(colour === B ? [] : [{ d: patina(c), fill: solid(B, 0.7) }]),
+      { d: round(c.x, c.y, high) + round(c.x, c.y, high - c.R * 0.075) + round(c.x, c.y, band(c) + 3), stroke: shine(c, c.R, colour, 0.6), width: 1.5 }, { d: dots(c, band(c) + c.R * 0.036, 12, Math.max(2.4, c.R * 0.012)), fill: solid(over, 1.1) },
       // The smaller one on the same axle.
-      shade(small, small.R, 1.8), { d: rim(small), fill: metal(small, small.R, over, 1.15), stroke: shine(small, small.R, over, 2.8), width: 1.3 }, { d: round(c.x, c.y, small.R - c.m * 1.5), stroke: 'var(--slot)', width: 1.6 }, ...axle(c, small.R * 0.56, colour, over)]
+      shade(small, small.R, 0.9), { d: rim(small), fill: metal(small, small.R, over, 0.72), stroke: shine(small, small.R, over, 0.8), width: 1.3 }, ...axle(c, small.R * 0.56, colour, over)]
   }
   const dial = { x: x0 + side * 40, y: y0 - 20 }, D = 600 * big
-  const deep = (c: Cog): Piece[] => [{ d: rim(c) + open(c), holes: true, fill: solid(A, 0.5), stroke: solid(A, 0.95), width: 1.5 }, { d: round(c.x, c.y, c.R - c.m * 1.6) + round(c.x, c.y, c.R * 0.2), stroke: solid(A, 0.85), width: 2 }]
-  const close = (c: Cog): Piece[] => [shade(c, c.R, 2.4), { d: rim(c) + open(c), holes: true, fill: slope(c, c.R, [[0, solid('var(--near)', 3.4)], [1, solid('var(--near)', 2.6)]]), stroke: shine(c, c.R, A, 2), width: 2.2 }, { d: round(c.x, c.y, c.R - c.m * 1.5) + round(c.x, c.y, band(c) + 5) + round(c.x, c.y, c.R * 0.24), stroke: shine(c, c.R, A, 1), width: 2 }, { d: dots(c, (c.R - c.m * 1.5 + band(c) + 5) / 2, 20, c.R * 0.017), fill: solid(A, 1.5) }, { d: dots(c, c.R * 0.3, 10, c.R * 0.014), fill: solid(A, 1.5) }]
+  const deep = (c: Cog): Piece[] => [{ d: rim(c) + open(c), holes: true, fill: solid(A, 0.36) }]
+  const close = (c: Cog): Piece[] => [shade(c, c.R, 1), { d: rim(c) + open(c), holes: true, fill: slope(c, c.R, [[0, solid('var(--near)', 2.4)], [1, solid('var(--near)', 1.7)]]), stroke: shine(c, c.R, A, 0.6), width: 2.2 }, { d: round(c.x, c.y, c.R - c.m * 1.5) + round(c.x, c.y, band(c) + 5) + round(c.x, c.y, c.R * 0.24), stroke: shine(c, c.R, A, 0.4), width: 2 }, { d: dots(c, (c.R - c.m * 1.5 + band(c) + 5) / 2, 20, c.R * 0.017), fill: solid(A, 0.7) }, { d: dots(c, c.R * 0.3, 10, c.R * 0.014), fill: solid(A, 0.7) }]
   const turning = (up: number, much: number, draw: (c: Cog, i: number) => Piece[]) => (c: Cog, i: number): Plane => ({ up, turn: (c.way * much) / c.teeth, about: [c.x, c.y], pieces: draw(c, i) })
   return { focus: x0, planes: [
     { up: 0, pieces: [{ d: ALL, fill: { line: [0, 0, W, H], stops: [[0, solid(A, 0.3)], [0.5, solid(A, 0.1)], [1, solid(B, 0.25)]] } }, glow(x0, y0, 900, [[0, C, 1.5], [0.4, A, 0.8], [1, A, 0]])] },
     ...far.map(turning(10, 620, deep)),
-    { up: 22, turn: -7, about: [dial.x, dial.y], pieces: [{ d: round(dial.x, dial.y, D) + round(dial.x, dial.y, D * 0.84), holes: true, fill: solid(C, 0.75), stroke: solid(C, 1.5), width: 1.5 }, { d: scale(dial, D * 0.985, 180, D * 0.05) + round(dial.x, dial.y, D * 0.925), stroke: solid(C, 1.7), width: 1.6 }, { d: scale(dial, D * 0.905, 60, D * 0.045), stroke: solid(C, 1.7), width: 3 }] },
-    ...mid.map(turning(34, 1500, wheel)), ...near.map(turning(80, 1100, close))] }
+    { up: 22, turn: -7, about: [dial.x, dial.y], pieces: [{ d: round(dial.x, dial.y, D) + round(dial.x, dial.y, D * 0.84), holes: true, fill: solid(C, 0.42) }, { d: scale(dial, D * 0.985, 180, D * 0.05), stroke: solid(C, 0.75), width: 2 }] },
+    ...mid.map(turning(34, 1500, wheel)), ...near.map(turning(80, 1100, close)),
+    { up: 0, pieces: [{ d: ALL, fill: down(0, H, [[0, air('var(--bg)', 46)], [0.4, air('var(--bg)', 14)], [0.65, air('var(--bg)', 22)], [1, air('var(--bg)', 66)]]) }, glow(x0, y0 + 60, 700, [[0, C, 0.3], [1, C, 0]])] }] }
 }
 export const NAMED: Record<string, (t: Set) => Scene> = { stems, arcade, leaves, dunes, embers, marble, slabs, moons, planets, city, retro, clouds, cogs, threads }

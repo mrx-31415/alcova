@@ -20,7 +20,7 @@ export const KNOBS: Record<string, { amount: Knob; shape: Knob }> = {
   city: { amount: { name: 'Rows', range: [1, 3], ours: 3 }, shape: { name: 'Height', range: [30, 160], ours: 100 } },
   retro: { amount: { name: 'Slices', range: [2, 12], ours: 8 }, shape: { name: 'Mountains', range: [10, 180], ours: 100 } },
   clouds: { amount: { name: 'Layers', range: [2, 10], ours: 6 }, shape: { name: 'Size', range: [50, 160], ours: 100 } },
-  cogs: { amount: { name: 'Cogs', range: [1, 10], ours: 7 }, shape: { name: 'Size', range: [60, 140], ours: 100 } },
+  cogs: { amount: { name: 'Cogs', range: [1, 10], ours: 6 }, shape: { name: 'Size', range: [60, 140], ours: 100 } },
   threads: { amount: { name: 'Threads', range: [8, 50], ours: 44 }, shape: { name: 'Twist', range: [20, 220], ours: 100 } },
   window: { amount: { name: 'Steps', range: [1, 7], ours: 2 }, shape: { name: 'Stars', range: [40, 200], ours: 90 } },
   arches: { amount: { name: 'Arches', range: [3, 14], ours: 8 }, shape: { name: 'Spacing', range: [50, 200], ours: 100 } },
