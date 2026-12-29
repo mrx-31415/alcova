@@ -608,7 +608,7 @@ const FOREVER: &str = "private, max-age=31536000, immutable";
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-struct Width { /** At most this wide: 480, 960 or 1440 */ #[serde(default = "w960")] #[param(default = 960)] w: u32 }
+struct Width { /** At most this wide: 480, 960, 1440 or 2560. For 2560, a file that is no larger is sent as it came */ #[serde(default = "w960")] #[param(default = 960)] w: u32 }
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MaybeWidth { /** At most this wide: 480, 960 or 1440. Left out, the picture is sent as it was made */ pub w: Option<u32> }
@@ -617,7 +617,7 @@ fn w960() -> u32 { 960 }
 #[utoipa::path(get, path = "/pictures/{hash}", tag = "Playing", params(("hash" = String, Path), Width), responses((status = 200, description = "The picture. It never changes, so keep it", content_type = "image/webp")))]
 async fn picture(State(a): S, who: Who, Path(hash): Path<String>, Query(w): Query<Width>, req: Request) -> R<Response> {
     if hash.len() != 32 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(Problem::not_found()); }
-    if !pictures::WIDTHS.contains(&w.w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
+    if w.w != pictures::LARGE && !pictures::WIDTHS.contains(&w.w) { return Err(Problem::field("w", "The width is 480, 960, 1440 or 2560")); }
     let (b, h) = (a.clone(), hash.clone());
     let p = match blocking(move || { found(scenes::sees_picture(&b, &who, &h)?.then_some(()))?; Ok(pictures::ready(&b, &h, w.w)) }).await? {
         Some(p) => p,

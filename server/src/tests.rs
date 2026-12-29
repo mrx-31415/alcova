@@ -2175,6 +2175,18 @@ async fn covers_are_made_small_ahead() {
     let _all = a.drawing.clone().acquire_many_owned(a.drawing.available_permits() as u32).await.unwrap();
     let r = tokio::time::timeout(std::time::Duration::from_secs(5), one.ask("GET", &format!("/pictures/{}?w=480", k.hash), None)).await.expect("it waited");
     assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 480);
+    // For a large window it is the file itself, which waits for nobody either.
+    let r = tokio::time::timeout(std::time::Duration::from_secs(5), one.ask("GET", &format!("/pictures/{}?w=2560", k.hash), None)).await.expect("it waited");
+    assert!(r.body == *png.get_ref(), "without any loss");
+    drop(_all);
+    assert_eq!(one.ask("GET", &format!("/pictures/{}?w=1920", k.hash), None).await.status, 400);
+    // One that is larger than that is made smaller.
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(3000, 1000).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let k = crate::pictures::Kept::new(&a, png.get_ref()).unwrap();
+    a.db.write(|c| { k.note(c)?; Ok(c.execute("UPDATE scenes SET cover=?1 WHERE id=1", [k.hash.as_str()])?) }).unwrap();
+    let r = one.ask("GET", &format!("/pictures/{}?w=2560", k.hash), None).await;
+    assert_eq!((image::guess_format(&r.body).unwrap(), image::load_from_memory(&r.body).unwrap().width()), (image::ImageFormat::WebP, 2560));
 }
 
 /// Custom fields as conditions on scenes, moments and performers: text without capitals, numbers as numbers, and only what is seen.

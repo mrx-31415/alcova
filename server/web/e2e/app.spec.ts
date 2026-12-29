@@ -3412,6 +3412,14 @@ test('the menu says in how many scenes a plugin’s moments wait, counted when i
   await page.goto('/#/settings/taste/lists'); await expect(page.locator('#s-lists')).toContainText('Lister makes them'); await noSideScroll(page)
 })
 
+test('the cover in the player is as sharp as the window is wide', async ({ page }) => {
+  const scene = await page.request.get('/api/v1/scenes/1').then(r => r.json()); expect(scene.cover).toBeTruthy()
+  const asked: string[] = []; page.on('request', r => { if (r.url().includes(`/pictures/${scene.cover}?`)) asked.push(new URL(r.url()).searchParams.get('w')!) })
+  await page.goto('/#/scene/1'); await expect.poll(() => asked.length).toBeGreaterThan(0)
+  const want = await page.evaluate(() => (innerWidth * devicePixelRatio > 1200 ? '2560' : '960'))
+  await expect.poll(() => asked).toContain(want)
+})
+
 test('a small photo is made sharper, compared in its place, and can go back', async ({ page }) => {
   test.slow()
   // The made-up library has no plugin, so what the server says about sharper pictures is played here.

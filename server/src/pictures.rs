@@ -6,12 +6,18 @@ use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
 pub const WIDTHS: [u32; 3] = [480, 960, 1440];
+/// For one picture that fills a large window. Making a copy costs fine detail, so a file that is fit for it is sent as it is.
+pub const LARGE: u32 = 2560;
+const LARGE_BYTES: u64 = 2 << 20;
 
 pub struct Picture { pub path: PathBuf, pub kind: &'static str }
 
 fn small_file(app: &App, hash: &str, width: u32) -> PathBuf { app.folders.path("cache/pictures").join(&hash[..2]).join(format!("{hash}-{width}.webp")) }
 /// The one that was made before, if it was. It needs no turn: those that are ready don't wait for those that are being made.
-pub fn ready(app: &App, hash: &str, width: u32) -> Option<Picture> { Some(small_file(app, hash, width)).filter(|p| p.exists()).map(|path| Picture { path, kind: "image/webp" }) }
+pub fn ready(app: &App, hash: &str, width: u32) -> Option<Picture> {
+    if width == LARGE && let Some(p) = original(app, hash).filter(|p| fits(p)).and_then(|p| as_it_is(p).ok()) { return Some(p); }
+    Some(small_file(app, hash, width)).filter(|p| p.exists()).map(|path| Picture { path, kind: "image/webp" })
+}
 /// The picture at most this wide, as WebP. One that can't be read as a picture, such as a drawing, is sent as it is.
 pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
     if let Some(p) = ready(app, hash, width) { return Ok(Some(p)); }
@@ -24,6 +30,11 @@ pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
         Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => Ok(Some(as_it_is(original)?)),
         Err(e) => Err(e),
     }
+}
+fn fits(file: &Path) -> bool {
+    std::fs::metadata(file).is_ok_and(|m| m.len() <= LARGE_BYTES) && ImageReader::open(file).and_then(|r| r.with_guessed_format()).is_ok_and(|r| {
+        matches!(r.format(), Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP)) && r.into_dimensions().is_ok_and(|(w, h)| w.max(h) <= LARGE)
+    })
 }
 fn as_it_is(original: PathBuf) -> Result<Picture> {
     let start = std::fs::read(&original)?;
@@ -162,7 +173,7 @@ fn small(mut im: DynamicImage, width: u32) -> Result<Vec<u8>> {
     }
     let see_through = im.color().has_alpha();
     let im = if see_through { DynamicImage::ImageRgba8(im.into_rgba8()) } else { DynamicImage::ImageRgb8(im.into_rgb8()) };
-    Ok(webp::Encoder::from_image(&im).map_err(|e| anyhow::anyhow!("{e}"))?.encode(82.0).to_vec())
+    Ok(webp::Encoder::from_image(&im).map_err(|e| anyhow::anyhow!("{e}"))?.encode(if width == LARGE { 92.0 } else { 82.0 }).to_vec())
 }
 
 #[cfg(test)]
