@@ -148,7 +148,7 @@ the machine, takes back the job it holds.
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
 | `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (1.5 MB for a clip) ends the job |
 | `POST /work/{lease}/result` | The plugin's result line without `type` and `job`, such as `{"media": {"file": "clip.mp4"}}` or `{"media": null}`. The kind checks it as it checks a result made here; the job ends either way |
-| `POST /work/{lease}/error` | `{"message": "…"}`: the plugin failed |
+| `POST /work/{lease}/error` | `{"message": "…"}`: the plugin failed. With `"couldnt_start": true` its program couldn't start, so the job waits again: see [When a plugin can't start](workers.md#when-a-plugin-cant-start) |
 
 - **A lease holds 60 seconds** and every progress line renews it. A worker that is shut down, sleeps or loses the
   network loses the job: it waits again, and fails after three tries. Whatever the worker sends about it later is

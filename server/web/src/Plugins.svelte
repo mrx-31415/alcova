@@ -4,6 +4,7 @@
   import { called, KINDS, may, more as extra, old, update } from './lib/plugins'
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
+  import PluginCant from './PluginCant.svelte'
   import PluginLabels from './PluginLabels.svelte'
   import PluginTrial from './PluginTrial.svelte'
   /** The plugins on this server: what each may do and what it made, newer versions, and more of them from the sources the server names. */
@@ -73,6 +74,7 @@
         {@render tile(p.name ?? p.id)}<span><b>{p.name ?? p.id}{#if p.version}<small>{p.version}</small>{/if}</b><small>{p.problem ? 'It can’t be used as it is' : p.state === 'waiting' ? 'This version asks for more than you allowed' : p.asks!.adds.map(a => KINDS[a] ?? a).join('. ')}</small></span>
         <i class="pstate {p.problem ? 'bad' : p.state}">{p.problem ? 'Problem' : p.state === 'on' ? 'On' : p.state === 'waiting' ? 'Needs your OK' : 'Off'}</i></button></h3>
       {#if bad != null}<div class="pnews" role="note"><p><b>This version was withdrawn</b>{#if bad}<small>{bad}</small>{/if}<small>{p.state === 'on' ? 'It runs until you turn it off or update it.' : 'It is off.'}</small></p>{#if p.state === 'on'}<button class="do" disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{/if}</div>{/if}
+      {#if p.cant}<PluginCant plugin={p.id} name={p.name ?? p.id} cant={p.cant} stays={p.asks?.adds.includes('recommendations')} after={read} />{/if}
       {#if up}{@const wants = p.state === 'on' ? extra(up.asks, p.granted) : []}<div class="pnews">
         <p><b>{up.name} {up.version} is here</b>{#if up.changes}<small>{up.changes}</small>{/if}{#if wants.length}<small class="new1">It asks for more: {wants.join('. ')}</small>{/if}</p>
         <button class="do main" disabled={busy} onclick={() => get(up, !!wants.length)}>{getting === p.id ? 'Updating' : wants.length ? 'Allow and update' : 'Update'}</button></div>{/if}

@@ -2047,6 +2047,25 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work-${test.info().project.name}.png`, fullPage: true })
 })
 
+test('a plugin that cannot start says why, and is tried again when asked, on its own page and under background work', async ({ page }) => {
+  const by = { plugin: 'finder', name: 'Finder', task: 'moments' }, asks = { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }
+  let cant: object | null = { why: 'It stopped before it was ready', last: "No module named 'example'", missing: false, machine: 'Attic', next: Math.floor(Date.now() / 1000) + 290, asleep: false }, tries = 0
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { running: [], waiting: [{ kind: 'plugin', only: 'finder:moments', count: 6, done: 0, by, ...(cant ? { held: 'cant_start', cant } : {}) }], paused: false, failed_total: 0, failed: [], recent: [] } }))
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings: {}, help: {}, choices: {}, scans: { new: false, keep: 'ask' }, selection: { query: {}, limit: null }, media: 0, media_bytes: 0, store_bytes: 0, place: 'away', workers: [], source: null, before: null, runtime: null, trial: false, cant }] }))
+  await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
+  await page.route('**/api/v1/plugins/finder/try', route => { tries++; cant = null; return route.fulfill({ status: 204 }) })
+  await page.goto('/#/settings/work'); const said = page.getByRole('note').filter({ hasText: 'so its work waits' })
+  await expect(said).toContainText('Finder can’t start on Attic'); await expect(said).toContainText("No module named 'example'"); await expect(said).toContainText('in about 5 minutes'); await noSideScroll(page)
+  await expect(page.locator('.lines[aria-live]')).toContainText('6 scenes')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/cant-work-${test.info().project.name}.png` })
+  await said.getByRole('link', { name: 'Its settings' }).click()
+  const card = page.locator('[data-plugin="finder"]'); await expect(card.getByRole('note').filter({ hasText: 'so its work waits' })).toContainText('Finder can’t start on Attic'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/cant-settings-${test.info().project.name}.png` })
+  await card.getByRole('button', { name: 'Try now' }).click(); await expect(card.getByRole('button', { name: 'Try now' })).toHaveCount(0); expect(tries).toBe(1)
+  // One that isn't set up on this server isn't started there, and says what else there is.
+  cant = { why: "It needs Python 3.12, which isn't set up for it here", last: null, missing: true, machine: null, next: Math.floor(Date.now() / 1000) + 20, asleep: false }
+  await page.goto('/#/settings/work'); await page.reload(); await expect(said).toContainText('Finder isn’t set up on this server'); await expect(said).toContainText('let it run on a worker machine'); await expect(said).toContainText('in less than a minute')
+})
 test('work of a plugin that indexes videos has words of its own, and any other says whose it is', async ({ page }) => {
   const work = (task: string, name: string) => ({ kind: 'plugin', only: `${name.toLowerCase()}:${task}`, by: { plugin: name.toLowerCase(), name, task } })
   const eyes = work('frame-embeddings', 'Eyes'), odd = work('something-new', 'Oddity')

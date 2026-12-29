@@ -1650,6 +1650,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try again now to start a plugin whose work waits because it can't start */
+        post: operations["try_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -3240,7 +3257,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The plugin failed: the job ends with its reason */
+        /** The plugin failed: the job ends with its reason, or waits again if the plugin couldn't start */
         post: operations["fail"];
         delete?: never;
         options?: never;
@@ -4799,11 +4816,15 @@ export interface components {
             until: number;
         };
         /** @enum {string} */
-        Held: "off" | "no_machine" | "asleep";
+        Held: "off" | "no_machine" | "asleep" | "cant_start";
         Hello: {
             /** @description The folders it was told of, and whether it finds each */
             folders?: {
                 [key: string]: boolean;
+            };
+            /** @description The plugins it couldn't set up, and why. It tries them again itself */
+            not_set_up?: {
+                [key: string]: string;
             };
             /**
              * @description What it is doing, in a few words
@@ -6399,6 +6420,7 @@ export interface components {
             asks?: components["schemas"]["Permissions"] | null;
             /** @description The version before the last update, which it can go back to */
             before?: string | null;
+            cant?: components["schemas"]["Stuck"] | null;
             /**
              * @description The values a setting can have, for those that are one of a few
              * @example {
@@ -7604,6 +7626,27 @@ export interface components {
             /** Format: double */
             to: number;
         };
+        /** @description Why a plugin's work waits, for administrators. */
+        Stuck: {
+            /** @description That machine sleeps or is off. It isn't woken for this until someone asks, and tries again when it is on */
+            asleep: boolean;
+            /**
+             * @description The last thing the plugin's program said itself
+             * @example ModuleNotFoundError: No module named 'torch'
+             */
+            last?: string | null;
+            /** @description The worker machine it is about. None for this server */
+            machine?: string | null;
+            /** @description It isn't set up on that computer, so it wasn't started there */
+            missing: boolean;
+            /**
+             * Format: int64
+             * @description When it is tried again. None if the machine sees to that itself
+             */
+            next?: number | null;
+            /** @example It stopped before it was ready */
+            why: string;
+        };
         Studio: {
             aliases: string[];
             /** @description Right below it, most scenes first */
@@ -8275,6 +8318,7 @@ export interface components {
         };
         Waiting: {
             by?: components["schemas"]["By"] | null;
+            cant?: components["schemas"]["Stuck"] | null;
             /**
              * Format: int64
              * @description Waiting, those running not counted
@@ -8413,8 +8457,14 @@ export interface components {
             plugins?: string[] | null;
         };
         WorkError: {
+            /** @description The plugin's program couldn't start at all, or isn't set up there: the job waits again, and so does the plugin's other work for this machine */
+            couldnt_start?: boolean;
+            /** @description With it: the last thing the program said */
+            last?: string | null;
             /** @example Out of graphics memory */
             message: string;
+            /** @description With it: it isn't set up there */
+            missing?: boolean;
         };
         /**
          * @description A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its
@@ -12350,6 +12400,35 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description It stops */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    try_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is tried with its next job */
             204: {
                 headers: {
                     [name: string]: unknown;

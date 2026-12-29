@@ -63,7 +63,6 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [X7](https://github.com/mrx-31415/alcova/issues/43) | Whether point-and-click scrapers are worth it, now with the browser extension connected to Alcova |
 | [X13](https://github.com/mrx-31415/alcova/issues/121), [X14](https://github.com/mrx-31415/alcova/issues/122) | One-line setup, delivery of plugins and updates work on Linux. [Workers](v1/workers.md) says what is left of each stage |
 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement, memory caps, and trying the beta for Windows and Mac. Starting with the computer (Linux) and waking are in |
-| [X16](https://github.com/mrx-31415/alcova/issues/335) | A plugin that can't start keeps its work waiting and says why, instead of failing all of it |
 | **Clients and reviewing** | |
 | [X8](https://github.com/mrx-31415/alcova/issues/44), [X9](https://github.com/mrx-31415/alcova/issues/45) | Phone and TV apps. The web app has to fall short of something specific first |
 | [E1](https://github.com/mrx-31415/alcova/issues/84) | What to look for at each stop of the review tour |
