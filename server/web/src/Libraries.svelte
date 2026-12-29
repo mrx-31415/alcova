@@ -5,16 +5,17 @@
   import { api, type Schemas } from './lib/api'
   import { ago, bytes, found, num, took } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { cantRead } from './lib/unreadable'
   import Folders from './Folders.svelte'
   /** Where the videos are, and looking for new ones. */
   type Library = Schemas['Library']
-  let all = $state<Library[] | null>(null), scans = $state<Schemas['PastScan'][]>([]), set = $state<Schemas['Settings'] | null>(null), running = $state(false), failed = $state(0)
+  let all = $state<Library[] | null>(null), scans = $state<Schemas['PastScan'][]>([]), set = $state<Schemas['Settings'] | null>(null), running = $state(false), unread = $state(0)
   let adding = $state<number | null>(null), sure = $state(''), skip = $state(''), wrong = $state(''), note = $state('')
   const missing = $derived((all ?? []).reduce((n, l) => n + l.missing, 0)), last = $derived(scans[0])
   async function read() {
     try {
-      const [l, s, j] = await Promise.all([api.get<Library[]>('/libraries'), api.get<Schemas['PastScan'][]>('/scans'), api.get<Schemas['Jobs']>('/jobs')])
-      all = l; scans = s; failed = j.failed_total; running = j.running.some(r => r.kind === 'scan') || j.waiting.some(w => w.kind === 'scan' && !j.paused)
+      const [l, s, j, u] = await Promise.all([api.get<Library[]>('/libraries'), api.get<Schemas['PastScan'][]>('/scans'), api.get<Schemas['Jobs']>('/jobs'), api.get<Schemas['Unreadable']>('/files/unreadable')])
+      all = l; scans = s; unread = u.total; running = j.running.some(r => r.kind === 'scan') || j.waiting.some(w => w.kind === 'scan' && !j.paused)
     } catch (e) { wrong = (e as Error).message }
   }
   async function settings(change?: Partial<Schemas['Settings']>) { set = change ? await api.change<Schemas['Settings']>('/settings', change) : await api.get<Schemas['Settings']>('/settings'); skip = set.skip }
@@ -73,7 +74,7 @@
         {#if set.skip_patterns.length}<div class="more" role="group" aria-label="Skipped by where they are"><p>These rules from Stash look at the whole path, which a name can’t say. Alcova keeps to them too.</p><ul class="rules">{#each set.skip_patterns as p (p)}<li><code>{p}</code><button class="do" type="button" aria-label={`Stop skipping ${p}`} onclick={() => save(() => settings({ skip_patterns: set!.skip_patterns.filter(x => x !== p) }), 'Saved. Those files are found the next time Alcova looks through all folders.')}>Stop</button></li>{/each}</ul></div>{/if}</form>
       <div class="set1" id="s-look"><div><h3>Look now</h3>{#if counting}<p><b class="count">{num(Math.round(count.current))}</b> files checked</p><p>Looking…</p>
         {:else if running}<p>Looking…</p>{:else if !last}<p>Not looked yet</p>{:else if last.error}<p>{last.error}</p><p class="result">{ago(last.started_at)}</p>
-        {:else}<p><b class="count">{num(last.mode === 'quick' ? last.found.folders : last.found.files)}</b> {last.mode === 'quick' ? 'folders' : 'files'} checked in {took(last.took_ms)}</p><p class="result">{ago(last.started_at)}: {found(last.found)}</p>{/if}{#if failed}<p>{num(failed)} {failed === 1 ? 'file' : 'files'} didn't work. <a href="#/settings/work">See why</a></p>{/if}</div>
+        {:else}<p><b class="count">{num(last.mode === 'quick' ? last.found.folders : last.found.files)}</b> {last.mode === 'quick' ? 'folders' : 'files'} checked in {took(last.took_ms)}</p><p class="result">{ago(last.started_at)}: {found(last.found)}</p>{/if}{#if unread}<p>{cantRead(unread)}. <a href="#/health/unreadable">See why</a></p>{/if}</div>
         {#if last?.error?.includes('are gone') && !running && !counting}<button class="do danger" onclick={() => look(true)}>They are really gone</button>{/if}<a class="do" href="#/new">New scenes</a><button class="do" disabled={running || counting} onclick={() => look()}>Look now</button></div>
       <div class="set1" id="s-trash"><div><h3>Trash folder</h3><p>Lets administrators move files that can go, under <a href="#/health/duplicates/extra">Duplicates</a>, to a folder named .alcova-trash in the library. They are deleted only when someone empties it. While this is off, Alcova never touches a video file.</p></div><button class="flip" role="switch" aria-checked={set.trash} aria-label="Trash folder" onclick={() => save(() => settings({ trash: !set!.trash }))}><i></i></button></div>
       {#if missing}<div class="set1 tall"><div><h3>{num(missing)} {missing === 1 ? 'scene has' : 'scenes have'} lost {missing === 1 ? 'its' : 'their'} file</h3><p>They keep their details, in case the files come back.{sure === 'missing' ? ' Removing them also removes their ratings and history.' : ''}</p></div>

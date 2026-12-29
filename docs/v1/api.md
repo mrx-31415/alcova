@@ -154,6 +154,8 @@ Built. For whoever may edit; services for administrators only.
 | `GET /duplicates` | Files that are there more than once, side by side, for those who may edit. `kind` is `same` (the very file), `alike` (the pictures look alike, as long) or `other_length`; `differ` is how many of the 64 bits of their fingerprints may differ, 4 if left out. Only files you can see count. `keep` is the file to keep and `why` what speaks for it |
 | `POST /duplicates/leave` | These files aren't duplicates, or are wanted twice: every two of `files` are left out from now on. `leave: false` brings them back, all of them without `files` |
 | `GET /duplicates/extra` | Files of a scene that has the same one or a better one as well, so they can be deleted by hand. Administrators also get where they are |
+| `GET /files/unreadable` | Files that can't be read, for those who may edit: the `reason` (`empty`, `cut_off`, `damaged`, `not_allowed` and so on), the message itself and when it was last tried. Forgetting failed work changes nothing here. `away` has the folders of libraries that can't be reached, whose files aren't listed |
+| `POST /files/unreadable/retry` | Tries `files` again, or all of them without `files`. One that reads leaves the list |
 | `GET /trash` | What was moved to the trash, with its size, and whether the setting `trash` is on. This and the three below are for administrators |
 | `POST /trash` | Moves `files` that are in `/duplicates/extra` to the folder `.alcova-trash` of their library. Only with the setting `trash` on, which it isn't at first. Says for each what didn't work |
 | `POST /trash/restore` | Puts `files` back where they were. Nothing is ever replaced |

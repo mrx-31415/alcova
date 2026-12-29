@@ -64,6 +64,7 @@ mod tags;
 mod themes;
 mod timing;
 mod trash;
+mod unreadable;
 mod tree;
 mod trial;
 mod work;

@@ -589,6 +589,32 @@ test('library health counts what may need work, and each check opens the list wi
   await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
 })
 
+test('files that can’t be read are listed under what is wrong with them, and can be tried again', async ({ page }) => {
+  const file = (id: number, name: string, reason: string, more = {}) => ({ id, name, folder: 'new/deeper', library: 'Films', size: 5_000_000, reason, said: 'it is damaged, or not a video', tried_at: 1_700_000_000, trying: false, scene: null, ...more })
+  let files = [file(1, 'half of it.mp4', 'cut_off'), file(2, 'nothing.mp4', 'empty', { size: 0 }), file(3, 'the other half with quite a long name that has to go on a second line somewhere.mp4', 'cut_off')], away = [{ library: 'Old disk', files: 2 }], stuck = true
+  const asked: unknown[] = []
+  await page.route('**/api/v1/files/unreadable', r => r.fulfill({ json: { total: files.length, files, away } }))
+  await page.route('**/api/v1/files/unreadable/retry', async r => {
+    if (stuck) { stuck = false; return r.fulfill({ status: 500, json: { error: { code: 'broken', message: 'Not just now' } } }) }
+    const only = r.request().postDataJSON().files as number[] | undefined; asked.push(only ?? 'all'); files = only ? files.filter(f => !only.includes(f.id)) : files.map(f => ({ ...f, trying: true })); await r.fulfill({ status: 204 })
+  })
+  // Work that failed, as a plugin's does, says nothing about files.
+  await page.route('**/api/v1/jobs', r => r.fulfill({ json: { running: [], waiting: [], failed: [], failed_total: 93, paused: false, recent: [] } }))
+  await open(page); await page.goto('/#/settings/libraries')
+  await expect(page.locator('#s-look')).toContainText('3 files can’t be read'); await page.locator('#s-look').getByRole('link', { name: 'See why' }).click()
+  await expect(page).toHaveURL(/#\/health\/unreadable$/); await expect(page.locator('main h1:visible')).toHaveText('Files that can’t be read')
+  const cut = page.getByRole('region', { name: 'Cut off' }), empty = page.getByRole('region', { name: 'Empty' })
+  await expect(cut.getByRole('listitem')).toHaveCount(2); await expect(empty).toContainText('There is nothing in the file.'); await expect(empty).toContainText('Films / new / deeper'); await noSideScroll(page)
+  await expect(page.getByText('A folder of Old disk can’t be reached')).toBeVisible()
+  await expect(empty.getByText('it is damaged, or not a video')).toBeHidden(); await empty.getByText('Show the message').click(); await expect(empty.getByText('it is damaged, or not a video')).toBeVisible()
+  await page.getByRole('button', { name: 'Try nothing.mp4 again' }).click(); await expect(page.getByRole('alert')).toHaveText('Not just now'); await expect(empty).toBeVisible()
+  await page.getByRole('button', { name: 'Try nothing.mp4 again' }).click(); await expect(empty).toHaveCount(0); await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try all again' }).click(); await expect(page.getByText('Trying 2 files again.')).toBeVisible(); await expect(page.getByRole('button', { name: 'Try all again' })).toBeDisabled()
+  expect(asked).toEqual([[2], 'all'])
+  await page.getByRole('link', { name: 'Health', exact: true }).click(); await expect(page.getByRole('button', { name: /^2 Files that can’t be read/ })).toBeVisible()
+  files = []; away = []; await page.getByRole('button', { name: /Files that can’t be read/ }).click(); await expect(page.getByText('Every file can be read.')).toBeVisible()
+})
+
 test('duplicates are shown side by side: the same file, those that look alike, and those of another length', async ({ page }) => {
   await open(page); await page.goto('/#/health'); await page.getByRole('button', { name: /Files there more than once/ }).click()
   await expect(page).toHaveURL(/health\/duplicates\/same$/); await expect(page.locator('main h1:visible')).toHaveText('Duplicates')

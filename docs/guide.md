@@ -201,6 +201,10 @@ A file that is gone keeps its scene and details, in case its disk was off.
 **Undo:** press **Remove** beside the folder. Read what it says first: its scenes go **with their ratings and history**, and that can't be
 undone. The files stay where they are.
 
+**Some files can't be read.** Open **Library** in the menu, then **Health**, and press **Files that can’t be read**. It says what is wrong
+with each: empty, cut off, damaged, not a video, or no permission. When you have repaired one, press **Try again**. It leaves the list
+once it can be read. You need to be someone who may edit for this.
+
 ## Keep Alcova's files on another disk
 
 Previews, covers and what else Alcova makes are in its data folder. **Storage** under Settings puts them on another disk or a network disk, all in one folder or a folder for each kind.
