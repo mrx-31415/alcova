@@ -589,13 +589,6 @@ test('library health counts what may need work, and each check opens the list wi
   await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
 })
 
-test('on Aurora only text that lies on the backdrop has a shadow, not what is written on a button', async ({ page }) => {
-  await open(page); await page.goto('/#/health/duplicates/alike'); const button = page.getByRole('button', { name: 'Not duplicates' }).first(); await expect(button).toBeVisible()
-  await page.evaluate(() => { const d = document.documentElement.dataset; d.mode = 'dark'; d.bg = 'aurora' })
-  await expect(page.locator('main .dp-lead:visible')).not.toHaveCSS('text-shadow', 'none'); await expect(button).toHaveCSS('text-shadow', 'none')
-  await button.hover(); await expect(button).toHaveCSS('text-shadow', 'none')
-})
-
 test('duplicates are shown side by side: the same file, those that look alike, and those of another length', async ({ page }) => {
   await open(page); await page.goto('/#/health'); await page.getByRole('button', { name: /Files there more than once/ }).click()
   await expect(page).toHaveURL(/health\/duplicates\/same$/); await expect(page.locator('main h1:visible')).toHaveText('Duplicates')
@@ -1251,6 +1244,13 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   await page.evaluate(() => { localStorage.backdrop = 'grain'; dispatchEvent(new StorageEvent('storage')) })
   expect(await page.evaluate(() => [getComputedStyle(document.documentElement, '::before').maskImage.slice(0, 15), Math.round(parseFloat(document.documentElement.style.getPropertyValue('--speck')) * devicePixelRatio)])).toEqual(['url("data:image', 256])
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
+})
+
+test('on Aurora only text that lies on the backdrop has a shadow, not what is written on a button', async ({ page }) => {
+  await open(page); await page.goto('/#/health/duplicates/alike'); const button = page.getByRole('button', { name: 'Not duplicates' }).first(); await expect(button).toBeVisible()
+  await page.evaluate(() => { const d = document.documentElement.dataset; d.mode = 'dark'; d.bg = 'aurora' })
+  await expect(page.locator('main .dp-lead:visible')).not.toHaveCSS('text-shadow', 'none'); await expect(button).toHaveCSS('text-shadow', 'none')
+  await button.hover(); await expect(button).toHaveCSS('text-shadow', 'none')
 })
 
 test('a backdrop follows the theme until one is picked, and is kept', async ({ page }) => {
