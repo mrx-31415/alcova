@@ -2,7 +2,7 @@ import { api, type Schemas } from './api'
 
 type Value = string | number | { found: string }
 type Entry = { label: string; value: Value; group?: string }
-export type Field = { key: string; label: string; ours: string[]; theirs: (Entry & { checked: boolean })[]; keep?: Value[]; picture?: boolean }
+export type Field = { key: string; label: string; ours: string[]; theirs: (Entry & { checked: boolean })[]; keep?: Value[]; picture?: boolean; mergeInto?: number }
 export type DetailMatch = { id: number; title: string; byline: string; picture?: string; compare: () => Promise<Field[]> }
 
 const normal = (s: string | number) => String(s).trim().replace(/\s+/g, ' ').toLowerCase()
@@ -57,7 +57,10 @@ export function matchChanges(fields: Field[], picked: boolean[][]): Record<strin
   const body: Record<string, Value | Value[] | boolean> = {}
   fields.forEach((f, i) => {
     const values = f.theirs.filter((_, j) => picked[i][j]).map(x => x.value)
-    if (values.length) body[f.key] = f.picture ? true : f.keep ? [...f.keep, ...values] : values[0]
+    if (values.length) {
+      body[f.key] = f.picture ? true : f.keep ? [...f.keep, ...values] : values[0]
+      if (f.mergeInto) body.merge_into = f.mergeInto
+    }
   })
   return body
 }
@@ -109,5 +112,26 @@ export async function personMatches(id: number, words: string): Promise<DetailMa
     id: m.id, title: m.found.name, byline: [m.service_name, m.found.disambiguation, m.found.birthdate, m.found.country].filter(Boolean).join(' · '),
     picture: m.has_picture ? matchPicture(m.id) : undefined,
     compare: async () => personDetails(await api.get<Schemas['Performer']>(`/performers/${id}`), m),
+  }))
+}
+
+export async function tagMatches(id: number, words: string): Promise<DetailMatch[]> {
+  const found = await api.post<Schemas['TagMatch'][]>(`/tags/${id}/look-up`, words ? { words } : {})
+  const tagNameKey = (name: string) => name.replace(/[A-Z]/g, c => c.toLowerCase()) // SQLite's NOCASE only folds ASCII.
+  return found.map((m, i) => ({
+    id: i, title: m.name, byline: [m.service, m.category, ...m.aliases].filter(Boolean).join(' · '),
+    compare: async () => {
+      const [tag, all] = await Promise.all([api.get<Schemas['Tag']>(`/tags/${id}`), api.get<Schemas['Tags']>('/tags')])
+      const name = compareText('name', 'Name', tag.name, m.name)
+      const offered = tagNameKey(m.name.trim())
+      const same = all.tags.find(t => t.id !== id && tagNameKey(t.name) === offered)
+      if (name.length && same) name[0].mergeInto = same.id
+      return [
+        ...name,
+        ...compareList('aliases', 'Other names', tag.aliases.map(x => entry(x)), m.aliases.map(x => entry(x)), [entry(tag.name)]),
+        ...compareText('details', 'Description', tag.details, m.description),
+        ...compareText('category', 'Category', tag.category, m.category),
+      ]
+    },
   }))
 }

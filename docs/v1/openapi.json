@@ -8820,6 +8820,60 @@
         }
       }
     },
+    "/api/v1/tags/{id}/look-up": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Finds entries for one tag using the service's cached tag list, reading it if needed. At most 50",
+        "operationId": "look_up_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagLookUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagMatch"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/trash": {
       "get": {
         "tags": [
@@ -22456,6 +22510,18 @@
               "null"
             ]
           },
+          "keep_old_name": {
+            "type": "boolean",
+            "description": "Keep the previous name among the other names when renaming"
+          },
+          "merge_into": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Confirm a merge into this tag if it has the proposed name. The other edits apply to that tag in the same run"
+          },
           "name": {
             "type": [
               "string",
@@ -22485,6 +22551,40 @@
             3
           ]
         }
+      },
+      "TagLookUp": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Other words to search for. By default uses links, then the tag's names"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagMatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TheirTag"
+          },
+          {
+            "type": "object",
+            "required": [
+              "aliases"
+            ],
+            "properties": {
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
       "Tags": {
         "type": "object",

@@ -129,6 +129,8 @@ You should see the new details on the page, with **Undo** beside them.
 
 *Needs someone who may edit.*
 
+On a tag's page, press **Find details** to compare its name, other names, description and category with a database, then choose which changes to take.
+
 1. Go to **Tags**, and press **Tidy up**. **Library** in the menu, under **Health**, brings you there too, and lists other things that may need work.
 2. Every heading is one kind of untidiness, such as tags that look alike or are used only once.
 3. Choose some, and press what should happen, such as **Merge** or **Delete**. A window says what that means before it is done, unless

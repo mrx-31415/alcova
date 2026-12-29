@@ -770,7 +770,7 @@ pub fn categories(a: &Arc<App>, options: Value) -> Result<()> {
 /// Whether a service's list of tags was read in the last week.
 pub(crate) fn listed(a: &App, service: &str) -> Result<bool> { a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM service_lists WHERE service=?1 AND what='tags' AND at>unixepoch()-7*86400")?.exists([service])?)) }
 /// Reads every tag a service knows, a page at a time, and keeps them in place of those read before.
-fn read_tags(a: &App, client: &services::Client) -> Result<()> {
+pub(crate) fn read_tags(a: &App, client: &services::Client) -> Result<()> {
     let mut all = vec![];
     for page in 1..=300 {
         let (count, l) = client.tags(page)?;

@@ -2888,6 +2888,23 @@ export interface paths {
         patch: operations["edit"];
         trace?: never;
     };
+    "/api/v1/tags/{id}/look-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finds entries for one tag using the service's cached tag list, reading it if needed. At most 50 */
+        post: operations["look_up_tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trash": {
         parameters: {
             query?: never;
@@ -7810,9 +7827,23 @@ export interface components {
             /** @description Tags right below it */
             children?: number[] | null;
             details?: string | null;
+            /** @description Keep the previous name among the other names when renaming */
+            keep_old_name?: boolean;
+            /**
+             * Format: int64
+             * @description Confirm a merge into this tag if it has the proposed name. The other edits apply to that tag in the same run
+             */
+            merge_into?: number | null;
             name?: string | null;
             /** @description Tags right above it */
             parents?: number[] | null;
+        };
+        TagLookUp: {
+            /** @description Other words to search for. By default uses links, then the tag's names */
+            words?: string | null;
+        };
+        TagMatch: components["schemas"]["TheirTag"] & {
+            aliases: string[];
         };
         Tags: {
             categories: components["schemas"]["Category"][];
@@ -15147,6 +15178,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look_up_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagLookUp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagMatch"][];
                 };
             };
             /** @description It didn't work. `code` says why */
