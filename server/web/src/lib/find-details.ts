@@ -1,7 +1,7 @@
 import { api, type Schemas } from './api'
 
 type Value = string | number | { found: string }
-type Entry = { label: string; value: Value; group?: string }
+type Entry = { label: string; value: Value; group?: string; /** Of the original picture */ size?: string }
 export type Field = { key: string; label: string; ours: string[]; theirs: (Entry & { checked: boolean })[]; keep?: Value[]; picture?: boolean; mergeInto?: number }
 export type DetailMatch = { id: number; title: string; byline: string; picture?: string; compare: () => Promise<Field[]> }
 
@@ -16,7 +16,7 @@ export const personFields = {
 
 export const lookScene = (id: number, words?: string) => api.post<Schemas['Looked']>(`/scenes/${id}/look-up`, { apply: false, ...(words ? { words } : {}) })
 export const lookPerson = (id: number, words?: string) => api.post<Schemas['PersonMatch'][]>(`/performers/${id}/look-up`, words ? { words } : {})
-const matchPicture = (id: number) => `/api/v1/matches/${id}/picture`
+const matchPicture = (id: number, image?: string) => `/api/v1/matches/${id}/picture${image ? `?image=${image}` : ''}`
 
 export function compareText(key: string, label: string, ours?: string | number | null, theirs?: string | number | null): Field[] {
   const here = ours == null ? '' : normal(ours)
@@ -48,9 +48,11 @@ export function compareOne(key: string, label: string, ours: Entry | null, offer
   return [{ key, label, ours: ours ? [ours.label] : [], theirs: [{ ...offered, checked: !ours }] }]
 }
 
-function comparePicture(key: string, label: string, ours: string | null | undefined, id: number, available: boolean): Field[] {
-  return available ? [{ key, label, ours: ours ? [`/api/v1/pictures/${ours}`] : [], picture: true,
-    theirs: [{ label: matchPicture(id), value: 1, checked: false }] }] : []
+function comparePicture(key: string, label: string, ours: string | null | undefined, m: { id: number; has_picture: boolean; pictures: Schemas['MatchPicture'][] }): Field[] {
+  // One of them can be taken, so they are one group.
+  const all = m.pictures.map(p => ({ label: matchPicture(m.id, p.id), value: p.id, group: 'picture', size: p.width && p.height ? `${p.width} × ${p.height} px` : undefined, checked: false }))
+  return m.has_picture ? [{ key, label, ours: ours ? [`/api/v1/pictures/${ours}`] : [], picture: true,
+    theirs: all.length ? all : [{ label: matchPicture(m.id), value: '', checked: false }] }] : []
 }
 
 export function matchChanges(fields: Field[], picked: boolean[][]): Record<string, Value | Value[] | boolean> {
@@ -58,6 +60,7 @@ export function matchChanges(fields: Field[], picked: boolean[][]): Record<strin
   fields.forEach((f, i) => {
     const values = f.theirs.filter((_, j) => picked[i][j]).map(x => x.value)
     if (values.length) {
+      if (f.picture && values[0]) body.match_picture = values[0]
       body[f.key] = f.picture ? true : f.keep ? [...f.keep, ...values] : values[0]
       if (f.mergeInto) body.merge_into = f.mergeInto
     }
@@ -83,7 +86,7 @@ export function sceneDetails(s: Schemas['Scene'], m: Schemas['Candidate']): Fiel
     ...compareList('performers', 'Performers', s.cast.map(ref), people),
     ...compareList('tags', 'Tags', s.tags.map(ref), m.more.tags.map(t => t.here ? ref(t.here) : remote(t))),
     ...compareList('links', 'Links', s.links.map(x => entry(x)), m.more.links.map(x => entry(x))),
-    ...comparePicture('cover_from_match', 'Cover', s.cover, m.id, m.has_picture),
+    ...comparePicture('cover_from_match', 'Cover', s.cover, m),
   ]
 }
 
@@ -93,7 +96,7 @@ export function personDetails(p: Schemas['Performer'], m: Schemas['PersonMatch']
     ...(Object.keys(personFields) as (keyof typeof personFields)[]).flatMap(k => compareText(k, personFields[k], p[k], t[k])),
     ...compareList('aliases', 'Other names', p.aliases.map(x => entry(x)), [t.name, ...t.aliases].map(x => entry(x)), [entry(p.name)]),
     ...compareList('links', 'Links', p.links.map(x => entry(x)), t.links.map(x => entry(x))),
-    ...comparePicture('photo_from_match', 'Photo', p.picture, m.id, m.has_picture),
+    ...comparePicture('photo_from_match', 'Photo', p.picture, m),
   ]
 }
 

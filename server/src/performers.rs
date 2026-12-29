@@ -310,6 +310,8 @@ pub struct PerformerEdit {
     #[serde(default)] pub r#match: Option<i64>,
     /// Use the match's photo
     #[serde(default)] pub photo_from_match: bool,
+    /// Which of its pictures, by an id in the match's `pictures`. The best one if left out
+    #[serde(default)] pub match_picture: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct PerformerEdited { /** To undo it with `/runs/{id}/undo`. None when nothing changed */ pub run: Option<i64>, pub performer: Performer }
@@ -384,11 +386,12 @@ async fn edit(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Performe
                 let (service, external, data): (String, String, String) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT service,external_id,data FROM matches WHERE id=?1 AND kind='performer' AND item=?2")?.query_row([m, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?)?;
                 let p: services::PersonFound = serde_json::from_str(&data)?;
                 // The photo is loaded before anything changes, as it comes from elsewhere.
-                let photo = match (b.photo_from_match, &p.picture) {
+                let photo = match (b.photo_from_match, services::chosen(&p.pictures, p.picture.as_deref(), b.match_picture.as_deref())) {
                     (true, Some(at)) => {
                         let client = services::clients(&a)?.into_iter().find(|c| c.endpoint == service).ok_or_else(|| Problem::new(axum::http::StatusCode::CONFLICT, "no_service", "That database has no key now"))?;
                         Some(crate::pictures::Kept::new(&a, &client.picture(at)?)?)
                     }
+                    (true, None) if b.match_picture.is_some() => return Err(bad("match_picture", "That picture isn't there now. Look again").into()),
                     _ => None,
                 };
                 Some(From { r#match: m, service, external, found: serde_json::to_value(&p)?, photo })
@@ -437,7 +440,7 @@ pub struct LookUp { /** Other words than their name, or their page at a database
 #[derive(Serialize, ToSchema)]
 pub struct PersonMatch {
     /** For `/matches/{id}/picture`, and to save with */ pub id: i64, /** Its address */ pub service: String, #[schema(example = "StashDB")] pub service_name: String,
-    /** Their page there */ pub page: Option<String>, /** Already tied to them there */ pub linked: bool, pub has_picture: bool, pub found: services::PersonFound,
+    /** Their page there */ pub page: Option<String>, /** Already tied to them there */ pub linked: bool, pub has_picture: bool, /** All it has, the best first */ pub pictures: Vec<crate::lookup::MatchPicture>, pub found: services::PersonFound,
 }
 /// Asks every database with a key about a performer: by the id they have there, or else by their name or the words given.
 /// Nothing changes until it is saved with `match`
@@ -460,12 +463,12 @@ async fn look_up(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<LookU
                 (None, None) if !linked.is_empty() => linked.iter().map(|i| client.person(i)).collect::<Result<Vec<_>>>()?.into_iter().flatten().map(|x| (x, true)).collect(),
                 (None, None) => client.people(&p.name)?.into_iter().map(|x| (x, false)).collect(),
             };
-            for (f, was) in all {
+            for (mut f, was) in all {
                 let linked = was || linked.contains(&f.id);
                 let m = a.db.write(|c| Ok(c.query_row("INSERT INTO matches(kind,item,service,external_id,score,data,at) VALUES('performer',?1,?2,?3,?4,?5,?6)
                     ON CONFLICT(kind,item,service,external_id) DO UPDATE SET data=excluded.data,at=excluded.at,score=excluded.score RETURNING id",
                     rusqlite::params![id, client.endpoint, f.id, if linked { 1.0 } else { 0.0 }, serde_json::to_string(&f)?, crate::db::now()], |r| r.get(0))?))?;
-                out.push(PersonMatch { id: m, service_name: services::name(&client.endpoint), page: services::person_page(&client.endpoint, &f.id), linked, has_picture: f.picture.is_some(), service: client.endpoint.clone(), found: f });
+                out.push(PersonMatch { id: m, service_name: services::name(&client.endpoint), page: services::person_page(&client.endpoint, &f.id), linked, has_picture: f.picture.is_some(), pictures: crate::lookup::offered(&std::mem::take(&mut f.pictures)), service: client.endpoint.clone(), found: f });
             }
         }
         // Who is already tied comes first, then whose name is the same.

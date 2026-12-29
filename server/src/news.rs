@@ -273,7 +273,7 @@ async fn link(State(a): S, who: Who, Json(b): Json<LinkThis>) -> R<Json<Vec<Know
 }
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-struct Of { /** Someone in it, by their id at the service. The scene itself if left out */ #[serde(default)] person: Option<String> }
+struct Of { /** Someone in it, by their id at the service. The scene itself if left out */ #[serde(default)] person: Option<String>, /** Which of its pictures, by an id in `pictures`. The best one if left out */ #[serde(default)] image: Option<String> }
 /// The picture of a match, loaded from the service by the server
 #[utoipa::path(get, path = "/matches/{id}/picture", tag = "New scenes", params(("id" = i64, Path), Of), responses((status = 200, description = "The picture", content_type = "image/webp")))]
 async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Of>) -> R<Response> {
@@ -283,7 +283,7 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Of>
         let _turn = turn;
         let (kind, item): (String, i64) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT kind,item FROM matches WHERE id=?1")?.query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?)?;
         if kind == "performer" { found(a.db.read(|c| Ok(a.index.name(c, &who.viewer, "performers", item)))?)?; } else { seen(&a, &who, &[item])?; }
-        Ok(std::fs::read(found(lookup::picture(&a, id, q.person.as_deref())?)?)?)
+        Ok(std::fs::read(found(lookup::picture(&a, id, q.person.as_deref(), q.image.as_deref())?)?)?)
     }).await?;
     Ok(([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response())
 }

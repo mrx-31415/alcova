@@ -425,6 +425,24 @@ test('finds performer details with a remote and undoes the field and photo toget
   } finally { await context.close() }
 })
 
+test('find details lets one of several photos be chosen, on a phone too', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  const d = page.getByRole('dialog', { name: 'Find details' }), row = page.locator('.rrow:visible')
+  const photo = async () => (await (await page.request.get('/api/v1/performers/4')).json()).picture
+  try {
+    await page.goto('/#/performer/4'); await row.getByRole('button', { name: 'Find details', exact: true }).click()
+    const all = d.getByRole('checkbox', { name: /^Photo \d of 3$/ }), before = await photo()
+    await expect(all).toHaveCount(3); await expect(d.getByRole('region', { name: 'Photo' })).toContainText('900 × 600 px')
+    for (const box of await all.all()) { await expect(box).toBeEnabled(); await expect(box).not.toBeChecked() }
+    await all.nth(1).check(); await all.nth(2).check(); await expect(all.nth(1)).not.toBeChecked()
+    expect(await d.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true)
+    const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'PATCH'), d.getByRole('button', { name: 'Take changes' }).click()])
+    expect(sent.postDataJSON()).toMatchObject({ photo_from_match: true, match_picture: expect.stringMatching(/^[0-9a-f]{32}$/) })
+    await expect(d).toHaveCount(0); expect(await photo()).not.toBe(before)
+    await row.getByRole('button', { name: 'Undo' }).click(); await expect.poll(photo).toBe(before)
+  } finally { await context.close() }
+})
+
 test('find details can retry and reviews an intervening edit before saving', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json' }), page = await context.newPage()
   const lookup = '**/api/v1/performers/4/look-up'

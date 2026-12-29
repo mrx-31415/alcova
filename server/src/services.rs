@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 #[serde(default)]
 pub struct SceneFound {
     pub id: String, pub title: Option<String>, pub code: Option<String>, pub details: Option<String>, pub director: Option<String>,
-    pub date: Option<String>, pub production_date: Option<String>, pub duration: Option<f64>, pub links: Vec<String>, pub cover: Option<String>,
+    pub date: Option<String>, pub production_date: Option<String>, pub duration: Option<f64>, pub links: Vec<String>, pub cover: Option<String>, /** All of them, the cover first */ pub pictures: Vec<Image>,
     pub studio: Option<Named>, pub tags: Vec<Named>, pub performers: Vec<PersonFound>,
     /// Only needed to judge, and far too many to keep.
     #[serde(skip)] pub prints: Vec<Print>,
@@ -35,6 +35,19 @@ pub struct PersonFound {
     pub gender: Option<String>, pub birthdate: Option<String>, pub death_date: Option<String>, pub career_start: Option<String>, pub career_end: Option<String>, pub country: Option<String>, pub ethnicity: Option<String>,
     pub eye_color: Option<String>, pub hair_color: Option<String>, pub height_cm: Option<i64>, pub measurements: Option<String>, pub breast_type: Option<String>,
     pub tattoos: Option<String>, pub piercings: Option<String>, pub links: Vec<String>, pub picture: Option<String>,
+    /// All of them, `picture` first. Kept only for someone who was looked up themselves.
+    #[serde(skip_serializing_if = "Vec::is_empty")] #[schema(ignore)] pub pictures: Vec<Image>,
+}
+/// A picture a service has, at its address there.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Image { pub url: String, pub width: i64, pub height: i64 }
+impl Image { pub fn id(&self) -> String { picture_id(&self.url) } }
+/// What a picture is called here: made from its address, so it means the same one after another look.
+pub fn picture_id(url: &str) -> String { use md5::Digest; md5::Md5::digest(url.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() }
+/// The address of the picture with this id, or of the best one if none is asked for.
+pub fn chosen<'a>(all: &'a [Image], best: Option<&'a str>, id: Option<&str>) -> Option<&'a str> {
+    let Some(id) = id else { return best };
+    all.iter().map(|i| i.url.as_str()).chain(best).find(|u| picture_id(u) == id)
 }
 
 // What the services say, read --------------------------------------------------------------------
@@ -54,16 +67,21 @@ fn date(v: &Value) -> Option<String> {
 }
 fn named(v: &Value) -> Option<Named> { Some(Named { id: text(&v["id"])?, name: text(&v["name"])?, aliases: list(&v["aliases"]).filter_map(text).collect(), parent: named(&v["parent"]).map(Box::new) }) }
 fn links(v: &Value) -> Vec<String> { list(&v["urls"]).filter_map(|u| text(&u["url"])).filter(|u| u.starts_with("https://") || u.starts_with("http://")).collect() }
-/// The widest picture that isn't upright, or the tallest for a person.
-fn picture(v: &Value, upright: bool) -> Option<String> {
+/// Every picture, the best first: the widest that isn't upright, or an upright one for a person. The rest stay in the service's order.
+fn pictures(v: &Value, upright: bool) -> Vec<Image> {
     let n = |i: &Value, k: &str| i[k].as_i64().unwrap_or(0);
-    list(&v["images"]).filter(|i| i["url"].is_string()).max_by_key(|i| { let (w, h) = (n(i, "width"), n(i, "height")); (if upright { h >= w } else { w >= h }, if upright { 0 } else { w }) }).and_then(|i| text(&i["url"]))
+    let mut all: Vec<Image> = vec![];
+    for i in list(&v["images"]) { if let Some(url) = text(&i["url"]).filter(|u| !all.iter().any(|x| x.url == *u)) { all.push(Image { url, width: n(i, "width"), height: n(i, "height") }); } }
+    let best = all.iter().enumerate().max_by_key(|(_, i)| (if upright { i.height >= i.width } else { i.width >= i.height }, if upright { 0 } else { i.width })).map(|x| x.0);
+    if let Some(b) = best { all[..=b].rotate_right(1); }
+    all
 }
 fn marks(v: &Value) -> Option<String> {
     let all: Vec<String> = list(v).filter_map(|m| Some(match text(&m["description"]) { Some(d) => format!("{}, {d}", text(&m["location"])?), None => text(&m["location"])? })).collect();
     (!all.is_empty()).then(|| all.join("; "))
 }
 pub fn read_person(v: &Value) -> Option<PersonFound> {
+    let pictures = pictures(v, true);
     let m = &v["measurements"];
     let measurements = match (m["band_size"].as_i64(), text(&m["cup_size"]), m["waist"].as_i64(), m["hip"].as_i64()) {
         (Some(b), c, Some(w), Some(h)) => Some(format!("{b}{}-{w}-{h}", c.unwrap_or_default())),
@@ -75,14 +93,15 @@ pub fn read_person(v: &Value) -> Option<PersonFound> {
         id: text(&v["id"])?, merged: list(&v["merged_ids"]).filter_map(text).collect(), name: text(&v["name"])?, credited: None, disambiguation: text(&v["disambiguation"]), aliases: list(&v["aliases"]).filter_map(text).collect(),
         gender: text(&v["gender"]), birthdate: date(&v["birth_date"]), death_date: date(&v["death_date"]), career_start: year("career_start_year"), career_end: year("career_end_year"), country: text(&v["country"]), ethnicity: word(&v["ethnicity"]),
         eye_color: word(&v["eye_color"]), hair_color: word(&v["hair_color"]), height_cm: v["height"].as_i64().filter(|h| (50..260).contains(h)), measurements, breast_type: word(&v["breast_type"]),
-        tattoos: marks(&v["tattoos"]), piercings: marks(&v["piercings"]), links: links(v), picture: picture(v, true),
+        tattoos: marks(&v["tattoos"]), piercings: marks(&v["piercings"]), links: links(v), picture: pictures.first().map(|i| i.url.clone()), pictures,
     })
 }
 pub fn read_scene(v: &Value) -> Option<SceneFound> {
+    let pictures = pictures(v, false);
     Some(SceneFound {
         id: text(&v["id"])?, title: text(&v["title"]), code: text(&v["code"]), details: text(&v["details"]), director: text(&v["director"]), date: date(&v["date"]), production_date: date(&v["production_date"]),
-        duration: v["duration"].as_f64().filter(|d| *d > 0.0), links: links(v), cover: picture(v, false), studio: named(&v["studio"]), tags: list(&v["tags"]).filter_map(named).collect(),
-        performers: list(&v["performers"]).filter_map(|p| Some(PersonFound { credited: text(&p["as"]), ..read_person(&p["performer"])? })).collect(),
+        duration: v["duration"].as_f64().filter(|d| *d > 0.0), links: links(v), cover: pictures.first().map(|i| i.url.clone()), pictures, studio: named(&v["studio"]), tags: list(&v["tags"]).filter_map(named).collect(),
+        performers: list(&v["performers"]).filter_map(|p| Some(PersonFound { credited: text(&p["as"]), pictures: vec![], ..read_person(&p["performer"])? })).collect(),
         prints: list(&v["fingerprints"]).filter_map(|f| Some(Print { algorithm: text(&f["algorithm"])?, hash: text(&f["hash"])?, duration: f["duration"].as_f64().filter(|d| *d > 0.0) })).collect(),
     })
 }

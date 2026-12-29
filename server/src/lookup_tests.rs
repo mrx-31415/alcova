@@ -15,7 +15,7 @@ struct T { _t: tempfile::TempDir, a: Arc<App>, told: Box1, at: String, host: Str
 
 fn person(id: &str, name: &str, gender: &str) -> Value {
     json!({"as": null, "performer": {"id": id, "name": name, "gender": gender, "birth_date": "1990-05-10", "height": 170, "measurements": {"band_size": 34, "cup_size": "C", "waist": 25, "hip": 36}, "breast_type": "NATURAL", "country": "SE",
-        "aliases": [format!("{name} Other")], "urls": [{"url": "https://people.example/1"}], "images": [{"url": "HOST/picture", "width": 30, "height": 40}], "merged_ids": ["old-".to_string() + id]}})
+        "aliases": [format!("{name} Other")], "urls": [{"url": "https://people.example/1"}], "images": if id == "p2" { json!([{"url": "HOST/picture?90", "width": 90, "height": 60}, {"url": "HOST/picture?70", "width": 70, "height": 100}, {"url": "HOST/picture?90", "width": 90, "height": 60}]) } else { json!([{"url": "HOST/picture", "width": 30, "height": 40}]) }, "merged_ids": ["old-".to_string() + id]}})
 }
 fn scenes() -> Vec<Value> {
     let s = |id: &str, title: &str, prints: Value, duration: i64, people: Vec<Value>| json!({"id": id, "title": title, "date": "2024-03-02", "details": "A day out", "duration": duration, "fingerprints": prints, "performers": people,
@@ -77,11 +77,11 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
         else { json!({"findScene": scenes().into_iter().find(|s| s["id"] == v["i"].as_str().unwrap().trim_start_matches("b-")).map(|s| give(vec![s])[0].clone())}) };
     axum::Json(json!({"data": data})).into_response()
 }
-async fn picture(State(b): State<Box1>, h: HeaderMap) -> Vec<u8> {
+async fn picture(State(b): State<Box1>, axum::extract::RawQuery(wide): axum::extract::RawQuery, h: HeaderMap) -> Vec<u8> {
     let mut t = b.lock().unwrap();
     t.pictures += 1; t.pictures_with_key += h.contains_key("apikey") as usize;
     let mut out = std::io::Cursor::new(vec![]);
-    image::DynamicImage::new_rgb8(600, 400).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    image::DynamicImage::new_rgb8(wide.map_or(600, |w| w.parse().unwrap()), 400).write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
 }
 
@@ -701,6 +701,41 @@ async fn a_performer_is_found_and_filled_in_from_a_match() {
     t.ok("POST", &format!("/runs/{}/undo", e["run"]), json!({})).await;
     let p = t.ok("GET", "/performers/1", json!(null)).await;
     assert_eq!((&p["picture"], &p["services"], &p["birthdate"]), (&Value::Null, &json!([]), &Value::Null), "all put back: {p}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_of_several_pictures_of_a_match_can_be_chosen() {
+    let t = setup().await;
+    t.key().await;
+    let m = t.ok("POST", "/performers/2/look-up", json!({"words": "nora"})).await[0].clone();
+    let all = m["pictures"].as_array().unwrap();
+    assert_eq!(all.iter().map(|p| (&p["width"], &p["height"])).collect::<Vec<_>>(), [(&json!(70), &json!(100)), (&json!(90), &json!(60))], "the upright one first, each once: {m}");
+    assert!(m["found"].get("pictures").is_none(), "their addresses aren't given: {m}");
+    let (id, wide) = (&m["id"], &all[1]["id"]);
+    let look = async |q: &str| { let r = Client::new(&t.a).ask("GET", &format!("/matches/{id}/picture{q}"), None).await; (r.status, r.body) };
+    let (best, other) = (look("").await, look(&format!("?image={}", wide.as_str().unwrap())).await);
+    assert_eq!((best.0, other.0, look("?image=nothing").await.0), (StatusCode::OK, StatusCode::OK, StatusCode::NOT_FOUND));
+    assert!(best.1 != other.1);
+    assert_eq!(t.ask("PATCH", "/performers/2", json!({"match": id, "photo_from_match": true, "match_picture": "nothing"})).await.0, StatusCode::BAD_REQUEST);
+    let width = |of: &str| t.n(&format!("SELECT width FROM pictures WHERE hash=({of})"));
+    t.ok("PATCH", "/performers/2", json!({"match": id, "photo_from_match": true, "match_picture": wide})).await;
+    assert_eq!(width("SELECT picture FROM performers WHERE id=2"), 90);
+    t.ok("PATCH", "/performers/2", json!({"match": id, "photo_from_match": true})).await;
+    assert_eq!(width("SELECT picture FROM performers WHERE id=2"), 70, "the best one, when none is named");
+
+    // The same for the cover of a scene.
+    t.look(json!([2])).await;
+    let (m, data): (i64, String) = t.a.db.read(|c| Ok(c.query_row("SELECT id,data FROM matches WHERE kind='scene' AND item=2 ORDER BY id LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+    let mut data: Value = serde_json::from_str(&data).unwrap();
+    let another = data["cover"].as_str().unwrap().to_string() + "?50";
+    data["pictures"].as_array_mut().unwrap().push(json!({"url": another, "width": 50, "height": 40}));
+    t.a.db.write(|c| Ok(c.execute("UPDATE matches SET data=?2 WHERE id=?1", rusqlite::params![m, data.to_string()])?)).unwrap();
+    let v = t.ok("GET", "/new-scenes", json!(null)).await;
+    let shown = of(&v, 2)["matches"].as_array().unwrap().iter().find(|x| x["id"] == m).unwrap()["pictures"].clone();
+    assert_eq!((shown.as_array().unwrap().len(), &shown[1]["width"]), (2, &json!(50)));
+    assert_eq!(t.ask("PATCH", "/scenes/2", json!({"match": m, "cover_from_match": true, "match_picture": "nothing"})).await.0, StatusCode::BAD_REQUEST);
+    t.ok("PATCH", "/scenes/2", json!({"match": m, "cover_from_match": true, "match_picture": shown[1]["id"]})).await;
+    assert_eq!(width("SELECT cover FROM scenes WHERE id=2"), 50);
 }
 
 #[tokio::test]
