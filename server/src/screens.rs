@@ -118,7 +118,13 @@ struct Asks { /** What to show, a few at a time */ next: String, /** What can be
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ExamRequests)]
-struct Exams { /** Every time it learned, and every exam */ list: String, /** Begins to learn */ start: String, /** Goes on for a moment */ step: String, stop: String, /** Chooses the pictures of an exam */ draw: String, /** The next pictures of it */ next: String, answer: String, undo: String, result: String }
+struct Exams { /** Every time it learned, and every exam */ list: String, /** Begins to learn */ start: String, /** Goes on for a moment */ step: String, stop: String, /** Chooses the pictures of an exam */ draw: String, /** The next pictures of it */ next: String, answer: String, undo: String, result: String,
+    /** For two things that look alike: people say which it is in pictures the plugin chose, to find out where it goes wrong */ #[serde(default, skip_serializing_if = "Option::is_none")] compare: Option<Compares> }
+/// The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = CompareRequests)]
+struct Compares { /** Chooses the pictures, or gives the comparison that was begun */ start: String, next: String, answer: String, undo: String, result: String }
 /// How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -319,6 +325,14 @@ impl Screen {
                     (&ask.answer, &["request", "round", "item", "answer"], &round), (&ask.undo, &["request", "round", "done"], &round), (&ask.result, &["round"], &["verdict", "judged", "low", "high", "bands[].band", "bands[].yes", "bands[].no", "bands[].unsure"])] {
                     if !takes.is_empty() { has(n, get(n)?.takes(takes))?; }
                     has(n, get(n)?.gives(gives))?;
+                }
+                if let Some(c) = &ask.compare {
+                    let panel = ["run", "peer", "done", "total", "state"];
+                    has(&ask.list, get(&ask.list)?.may_give(&["runs[].panel.state", "runs[].answers.apart[].class", "runs[].answers.apart[].name", "runs[].answers.apart[].pair"]))?;
+                    for (n, takes, gives) in [(&c.start, &["request", "run", "peer", "signs"][..], &panel[..]), (&c.next, &["run"], &["done", "total", "items[].item", "items[].scene", "items[].at"]), (&c.answer, &["request", "run", "item", "answer", "evidence"], &panel),
+                        (&c.undo, &["request", "run", "done"], &panel), (&c.result, &["run"], &["groups[].part", "groups[].pool", "groups[].studios", "groups[].cells[].answer", "groups[].cells[].evidence", "groups[].cells[].n"])] {
+                        has(n, get(n)?.takes(takes))?; has(n, get(n)?.gives(gives))?;
+                    }
                 }
                 continue
             }

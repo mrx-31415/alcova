@@ -3634,6 +3634,15 @@ export interface components {
             /** @description The cover of a scene in it, by its hash. Empty is that of its first scene again */
             picture?: string | null;
         };
+        /** @description The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with. */
+        CompareRequests: {
+            answer: string;
+            next: string;
+            result: string;
+            /** @description Chooses the pictures, or gives the comparison that was begun */
+            start: string;
+            undo: string;
+        };
         ConfigFile: {
             /** @description Where it is */
             path: string;
@@ -3924,6 +3933,7 @@ export interface components {
         /** @description The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives. */
         ExamRequests: {
             answer: string;
+            compare?: components["schemas"]["CompareRequests"] | null;
             /** @description Chooses the pictures of an exam */
             draw: string;
             /** @description Every time it learned, and every exam */

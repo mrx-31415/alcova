@@ -11011,6 +11011,36 @@
           "name": "Harbour nights"
         }
       },
+      "CompareRequests": {
+        "type": "object",
+        "description": "The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with.",
+        "required": [
+          "start",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Chooses the pictures, or gives the comparison that was begun"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ConfigFile": {
         "type": "object",
         "required": [
@@ -11823,6 +11853,17 @@
         "properties": {
           "answer": {
             "type": "string"
+          },
+          "compare": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompareRequests",
+                "description": "For two things that look alike: people say which it is in pictures the plugin chose, to find out where it goes wrong"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "draw": {
             "type": "string",

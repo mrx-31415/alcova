@@ -284,6 +284,19 @@ that have nothing in common.
 - Pictures of an exam shouldn't be ones the plugin learned from. Whole studios kept apart are better, since videos of one studio look alike.
 - The same `request` sent again must not count twice.
 
+With `compare` in `ask`, someone can also tell apart two things that look alike, in pictures the plugin chose: `"compare": {"start": "compare", "next": "compare-next", "answer": "compare-answer",
+"undo": "compare-undo", "result": "compare-result"}`. The page offers it for a run that is `ready` or `blocked` and has in `answers.apart` one with `pair`: `class`, `name` and `pair`.
+
+| Request | Takes | Gives |
+|---|---|---|
+| `start` | `request`, `run`, `peer`: the other's id, and optional `signs` with `target` and `peer`: what to look for, up to 60 letters each | The comparison: `run`, `peer`, `done`, `total`, `state`: `open` or `done`, and the `signs`. Begun already, it is given again. A run has it as `panel` |
+| `next` | `run` | As in an exam |
+| `answer` | `request`, `run`, `item`, `answer` and `evidence`: which it is, and what can be seen that shows it. Each is `target`, `peer`, `both`, `neither` or `unsure` | The comparison |
+| `undo` | `request`, `run`, `done` | The comparison |
+| `result` | `run` | `groups`, each with `part`: `check` for pictures taken at random or `train` for ones chosen because they are hard, `pool`, `studios`, and `cells` with `answer`, `evidence` and `n` |
+
+The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
+
 ## How it works
 
 1. The page's description is a file beside the manifest. It is checked when the plugin is found.

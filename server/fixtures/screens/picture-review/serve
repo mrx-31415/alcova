@@ -94,7 +94,30 @@ def run_of(db, person, run):
     yes, no = (c["n"] for c in tally(db, person, kind)["counts"][:2])
     short = {(True, True): "both", (True, False): "yes", (False, True): "no"}.get((yes < 1, no < 1), "none")
     state = "blocked" if short != "none" else "cancelled" if stopped else STEPS[step]
-    return {"run": run, "state": state, "done": step, "total": 5, "note": "answers" if state == "blocked" else "ok", "answers": {"yes": yes, "no": no, "minimum": 1, "short": short}}
+    return {"run": run, "state": state, "done": step, "total": 5, "note": "answers" if state == "blocked" else "ok", "answers": {"yes": yes, "no": no, "minimum": 1, "short": short, "apart": [{"class": "red-ball", "name": "Red ball", "pair": True}]}, **({"panel": p} if (p := panel_of(db, run)) else {})}
+
+
+def panel_of(db, run):
+    """Four pictures of two things, the first two at random and the rest because they are hard."""
+    row = db.execute("SELECT peer, signs, (SELECT count(*) FROM compared WHERE run=panels.run) FROM panels WHERE run=?", (run,)).fetchone()
+    return row and {"run": run, "peer": row[0], "done": row[2], "total": 4, "state": "done" if row[2] == 4 else "open", **({"signs": json.loads(row[1])} if row[1] != "null" else {})}
+
+
+def compare(db, name, q):
+    run = q["run"]
+    if name == "compare":
+        db.execute("INSERT OR IGNORE INTO panels VALUES(?, ?, ?)", (run, q["peer"], json.dumps(q.get("signs"))))
+    now = panel_of(db, run)
+    if name == "compare-next":
+        return {"done": now["done"], "total": 4, "items": [{"item": i, "scene": 10 + i, "at": 10.5} for i in range(now["done"] + 1, 5)][:3]}
+    if name == "compare-answer" and q["item"] == now["done"] + 1:
+        db.execute("INSERT OR IGNORE INTO compared VALUES(?, ?, ?, ?, ?)", (q["request"], run, q["item"], q["answer"], q["evidence"]))
+    if name == "compare-undo" and q["done"] == now["done"] and now["state"] == "open":
+        db.execute("DELETE FROM compared WHERE run=? AND item=?", (run, q["done"]))
+    if name != "compare-result":
+        return panel_of(db, run)
+    cells = lambda low: [{"answer": a, "evidence": e, "n": n} for a, e, n in db.execute("SELECT answer, evidence, count(*) FROM compared WHERE run=? AND (item<3)=? GROUP BY 1, 2", (run, low))]
+    return {"groups": [{"part": "check", "pool": 40, "studios": 2, "cells": cells(1)}, {"part": "train", "pool": 9, "studios": 2, "cells": cells(0)}]}
 
 
 def round_of(db, round):
@@ -145,6 +168,8 @@ def undo(db, person, request, receipt):
 
 
 def answer(db, name, person, q):
+    if name.startswith("compare"):
+        return compare(db, name, q)
     if name.startswith(("learn", "exam")):
         return exams(db, name, person, q)
     if name == "kinds":
@@ -208,6 +233,8 @@ db.execute("CREATE TABLE IF NOT EXISTS apart(one TEXT, other TEXT, PRIMARY KEY(o
 db.execute("CREATE TABLE IF NOT EXISTS runs(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS rounds(request TEXT UNIQUE, run INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS judged(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS panels(run INTEGER PRIMARY KEY, peer TEXT, signs TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS compared(request TEXT UNIQUE, run INTEGER, item INTEGER, answer TEXT, evidence TEXT)")
 db.executemany("INSERT OR IGNORE INTO things VALUES(?, ?, '', 0, 0)", [("kite", "Kite")] + [(c["choice"], c["name"]) for g in GROUPS for c in g["choices"]])
 db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0, 0)", [("toys", "Toys"), ("colours", "Colours")])
 db.commit()

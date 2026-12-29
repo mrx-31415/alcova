@@ -1643,6 +1643,87 @@
            "both",
            "none"
           ]
+         },
+         "apart": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "required": [
+            "class",
+            "name",
+            "pair"
+           ],
+           "properties": {
+            "class": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 64
+            },
+            "name": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 64
+            },
+            "pair": {
+             "type": "boolean"
+            }
+           }
+          }
+         }
+        }
+       },
+       "panel": {
+        "type": "object",
+        "required": [
+         "run",
+         "peer",
+         "done",
+         "total",
+         "state"
+        ],
+        "properties": {
+         "run": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "peer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "done": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "total": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "state": {
+          "type": "string",
+          "enum": [
+           "open",
+           "done"
+          ]
+         },
+         "signs": {
+          "type": "object",
+          "required": [
+           "target",
+           "peer"
+          ],
+          "properties": {
+           "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+           },
+           "peer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+           }
+          }
          }
         }
        }
@@ -1792,6 +1873,87 @@
         "both",
         "none"
        ]
+      },
+      "apart": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "class",
+         "name",
+         "pair"
+        ],
+        "properties": {
+         "class": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "pair": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "panel": {
+     "type": "object",
+     "required": [
+      "run",
+      "peer",
+      "done",
+      "total",
+      "state"
+     ],
+     "properties": {
+      "run": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64
+      },
+      "done": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "open",
+        "done"
+       ]
+      },
+      "signs": {
+       "type": "object",
+       "required": [
+        "target",
+        "peer"
+       ],
+       "properties": {
+        "target": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 60
+        },
+        "peer": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 60
+        }
+       }
       }
      }
     }
@@ -1897,6 +2059,87 @@
         "both",
         "none"
        ]
+      },
+      "apart": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "class",
+         "name",
+         "pair"
+        ],
+        "properties": {
+         "class": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "pair": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "panel": {
+     "type": "object",
+     "required": [
+      "run",
+      "peer",
+      "done",
+      "total",
+      "state"
+     ],
+     "properties": {
+      "run": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64
+      },
+      "done": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "open",
+        "done"
+       ]
+      },
+      "signs": {
+       "type": "object",
+       "required": [
+        "target",
+        "peer"
+       ],
+       "properties": {
+        "target": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 60
+        },
+        "peer": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 60
+        }
+       }
       }
      }
     }
@@ -2002,6 +2245,87 @@
         "both",
         "none"
        ]
+      },
+      "apart": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "class",
+         "name",
+         "pair"
+        ],
+        "properties": {
+         "class": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "pair": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "panel": {
+     "type": "object",
+     "required": [
+      "run",
+      "peer",
+      "done",
+      "total",
+      "state"
+     ],
+     "properties": {
+      "run": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64
+      },
+      "done": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "open",
+        "done"
+       ]
+      },
+      "signs": {
+       "type": "object",
+       "required": [
+        "target",
+        "peer"
+       ],
+       "properties": {
+        "target": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 60
+        },
+        "peer": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 60
+        }
+       }
       }
      }
     }
@@ -2361,6 +2685,446 @@
        "unsure": {
         "type": "integer",
         "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "compare": {
+  "summary": "Choose pictures of two things that look alike",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "run",
+    "peer"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "signs": {
+     "type": "object",
+     "required": [
+      "target",
+      "peer"
+     ],
+     "properties": {
+      "target": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      }
+     }
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "run",
+    "peer",
+    "done",
+    "total",
+    "state"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "done"
+     ]
+    },
+    "signs": {
+     "type": "object",
+     "required": [
+      "target",
+      "peer"
+     ],
+     "properties": {
+      "target": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      }
+     }
+    }
+   }
+  }
+ },
+ "compare-next": {
+  "summary": "The next pictures of the two",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "run"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "done",
+    "total",
+    "items"
+   ],
+   "properties": {
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 3,
+     "items": {
+      "type": "object",
+      "required": [
+       "item",
+       "scene",
+       "at"
+      ],
+      "properties": {
+       "item": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "compare-answer": {
+  "summary": "Say which it is, and what shows it",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "run",
+    "item",
+    "answer",
+    "evidence"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "item": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "answer": {
+     "type": "string",
+     "enum": [
+      "target",
+      "peer",
+      "both",
+      "neither",
+      "unsure"
+     ]
+    },
+    "evidence": {
+     "type": "string",
+     "enum": [
+      "target",
+      "peer",
+      "both",
+      "neither",
+      "unsure"
+     ]
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "run",
+    "peer",
+    "done",
+    "total",
+    "state"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "done"
+     ]
+    },
+    "signs": {
+     "type": "object",
+     "required": [
+      "target",
+      "peer"
+     ],
+     "properties": {
+      "target": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      }
+     }
+    }
+   }
+  }
+ },
+ "compare-undo": {
+  "summary": "Take the last back",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "run",
+    "done"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "run",
+    "peer",
+    "done",
+    "total",
+    "state"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "done"
+     ]
+    },
+    "signs": {
+     "type": "object",
+     "required": [
+      "target",
+      "peer"
+     ],
+     "properties": {
+      "target": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 60
+      }
+     }
+    }
+   }
+  }
+ },
+ "compare-result": {
+  "summary": "What someone saw",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "run"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "groups"
+   ],
+   "properties": {
+    "groups": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "part",
+       "pool",
+       "studios",
+       "cells"
+      ],
+      "properties": {
+       "part": {
+        "type": "string",
+        "enum": [
+         "check",
+         "train"
+        ]
+       },
+       "pool": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "studios": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "cells": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "answer",
+          "evidence",
+          "n"
+         ],
+         "properties": {
+          "answer": {
+           "type": "string",
+           "enum": [
+            "target",
+            "peer",
+            "both",
+            "neither",
+            "unsure"
+           ]
+          },
+          "evidence": {
+           "type": "string",
+           "enum": [
+            "target",
+            "peer",
+            "both",
+            "neither",
+            "unsure"
+           ]
+          },
+          "n": {
+           "type": "integer",
+           "minimum": 0
+          }
+         }
+        }
        }
       }
      }

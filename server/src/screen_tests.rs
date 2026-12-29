@@ -309,6 +309,13 @@ async fn a_plugin_learns_and_is_examined() {
     for n in 1..=6 { for _ in 0..2 { assert_eq!(ask("exam-answer", json!({"request": format!("n{n}"), "round": round, "item": n, "answer": "yes"})).await["done"], n); } if n == 3 { assert_eq!(ask("exam-undo", json!({"request": "u", "round": round, "done": 3})).await["done"], 2); ask("exam-answer", json!({"request": "again", "round": round, "item": 3, "answer": "no"})).await; } }
     let r = ask("exam-result", json!({"round": round})).await;
     assert_eq!((&r["verdict"], &r["bands"][0]["yes"], &r["bands"][0]["no"]), (&json!("fail"), &json!(3), &json!(1)));
+    // Two things that look alike, told apart by someone who isn't told why a picture is there.
+    let run = &run["run"];
+    let p = ask("compare", json!({"request": "p", "run": run, "peer": "red-ball", "signs": {"target": "A string", "peer": "It is round"}})).await;
+    assert_eq!((&p["done"], &p["total"], &p["signs"]["target"]), (&json!(0), &json!(4), &json!("A string")));
+    for n in 1..=4 { assert_eq!(ask("compare-answer", json!({"request": format!("q{n}"), "run": run, "item": n, "answer": "target", "evidence": "unsure"})).await["done"], n); if n == 2 { ask("compare-undo", json!({"request": "v", "run": run, "done": 2})).await; assert_eq!(ask("compare-next", json!({"run": run})).await["items"][0], json!({"item": 2, "scene": 12, "at": 10.5})); ask("compare-answer", json!({"request": "w", "run": run, "item": 2, "answer": "peer", "evidence": "peer"})).await; } }
+    let r = ask("compare-result", json!({"run": run})).await;
+    assert_eq!((&r["groups"][0]["cells"], &r["groups"][1]["cells"]), (&json!([{"answer": "peer", "evidence": "peer", "n": 1}, {"answer": "target", "evidence": "unsure", "n": 1}]), &json!([{"answer": "target", "evidence": "unsure", "n": 2}])));
     // Someone who may not change things has no use for it.
     assert_eq!(two.ask("POST", "/plugins/picture-review/api/learned", Some(json!({"kind": "toys"}))).await.status, StatusCode::FORBIDDEN);
 }
@@ -373,7 +380,7 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
     let exam = std::fs::read_to_string(t.path().join("exam.json")).unwrap();
     std::fs::write(t.path().join("sort.json"), &page).unwrap();
     let read_exam = |p: &str, a: &str| { std::fs::write(t.path().join("exam.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
-    for (p, a, why) in [(exam.clone(), without("exam-next", "out", "items"), "exam-next doesn't always give"), (exam.clone(), without("exam-answer", "in", "item"), "exam-answer doesn't take item"), (exam.clone(), without("learned", "out", "rounds"), "learned doesn't always give"), (exam.clone(), without("exam-result", "out", "verdict"), "exam-result doesn't always give"),
+    for (p, a, why) in [(exam.clone(), without("exam-next", "out", "items"), "exam-next doesn't always give"), (exam.clone(), without("exam-answer", "in", "item"), "exam-answer doesn't take item"), (exam.clone(), without("learned", "out", "rounds"), "learned doesn't always give"), (exam.clone(), without("exam-result", "out", "verdict"), "exam-result doesn't always give"), (exam.clone(), without("compare-answer", "in", "evidence"), "compare-answer doesn't take evidence"), (exam.clone(), without("learned", "out", "runs"), "learned"),
         (exam.replace("\"learn-stop\"", "\"halt\""), api.clone(), "no request halt"), (exam.replace("\"key\": \"kind\", ", ""), api.clone(), "which with has as choice")] {
         let e = read_exam(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }

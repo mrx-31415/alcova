@@ -2,9 +2,10 @@
   import { onMount, untrack } from 'svelte'
   import { api } from './lib/api'
   import { again, picture, word } from './lib/answering'
-  import { ENDED, FEW, last, LEAVE, NONE, learns, pause, PAUSED, STEPS, told, VERDICTS, why, type Result, type Round, type Run, type Shot } from './lib/exam'
+  import { ENDED, FEW, last, LEAVE, NONE, learns, pause, PAUSED, STEPS, told, VERDICTS, why, type Panel, type Result, type Round, type Run, type Shot } from './lib/exam'
   import { num, time } from './lib/format'
   import type { Block } from './lib/screens'
+  import Compare from './Compare.svelte'
   import Empty from './Empty.svelte'
   /** A plugin learns from the answers about one thing, then is examined: people say what is in pictures it never saw. What it thinks of
    * them isn't told before, not even that a picture is there for it. */
@@ -51,6 +52,12 @@
     hold(await surely<Round>(block.ask.draw, { run: run!.run }))
     if (moves) follow(); else if (opened) { queue = []; past = new Set(); next() }
   })
+
+  // Two things that look alike, compared by someone who isn't told why a picture is there.
+  let comparing = $state(false), peer = $state(''), signs = $state({ target: '', peer: '' })
+  const peers = $derived(block.ask.compare && run && ['ready', 'blocked'].includes(run.state) ? (run.answers?.apart ?? []).filter(a => a.pair) : []), against = $derived(peers.find(p => p.class === (run?.panel?.peer ?? peer)) ?? peers[0])
+  const panelled = (p: Panel) => put({ ...run!, panel: { signs: run!.panel?.signs, ...p } })
+  const compare = () => press(async () => { const t = { target: signs.target.trim(), peer: signs.peer.trim() }; panelled(await surely<Panel>(block.ask.compare!.start, { run: run!.run, peer: against!.class, ...(t.target && t.peer ? { signs: t } : {}) })); comparing = true })
 
   // The exam. What was said is sent behind the next picture, in order.
   let queue = $state.raw<Shot[]>([]), past = new Set<number>(), jobs = $state.raw<{ item: Shot; answer: string; request: string }[]>([]), seen = $state(''), broken = $state(''), sending = false, asking = false, given = -Infinity
@@ -100,6 +107,7 @@
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if block.waits}<Empty text="Choose something above to begin." />
 {:else if !there}<div class="box1" aria-busy="true"></div>
+{:else if comparing && run?.panel && against && block.ask.compare}<Compare {plugin} ask={block.ask.compare} run={run.run} panel={run.panel} {name} other={against.name} put={panelled} /><button class="do leave1" onclick={() => (comparing = false)}>{run.panel.state === 'done' ? 'Close' : 'Go on later'}</button>
 {:else if opened && round}
   <section class="exam1" aria-label="Exam">
     <div class="ask1"><h2>{name}?</h2><p role="status">{Math.min(said + 1, round.total)} of {round.total}</p>{#if about}<p class="what1">{about}</p>{/if}<i class="meter" aria-hidden="true"><i style:width="{(said / round.total) * 100}%"></i></i></div>
@@ -125,6 +133,13 @@
         <p>{run?.state === 'blocked' ? why(run) : 'It learns from the answers you gave and has the vision model look at more pictures. Then you examine it on pictures from studios it never saw.'}</p>
         <button class="do main" disabled={busy} onclick={learn}>{run ? 'Try again' : 'Start learning'}</button></section>
     {/if}
+    {#if against}<section class="box1" aria-label="Look-alikes"><h2>{name} or {against.name}?</h2>
+      {#if run?.panel}<p>{run.panel.state === 'done' ? 'You compared them.' : `You looked at ${num(run.panel.done)} of ${num(run.panel.total)} pictures.`}</p><button class="do" class:main={run.panel.state !== 'done'} disabled={busy} onclick={() => (comparing = true)}>{run.panel.state === 'done' ? 'What you saw' : 'Go on'}</button>
+      {:else}<p>Say which of the two is in some pictures. That shows whether it can tell them apart, or why not. It learns nothing from these answers.</p>
+        {#if peers.length > 1}<label><span>Compare with</span><select bind:value={peer}>{#each peers as p (p.class)}<option value={p.class}>{p.name}</option>{/each}</select></label>{/if}
+        <label><span>How can you see it is {name}?</span><input type="text" bind:value={signs.target} maxlength="60" autocomplete="off" placeholder="Not needed" /></label>
+        <label><span>How can you see it is {against.name}?</span><input type="text" bind:value={signs.peer} maxlength="60" autocomplete="off" placeholder="Not needed" /></label>
+        <button class="do" disabled={busy} onclick={compare}>Compare them</button>{/if}</section>{/if}
     {#if result && which}
       <section class="box1" aria-label="Result"><p class="dim2">Exam {numbered.get(which) ?? ''}</p><h2 class="v1 {result.verdict}1">{VERDICTS[result.verdict] ?? VERDICTS.unknown}</h2>
         {#each told(result) as t (t)}<p>{t}</p>{/each}
@@ -140,6 +155,7 @@
   .box1 { display: grid; gap: 12px; justify-items: start; max-width: 640px; padding: 18px; border-radius: calc(18px * var(--rs)); background: var(--bg2); } .box1:empty { min-height: 180px; } .box1 p { max-width: 60ch; }
   .dim2, .box1 small { color: var(--dim); font-size: 14px; } .row1 { display: flex; flex-wrap: wrap; gap: 8px; } .row1 [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
   ol { display: grid; gap: 10px; width: 100%; margin: 0; padding: 0; list-style: none; } li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; } li .meter { flex: 1 0 100%; } .on1 { font-weight: 600; } .on1 small { font-weight: 400; } .off1 { color: var(--dim); }
+  .box1 label { display: grid; gap: 6px; width: 100%; font-weight: 600; font-size: 15px; } .box1 :is(input, select) { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; } .leave1 { margin-top: 12px; }
   .v1 { font-size: 26px !important; } .pass1 { color: var(--accent); }
   .ask1 { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; } .ask1 p { color: var(--dim); font-variant-numeric: tabular-nums; } .what1, .ask1 .meter { grid-column: 1 / -1; } .what1 { max-width: 80ch; font-size: 14px; }
   .shot1 { display: grid; place-items: center; width: 100%; height: min(52dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); } .shot1 img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .shot1.ready img { opacity: 1; } .shot1 p { grid-area: 1/1; padding: 16px; text-align: center; }

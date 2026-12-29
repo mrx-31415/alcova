@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { last, learns, NONE, pause, short, told, why, type Result, type Run } from './exam'
+import { last, learns, NONE, pause, short, sorted, told, why, type Result, type Run } from './exam'
 const run = (more: Partial<Run> = {}): Run => ({ run: 1, state: 'label', done: 1, total: 9, note: 'ok', ...more })
 const result = (more: Partial<Result> = {}): Result => ({ verdict: 'pass', judged: 24, precision: 0.8, low: 0.68, high: 0.92, recall: 0.04, bands: [{ band: 'low', yes: 9, no: 9, unsure: 0 }, { band: 'sure', yes: 21, no: 3, unsure: 1 }], ...more })
 test('it goes on until it is ready, stopped or can’t', () => {
@@ -30,4 +30,9 @@ test('a round nobody was asked about says why', () => {
   expect(NONE['few-sure'](round)[1]).toContain('sure about only 5.')
   expect(NONE['few-sure']({ ...round, total: 0 })[1]).toContain('sure about none.')
   expect(NONE.short(round)[0]).toContain('enough pictures')
+})
+test('what someone saw in a comparison is told for each half on its own', () => {
+  const cell = (answer: string, evidence: string, n: number) => ({ answer, evidence, n })
+  expect(sorted({ groups: [{ part: 'check', pool: 100, studios: 5, cells: [cell('target', 'target', 9), cell('target', 'unsure', 3), cell('peer', 'peer', 2)] }, { part: 'train', pool: 9, studios: 4, cells: [cell('neither', 'neither', 1)] }, { part: 'train', pool: 0, studios: 0, cells: [] }] }, 'Kites', 'Balls'))
+    .toEqual(['Taken at random from what it is most sure of: 12 Kites, 2 Balls. What shows it could be seen in 11 of 14.', 'Chosen because they are hard: 1 neither. What shows it could be seen in 0 of 1.'])
 })

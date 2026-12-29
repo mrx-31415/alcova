@@ -1,7 +1,10 @@
 /** What the page of an exam says, from what the plugin answers. The requests are described in docs/v1/plugin-screens.md. */
 import { num } from './format'
 
-export type Run = { run: number; state: string; done: number; total: number; /** Why it waits or stopped, in a word */ note: string; /** Whether the vision model may check what it finds: few-checks, available or selected */ hybrid?: string; answers?: { yes: number; no: number; lookalike?: number; minimum: number; short: string } }
+export type Run = { run: number; state: string; done: number; total: number; /** Why it waits or stopped, in a word */ note: string; /** Whether the vision model may check what it finds: few-checks, available or selected */ hybrid?: string; answers?: { yes: number; no: number; lookalike?: number; minimum: number; short: string; /** What it can’t be together with, and whether it learned to tell that apart */ apart?: { class: string; name: string; pair: boolean }[] }; panel?: Panel }
+/** Pictures of two things that look alike, for someone to say which it is. `signs` is what to look for. */
+export type Panel = { run: number; peer: string; done: number; total: number; state: string; signs?: { target: string; peer: string } }
+export type Sorted = { groups: { part: string; pool: number; studios: number; cells: { answer: string; evidence: string; n: number }[] }[] }
 export type Round = { round: number; run: number; state: string; done: number; total: number }
 export type Shot = { item: number; scene: number; at: number }
 export type Result = { verdict: string; judged: number; /** The part that was right where it was sure */ precision?: number; low: number; high: number; /** The part of all it would find */ recall?: number; /** Scenes where it is sure */ sure?: number; /** Scenes the vision model couldn't look at, so they don't count */ excluded?: number; bands: { band: string; yes: number; no: number; unsure: number }[] }
@@ -46,4 +49,15 @@ export function told(r: Result): string[] {
     ...(r.excluded ? [`${num(r.excluded)} ${r.excluded === 1 ? 'video was' : 'videos were'} left out, because the vision model couldn’t look at ${r.excluded === 1 ? 'it' : 'them'}.`] : []),
     ...(r.verdict === 'unknown' && n ? ['That is too few to say. Another exam shows it new pictures.'] : []),
   ]
+}
+export const SIDES = ['target', 'peer', 'both', 'neither', 'unsure'] as const
+/** What someone saw in a comparison, for each half on its own: together they would say nothing about how often it is right. */
+export function sorted(r: Sorted, name: string, other: string): string[] {
+  const words: Record<string, string> = { target: name, peer: other, both: 'both', neither: 'neither', unsure: 'can’t tell' }
+  return r.groups.flatMap(g => {
+    const n = (f: (c: Sorted['groups'][0]['cells'][0]) => boolean) => g.cells.filter(f).reduce((a, c) => a + c.n, 0), all = n(() => true)
+    if (!all) return []
+    const parts = SIDES.map(s => [n(c => c.answer === s), words[s]] as const).filter(p => p[0]).map(p => `${p[0]} ${p[1]}`).join(', ')
+    return [`${g.part === 'check' ? 'Taken at random from what it is most sure of' : 'Chosen because they are hard'}: ${parts}. What shows it could be seen in ${n(c => !['neither', 'unsure'].includes(c.evidence))} of ${all}.`]
+  })
 }
