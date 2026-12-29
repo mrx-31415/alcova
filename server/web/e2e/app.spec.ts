@@ -22,17 +22,18 @@ test('the review tour guides you through live pages and returns to Settings', as
 
 /** What help presses on the way to its next step has been pressed. */
 const arrived = (page: Page) => expect(page.locator('.tour.busy')).toHaveCount(0, { timeout: 60_000 })
-for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 9]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 9], ['Editing a scene', 7], ['Tidying tags', 7], ['Background work', 7], ['Moving for good', 6]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
   // Without the presses in between, which have a test of their own.
   test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
   const box = page.locator('.tour .tip3')
   await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const sent: string[] = []; page.on('request', r => { if (r.method() !== 'GET' && !/\/(query|facets|filter-lists|names|places|folders|playback|me)$/.test(new URL(r.url()).pathname)) sent.push(r.method() + ' ' + r.url()) })
   await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: ' + name, exact: true }).click()
   for (let i = 1; i <= n; i++) {
     await expect(box).toContainText(`${i} of ${n}`, { timeout: 15000 }); await expect(box).toBeInViewport({ ratio: 1 })
     await box.getByRole('button', { name: i < n ? 'Next' : 'Done', exact: true }).click()
   }
-  await expect(page.locator('.tour')).toHaveCount(0); await noSideScroll(page)
+  await expect(page.locator('.tour')).toHaveCount(0); await noSideScroll(page); expect(sent).toEqual([])
 })
 test('the help for filters builds an example, draws it, and puts your own filter back', async ({ page }) => {
   test.setTimeout(180_000)
@@ -100,9 +101,10 @@ test('the help of a page is offered once, when there is something to show', asyn
   await page.getByRole('button', { name: 'Help with duplicates' }).click(); await expect(page.locator('.tour .tip3')).toContainText('One video, two files', { timeout: 15000 })
 })
 test('the quick tour lights up each thing, lets SFW mode be tried, and leaves everything as it was', async ({ page }) => {
+  test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
   await open(page); await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click()
   await expect(page).toHaveURL(/#\/scenes$/)
-  const tour = page.getByRole('dialog'), hole = page.locator('.tour .hole'), next = tour.getByRole('button', { name: 'Next' }), root = page.locator('html')
+  const tour = page.locator('.tour').getByRole('dialog'), hole = page.locator('.tour .hole'), next = tour.getByRole('button', { name: 'Next' }), root = page.locator('html')
   // What is lit is where the thing is, and what is said doesn't cover it.
   const lights = async (what: string) => { await expect(next.or(tour.getByRole('button', { name: 'Done' }))).toBeFocused(); await expect(async () => {
     const a = (await page.locator(what).locator('visible=true').first().boundingBox())!, h = (await hole.boundingBox())!, t = (await tour.boundingBox())!, wide = await page.evaluate(() => [innerWidth, innerHeight])
@@ -111,15 +113,22 @@ test('the quick tour lights up each thing, lets SFW mode be tried, and leaves ev
     expect(t.x >= a.x + a.width || t.x + t.width <= a.x || t.y >= a.y + a.height || t.y + t.height <= a.y).toBe(true)
   }).toPass({ timeout: 10_000 }); await noSideScroll(page) }
   await expect(tour).toContainText('1 of 5'); await lights('#main .card'); await next.click()
-  await expect(tour).toContainText('Narrow it down'); await expect(hole).toBeInViewport(); await lights('#filter,#dfilter,#side'); await next.click()
-  await expect(tour).toContainText('Jump anywhere'); await lights('#all,#dsearch'); await next.click()
+  await expect(tour).toContainText('Narrow it down'); await expect(page.locator('#side .picked .chip')).toHaveCount(1); await lights('#side .picked'); await next.click()
+  await expect(tour).toContainText('Jump anywhere'); await expect(page.locator('#fq')).not.toHaveValue(''); await lights('#found section'); await expect(page.locator('#side .picked .chip')).toHaveCount(0); await next.click()
   const sfw = page.locator('.sfwb').locator('visible=true').first()
-  await expect(tour).toContainText('Someone walking in?'); await lights('.sfwb'); await sfw.click(); await expect(sfw).toHaveAttribute('aria-pressed', 'true'); await next.click()
+  await expect(tour).toContainText('Someone walking in?'); await expect(page.locator('#find')).toHaveCount(0); await lights('.sfwb'); await expect(sfw).toHaveAttribute('aria-pressed', 'true'); await sfw.click(); await expect(sfw).toHaveAttribute('aria-pressed', 'false'); await next.click()
   await expect(tour).toContainText('Library and Settings'); await expect(tour.getByRole('button', { name: 'Skip' })).toHaveCount(0); await lights('#menu .mline'); await expect(page.locator('#menu .sfwb')).toHaveAttribute('aria-pressed', 'false')
   await tour.getByRole('button', { name: 'Done' }).click(); await expect(tour).toHaveCount(0); await expect(page.locator('#menu')).toBeHidden(); await expect(root).toHaveAttribute('data-page', 'scenes')
   // The menu closes at a press outside it again, and Escape ends the tour at any stop.
   await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click(); await next.click(); await expect(tour).toContainText('Narrow it down'); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
   expect(await page.locator('#menu').getAttribute('popover')).toBe('auto')
+})
+test('the quick tour presses what it is about, and stopping in the middle leaves nothing behind', async ({ page }) => {
+  test.setTimeout(180_000); await open(page); await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click()
+  const tour = page.locator('.tour'), next = tour.getByRole('button', { name: 'Next' }), at = async (n: number) => { await expect(tour).toContainText(`${n} of 5`, { timeout: 40_000 }); await arrived(page) }
+  await at(1); await next.click(); await expect(tour.locator('.hand')).toBeVisible(); await at(2); await expect(page.locator('#side .picked .chip')).toHaveCount(1)
+  await next.click(); await at(3); await expect(page.locator('#found section').first()).toBeVisible(); await next.click(); await at(4); await expect(page.locator('html')).toHaveAttribute('data-sfw')
+  await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('html')).not.toHaveAttribute('data-sfw'); await expect(page.locator('#find')).toHaveCount(0); await expect(page.locator('#side .picked .chip')).toHaveCount(0)
 })
 
 test('only administrators are offered the review tour', async ({ page }) => {

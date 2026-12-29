@@ -173,13 +173,13 @@
     <div class="stage" use:stage={s}>{@render line()}</div>
     <div class="facts2">
       <p class="from">{#if s.studio}<a href="#/studio/{s.studio.id}">{s.studio.name}</a>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
-      <h1>{s.title}</h1>
+      <h1>{demo.edit?.title ?? s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
       {#each turns as k (k.id)}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions --><nav class="turn" aria-label={k.name} onclick={() => (going.id = k.id)}>
         {#if k.previous}<a class="step" href="#/scene/{k.previous}" aria-label="Previous in {k.name}" title="Previous"><Icon name="back" /></a>{:else}<span class="step" aria-hidden="true"><Icon name="back" /></span>{/if}
         <a class="place" href="#/collection/{k.id}" aria-label="{k.name}, {num(k.part)} of {num(k.of)}"><b>{k.name}</b><small>{num(k.part)} of {num(k.of)}</small></a>
         {#if k.next}<a class="step on1" href="#/scene/{k.next}" aria-label="Next in {k.name}" title="Next"><Icon name="back" /></a>{:else}<span class="step on1" aria-hidden="true"><Icon name="back" /></span>{/if}</nav>{/each}
-      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = s!.id)}><Icon name="search" />Find details</button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1 editit" onclick={() => { if (demo.edit) { demo.edit.open = true; tried() } else editing = true }}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = s!.id)}><Icon name="search" />Find details</button>{#if saved || demo.edit?.title}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => { if (!demo.edit) unsave(saved!) }}>Undo</button></span>{/if}{/if}</div>
       {#if improver && s.cover}{#if better?.state === 'ready' && better.src}<div class="covnew"><Compare before={`/api/v1/pictures/${s.cover}`} after={better.src} alt="the cover" /></div>{/if}<Improve bind:one={better} id={s.id} of="scene" place="page" changed={again} />{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
@@ -217,7 +217,7 @@
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
   {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words)} close={() => (finding = null)}
     save={async b => edited(await api.change<Schemas['Edited']>(`/scenes/${id}`, b))} />{/if}
-  {#if editing}<Editor {s} bind:better changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => (editing = false)} />{/if}
+  {#if editing || demo.edit?.open}<Editor {s} bind:better changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; if (demo.edit) demo.edit.open = false }} />{/if}
 {/if}
 <style>
   /* Before and after in a collection. An end keeps its place, so the other doesn't move under the finger. */

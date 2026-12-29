@@ -5,10 +5,16 @@ type Shown = {
   /** Duplicates, as if there was a smaller copy of one */ duplicates: { at: 'same' | 'alike' | 'other_length' | 'extra' | 'trash'; got: Schemas['Duplicates']; said: string; extra: Schemas['Extra']; /** Only for administrators */ trash: Schemas['Trash'] | null; emptying: boolean } | null
   /** The moments of a scene, with some that aren't there */ moments: Schemas['Moment'][] | null
   /** The window that adds a moment is open, at this time and with this tag */ adding: { at: number; tag: number | null } | null
+  /** Tags to tidy up, as if some meant the same */ tidy: { got: Schemas['Tidy']; tags: Schemas['TagCard'][]; said: string; sel: Record<string, number[]>; act: { what: 'merge'; ids: number[]; to?: null } | null } | null
+  /** Background work, as if there was some */ work: { jobs: Schemas['Jobs']; set: Partial<Schemas['Settings']>; change(c: Partial<Schemas['Settings']>): void } | null
+  /** A connection to Stash, and how far moving for good is */ leave: { s: Schemas['StashConnection']; before?: Schemas['BeforeLeaving'] } | null
+  /** The window that edits a scene, who is added in it, and the title once it is saved */ edit: { open: boolean; who: Schemas['Hit'] | null; title: string } | null
 }
 /** What help shows on a page in place of what is there. It is only ever shown: while help is open, nothing is sent that changes anything. */
-export const demo = $state<Shown>({ matching: null, duplicates: null, moments: null, adding: null })
-export const clear = () => { demo.matching = demo.duplicates = demo.moments = demo.adding = null }
+export const demo = $state<Shown>({ matching: null, duplicates: null, moments: null, adding: null, tidy: null, work: null, leave: null, edit: null })
+export const clear = () => { clearInterval(going); demo.matching = demo.duplicates = demo.moments = demo.adding = demo.tidy = demo.work = demo.leave = demo.edit = null }
+/** What moves in an example. */
+let going = 0
 export const EXAMPLE = -9
 const named = (c: Card, lines = c.height) => [c.studio?.name, c.title, lines && `${lines}p`].filter(Boolean).join('.').replace(/[^\p{L}\p{N}.]+/gu, '.') + '.mp4'
 const page = (limit: number) => api.post<Schemas['Page']>('/scenes/query', { filter: null, sort: 'created_at', desc: true, limit }).then(p => p.items)
@@ -71,4 +77,47 @@ export function moments(there: Schemas['Moment'][], length: number, name = 'Your
   const added = (seconds: number) => ({ id: EXAMPLE, seconds, title: name })
   const some = there.length ? there : [at(EXAMPLE - 1, .2, 'Beginning'), at(EXAMPLE - 2, .7, 'The best part')]
   return { some, more: (seconds: number) => [...some, added(seconds)].toSorted((a, b) => a.seconds - b.seconds) }
+}
+
+/** Two groups of tags that mean the same, each one of one's own with a second one that is made up, and some without a place. */
+export function tidy(own: Schemas['TagCard'][]) {
+  const blank = { aliases: [], children: [], parents: [], moments: 0, performers: 0 }, made = ['Outdoor', 'Sunset', 'Beach', 'City', 'Rain'].map((name, i) => ({ ...blank, id: EXAMPLE - 20 - i, name, scenes: 40 - 7 * i, total: 40 - 7 * i }) as Schemas['TagCard'])
+  const [a, b, ...rest] = [...own.filter(t => t.scenes).toSorted((x, y) => y.scenes - x.scenes), ...made]
+  // Only written another way, as it happens when tags come from several places.
+  const twin = (t: Schemas['TagCard'], id: number) => ({ ...t, id, name: t.name === t.name.toLowerCase() ? t.name + 's' : t.name.toLowerCase(), scenes: Math.max(1, Math.round(t.scenes / 12)) })
+  const all = [a, twin(a, EXAMPLE), b, twin(b, EXAMPLE - 1)], loose = rest.slice(0, 5)
+  return { a, first: loose[0].id, show({ merging = false, merged = false, sel = {} as Record<string, number[]> } = {}) {
+    const groups = [[a.id, EXAMPLE], [b.id, EXAMPLE - 1]].slice(merged ? 1 : 0)
+    demo.tidy = { tags: [...all, ...loose], said: merged ? `Merged into ${a.name}` : '', sel, act: merging ? { what: 'merge', ids: [a.id, EXAMPLE] } : null,
+      got: { working: false, services: demo.tidy?.got.services ?? [], found: [...groups.map(tags => ({ kind: 'same', tags })), { kind: 'loose', tags: loose.map(t => t.id) }] } }
+  } }
+}
+
+/** Some work that goes on by itself: pictures for one's own scenes, one after the other, and one that failed. */
+export async function work(paused: () => void) {
+  const all = (await page(8).catch(() => [])).filter(c => c.cover), title = (n: number) => all[n % all.length]?.title ?? `Scene ${n + 1}`, now = () => Math.floor(Date.now() / 1000)
+  const run = (n: number): Schemas['Running'] => ({ id: EXAMPLE - n, kind: 'pictures', cover: all[n % all.length]?.cover, title: title(n), done: .1, since: now(), parts: [] })
+  const past = (n: number): Schemas['Done'] => ({ at: now() - 40 * n, id: EXAMPLE - 50 - n, kind: 'pictures', name: title(n + 2) + '.mp4', ok: true, parts: [{ name: 'preview', seconds: 9 + n }, { name: 'timeline', seconds: 14 + 2 * n }], seconds: 21 + 3 * n })
+  let n = 12
+  return { show({ stopped = false, failed = true, set = {} as Partial<Schemas['Settings']> } = {}) {
+    clearInterval(going)
+    demo.work = { set: { paused: stopped, night_only: false, ...set }, change(c) { Object.assign(demo.work!.set, c); if ('paused' in c) paused() },
+      jobs: { paused: stopped, failed_total: failed ? 1 : 0, failed: failed ? [{ id: EXAMPLE, kind: 'pictures', name: title(1) + '.mp4', error: 'The file ends too soon' }] : [], recent: [past(1), past(2), past(3)], running: stopped ? [] : [run(n)], waiting: [{ kind: 'pictures', count: 40 - n + (failed ? 0 : 1), done: n }] } }
+    going = window.setInterval(() => {
+      const w = demo.work, r = w?.jobs.running[0], q = w?.jobs.waiting[0]; if (!w || !q) return
+      if (r && r.done! < 1) { r.done = Math.min(1, r.done! + .06); return }
+      // What is being done is finished first, and then it waits.
+      if (r) { q.done = ++n; if (n > 38) n = 12; w.jobs.running = [] }
+      if (!w.set.paused) { q.count = 40 - n; w.jobs.running = [run(n)] }
+    }, 400)
+  } }
+}
+
+/** Moving for good from a Stash that isn't there, step by step. */
+export function leaving(at: 'before' | 'look' | 'moves' | 'done') {
+  const ago = Math.floor(Date.now() / 1000), GB = 1e9
+  const s: Schemas['StashConnection'] = { address: 'stash:9999', folders: [], has_key: true, leave: [], library: 'Stash', uses_folder: true, copied: 1,
+    sync: at === 'done' ? null : { choices: 0, gone: 0, waiting: 0, not_sent: [], on: true, every_minutes: 60, send: { on: false }, last: { at: ago - 1200, ok: true, seconds: 4 } } as unknown as Schemas['SyncState'],
+    leaving: at === 'moves' ? { at: ago, done: 7 * GB, of: 18 * GB, state: 'running' } : null, left: at === 'done' ? { at: ago, files: 5200, skipped: 0 } : null }
+  demo.leave = { s, before: at === 'look' ? { files: 5200, bytes: 24 * GB, clips: 900, clip_bytes: 6 * GB, new_clip_bytes: GB / 2, pictures: 0, picture_bytes: 0, room: 400 * GB } : undefined }
 }

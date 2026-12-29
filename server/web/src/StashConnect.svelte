@@ -3,13 +3,17 @@
   import { app } from './lib/state.svelte'
   import { api, type Schemas } from './lib/api'
   import { ago, bytes, num, took } from './lib/format'
+  import { demo } from './lib/demo.svelte'
+  import { startHelp } from './lib/tour.svelte'
   import Folders from './Folders.svelte'
   import Icon from './Icon.svelte'
   import StashPictures from './StashPictures.svelte'
   import { PHASES, reach } from './lib/stash'
 
   type Folder = Schemas['FolderCheck']
-  let s = $state.raw<Schemas['StashConnection']>(), preview = $state.raw<Schemas['StashPreview']>()
+  let real = $state.raw<Schemas['StashConnection']>(), preview = $state.raw<Schemas['StashPreview']>()
+  // Help shows an example of a connection, up to where it has ended.
+  const s = $derived(demo.leave?.s ?? real)
   let editing = $state(false), busy = $state(false), error = $state(''), heading: HTMLHeadingElement
   let address = $state(''), key = $state(''), database = $state(''), pictures = $state('')
   let folders = $state<Folder[]>([]), library = $state('Stash'), leave = $state<string[]>([]), browsing = $state(-1)
@@ -28,11 +32,11 @@
 
   async function load() {
     try {
-      s = await api.get<Schemas['StashConnection']>('/stash')
-      if (!editing) { address = s.address ?? ''; database = s.database ?? ''; pictures = s.pictures ?? '' }
-      library = s.library
-      choices = s.sync?.choices ? await api.get<Schemas['StashChoice'][]>('/stash/choices') : []
-      gone = s.sync?.gone ? await api.get<Schemas['StashGone'][]>('/stash/gone') : []
+      real = await api.get<Schemas['StashConnection']>('/stash')
+      if (!editing) { address = real.address ?? ''; database = real.database ?? ''; pictures = real.pictures ?? '' }
+      library = real.library
+      choices = real.sync?.choices ? await api.get<Schemas['StashChoice'][]>('/stash/choices') : []
+      gone = real.sync?.gone ? await api.get<Schemas['StashGone'][]>('/stash/gone') : []
     } catch (e) { error = (e as Error).message }
   }
   load()
@@ -46,9 +50,9 @@
     if (busy) return
     busy = true; error = ''
     try {
-      s = await api.put<Schemas['StashConnection']>('/stash', { address: address.trim() || null, key: key || undefined, database: database.trim() || null, pictures: pictures.trim() || null })
+      real = await api.put<Schemas['StashConnection']>('/stash', { address: address.trim() || null, key: key || undefined, database: database.trim() || null, pictures: pictures.trim() || null })
       key = ''; editing = false; preview = undefined
-      if (!s.copied) await look(); else await focus()
+      if (!real.copied) await look(); else await focus()
     } catch (e) { error = (e as Error).message; await focus() }
     finally { busy = false }
   }
@@ -74,7 +78,7 @@
   async function start() {
     busy = true; error = ''
     try {
-      s = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: folders.map(({ stash, here, copy }) => ({ stash, here, copy })), library: library.trim(), leave, pictures: blobs, generated: made, own_pictures: keep })
+      real = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: folders.map(({ stash, here, copy }) => ({ stash, here, copy })), library: library.trim(), leave, pictures: blobs, generated: made, own_pictures: keep })
       preview = undefined
       await focus()
     } catch (e) { error = (e as Error).message; await focus() }
@@ -127,7 +131,8 @@
     return parts.length ? parts.join(', ') + '.' : 'Stash and Alcova agree again.'
   }
   // Moving for good: first what still differs, and what Alcova only shows from Stash's folder.
-  let before = $state.raw<Schemas['BeforeLeaving']>(), files = $state(true), clips = $state<'make' | 'copy'>('make')
+  let asked = $state.raw<Schemas['BeforeLeaving']>(), files = $state(true), clips = $state<'make' | 'copy'>('make')
+  const before = $derived(demo.leave ? demo.leave.before : asked)
   // Clips of moments can be made anew instead: then only the rest is copied, and they still need room.
   const own = $derived(clips === 'make' && before?.new_clip_bytes != null)
   const copies = $derived(before ? { files: before.files - (own ? before.clips : 0), bytes: before.bytes - (own ? before.clip_bytes : 0) } : { files: 0, bytes: 0 })
@@ -143,11 +148,11 @@
   }
   async function lookBefore() {
     busy = true; error = ''
-    try { before = await api.get<Schemas['BeforeLeaving']>('/stash/leave'); files = true; clips = before.new_clip_bytes == null ? 'copy' : 'make'; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
+    try { asked = await api.get<Schemas['BeforeLeaving']>('/stash/leave'); files = true; clips = asked.new_clip_bytes == null ? 'copy' : 'make'; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function leaveStash() {
     busy = true; error = ''
-    try { s = await api.post<Schemas['StashConnection']>('/stash/leave', { files: files && fits && !!before?.files, clips: files && fits && own ? 'make' : 'copy' }); before = undefined; await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
+    try { real = await api.post<Schemas['StashConnection']>('/stash/leave', { files: files && fits && !!before?.files, clips: files && fits && own ? 'make' : 'copy' }); asked = undefined; await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function stay() {
     busy = true; error = ''
@@ -305,7 +310,7 @@
 
 {#if s && !left && !running && !moving && (sync || (s.uses_folder && !s.copied))}
   <div class="sets"><div class="set1 tall" id="s-leave">
-    <h3>Move for good</h3>
+    <div class="h6"><h3>Move for good</h3><button class="help6" aria-label="Help with moving for good" title="Help with moving for good" onclick={() => startHelp('leave')}>?</button></div>
     <p class="copyHelp">{sync ? 'For when you are done with Stash. Alcova stops syncing, forgets the key and becomes the only home of your library. Nothing that came over changes, and neither does Stash.' : 'For when you are done with Stash. Alcova still shows previews and pictures from Stash’s folder, and copies them here first, so it no longer needs that folder.'}</p>
     {#if s.leaving}<p class="wrong" role="status">It stopped {ago(s.leaving.at)}: {s.leaving.error}. {sync ? 'You are still connected.' : 'What was copied stays.'}</p>{/if}
     {#if before}
@@ -324,7 +329,7 @@
           {/if}
           {#if !fits}<p class="wrong">There isn’t enough room: this needs {bytes(needs(before, own))}, and the disk with Alcova’s previews has {bytes(before.room)} left.</p>{/if}
         {/if}
-        <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (before = undefined)}>Cancel</button></div>
+        <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (asked = undefined)}>Cancel</button></div>
       </div>
     {:else}<div class="buttons"><button class="do" disabled={busy || syncing} onclick={lookBefore}>{busy ? 'Looking…' : 'See what it does'}</button></div>{/if}
   </div></div>
