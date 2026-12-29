@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FindDetails from './FindDetails.svelte'
+  import { personMatches } from './lib/find-details'
   import Custom from './Custom.svelte'
   import Wash from './Wash.svelte'
   import { ask, known, scenesOf } from './lib/pages'
@@ -15,7 +17,8 @@
   import SceneCard from './SceneCard.svelte'
   /** One performer: who they are, and their scenes. */
   let { id }: { id: number } = $props()
-  let editing = $state(false), saved = $state<number[]>([])
+  let finding = $state(false), editing = $state(false), saved = $state<number[]>([])
+  const edited = (runs: number[], now: Schemas['Performer']) => { editing = false; if (p?.id === now.id) p = { ...now, my: p.my }; saved = runs }
   async function unsave() { for (const r of [...saved].reverse()) await api.post(`/runs/${r}/undo`, {}); saved = []; p = await api.get<Schemas['Performer']>('/performers/' + id) }
   let p = $state<Schemas['Performer'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), end = $state<HTMLElement>(), busy = false
   // A small photo can be made sharper, where a plugin does that. It is compared in the photo's own place.
@@ -84,7 +87,7 @@
       {#if aka}<p class="aka">Also {aka}</p>{/if}
       <p class="quick">{#if p.age != null}<b>{p.death_date ? `${p.age} at death` : `${p.age} years`}</b>{/if}{#if p.country}<span>{country(p.country)}</span>{/if}{#if p.height_cm}<span>{p.height_cm} cm</span>{/if}<span>{num(p.scenes)} {p.scenes === 1 ? 'scene' : 'scenes'}</span></p>
       {#if sizes.length}<div class="sizes">{#each sizes as [v, k] (k)}<div><b>{v}</b><span>{k}</span></div>{/each}</div>{/if}
-      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
       {#if about.length || looks.length}<div class="groups">
         {#each [['About', about], ['Looks', looks]] as const as [t, rows] (t)}{#if rows.length}<section class="facts"><h4>{t}</h4><dl>{#each rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl></section>{/if}{/each}
       </div>{/if}
@@ -97,4 +100,6 @@
   <div class="grid" {@attach steady}>{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
-{#if editing && p}<PerformerEditor {p} bind:better changed={again} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}
+{#if finding && p}<FindDetails available={p.can_look_up} search={words => personMatches(p!.id, words)} close={() => (finding = false)}
+  save={async b => { const e = await api.change<Schemas['PerformerEdited']>(`/performers/${p!.id}`, b); edited(e.run ? [e.run] : [], e.performer) }} />{/if}
+{#if editing && p}<PerformerEditor {p} bind:better changed={again} close={() => (editing = false)} done={edited} />{/if}

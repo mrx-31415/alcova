@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FindDetails from './FindDetails.svelte'
+  import { sceneMatches } from './lib/find-details'
   import Compare from './Compare.svelte'
   import Improve from './Improve.svelte'
   import MomentPicture from './MomentPicture.svelte'
@@ -36,7 +38,7 @@
   
   $effect(() => { load(id) })
   async function load(i: number) {
-    s = null; rest = []; problem = ''; sheet = null; intro = null
+    s = null; rest = []; problem = ''; sheet = null; intro = null; finding = null
     try {
       const x = await ask<S>('/scenes/' + i)
       if (i !== id) return
@@ -63,8 +65,8 @@
     ...(maker ? [{ key: 'plugin', name: maker.name, dot: waits > 0, done: far }] : [])])
   const shown = $derived(tabs.some(t => t.key === part) ? part : 'about')
   const turn = (key: string) => (part = localStorage.sceneTab = key)
-  let editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
-  const edited = (e: Schemas['Edited']) => { editing = false; if (s && e.scene.id === s.id) s = { ...e.scene, my: s.my }; saved = e.run ?? null }
+  let finding = $state<number | null>(null), editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
+  const edited = (e: Schemas['Edited']) => { if (!s || e.scene.id !== s.id || s.id !== id) return; editing = false; s = { ...e.scene, my: s.my }; saved = e.run ?? null }
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
   // Adding a moment starts where the video is; the video waits meanwhile.
@@ -164,7 +166,7 @@
         {#if k.previous}<a class="step" href="#/scene/{k.previous}" aria-label="Previous in {k.name}" title="Previous"><Icon name="back" /></a>{:else}<span class="step" aria-hidden="true"><Icon name="back" /></span>{/if}
         <a class="place" href="#/collection/{k.id}" aria-label="{k.name}, {num(k.part)} of {num(k.of)}"><b>{k.name}</b><small>{num(k.part)} of {num(k.of)}</small></a>
         {#if k.next}<a class="step on1" href="#/scene/{k.next}" aria-label="Next in {k.name}" title="Next"><Icon name="back" /></a>{:else}<span class="step on1" aria-hidden="true"><Icon name="back" /></span>{/if}</nav>{/each}
-      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = s!.id)}><Icon name="search" />Find details</button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
       {#if improver && s.cover}{#if better?.state === 'ready' && better.src}<div class="covnew"><Compare before={`/api/v1/pictures/${s.cover}`} after={better.src} alt="the cover" /></div>{/if}<Improve bind:one={better} id={s.id} of="scene" place="page" changed={again} />{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
@@ -199,6 +201,8 @@
   {/key}
   {#if ended && view}{#key ended.id}<PlayOn k={ended} into={view.box} stop={() => (ended = null)} />{/key}{/if}
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
+  {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words)} close={() => (finding = null)}
+    save={async b => edited(await api.change<Schemas['Edited']>(`/scenes/${id}`, b))} />{/if}
   {#if editing}<Editor {s} bind:better changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => (editing = false)} />{/if}
 {/if}
 <style>

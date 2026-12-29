@@ -117,10 +117,11 @@ The pen on a moment changes it later.
 
 You should see the scene under **Filled in**, with **Undo** beside it.
 
-**Alcova filled in the wrong scene.** First [undo it](#undo-a-change). Then open the scene, press **Edit**, type better words or paste a
-link, press **Find details**, and **Use this** at the right one. Check what it says, then press **Save**.
+**Alcova filled in the wrong scene, or something is missing.** If it was the wrong one, first [undo it](#undo-a-change). Then open the
+scene and press **Find details**. Type better words or paste a link if you need to. You see what differs, yours beside theirs. What you
+have empty is ticked, and what you filled in is not. Tick what you want, and press **Take changes**. Performers have the same button.
 
-You should see the new details on the scene's page. What you typed yourself is never replaced.
+You should see the new details on the page, with **Undo** beside them.
 
 **Undo:** **Undo** where it says so, or later under **Changes**.
 

@@ -25,8 +25,7 @@ Do not block unrelated work on an experiment. A negative result with measurement
 
 ## Next, in order
 
-1. **[G14](https://github.com/mrx-31415/alcova/issues/329) Find details from the page of a scene or performer.** Shows what differs, to take field by field, cover and photo
-   included. Tags follow ([G15](https://github.com/mrx-31415/alcova/issues/330)).
+1. **[G15](https://github.com/mrx-31415/alcova/issues/330) Find details for a tag**, as the pages of scenes and performers have: it shows what differs, to take field by field.
 2. **[H10](https://github.com/mrx-31415/alcova/issues/88) Move for good from Stash.** Copies the previews Alcova still shows from Stash's folder, then ends the
    connection. The one-step move during setup, from Stash's database file, is a part of its own.
 3. **Workers on Windows and Mac**, the rest of [X15](https://github.com/mrx-31415/alcova/issues/123). Try it on a real Windows computer. A second setup line on one
@@ -49,7 +48,7 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [H5](https://github.com/mrx-31415/alcova/issues/21) | An opt-in notice of new versions |
 | [F15](https://github.com/mrx-31415/alcova/issues/60) | More of Stash's saved filters come along, now that Alcova can ask most of them |
 | **Details and repair** | |
-| [G14](https://github.com/mrx-31415/alcova/issues/329), [G15](https://github.com/mrx-31415/alcova/issues/330) | See above. G15 waits for G14 |
+| [G15](https://github.com/mrx-31415/alcova/issues/330) | See above |
 | **Filters and speed** | |
 | [F19](https://github.com/mrx-31415/alcova/issues/332) | Filter scenes by the size of their cover, and performers by that of their photo |
 | [F13](https://github.com/mrx-31415/alcova/issues/58) | Filtering on waiting matches and failed lookups is in ([#186](https://github.com/mrx-31415/alcova/pull/186)). Compare with the issue and close, or say what is missing |
