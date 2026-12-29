@@ -49,7 +49,7 @@
   let address = $state(''), key = $state(''), browsing = $state(false), blobs = $state<string | null>(null), generated = $state<string | null>(null), own = $state(false), seeking = $state(false), pointing = $state(-1), way = $state<Then>('follow'), now = $state(Date.now())
   const copy = $derived(stash?.copy), copying = $derived(copy?.state === 'running' || copy?.state === 'waiting'), copied = $derived(!!stash?.copied), coming = $derived(copying || copied || copy?.state === 'failed')
   const inStash = $derived(found?.counts.find(c => c.what === 'Scenes')?.count ?? 0), wrongs = $derived(mine.filter(f => f.copy && f.tried && f.found * 10 < f.tried * 9))
-  const chosen = $derived(WAYS.find(w => w.id === (stash?.then ?? way))!)
+  const chosen = $derived(WAYS.find(w => w.id === (stash?.then ?? (stash?.left ? 'move' : way)))!)
   /** Where Stash is said: its address, or only its database file. */
   const from = $derived(stash?.database && !stash.address ? 'file' : 'connect')
   /** What each page of the Stash steps goes back to. */
@@ -111,7 +111,7 @@
 
   async function readStash() { try { stash = await api.get<Schemas['StashConnection']>('/stash') } catch { /* the next change asks again */ } }
   $effect(() => { if (!copying) return; const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
-  const known = async () => { await readStash(); address = stash?.address ?? ''; way = stash?.then ?? way }
+  const known = async () => { await readStash(); address = stash?.address ?? ''; way = stash?.then ?? (stash?.left ? 'move' : way) }
   async function toStash() { await known(); if (coming) return go(at, 'coming'); if (from === 'file') return toFile(); go(at, 'connect'); if (!address) look(false) }
   // Or its database file, for when it doesn't run any more. Where it usually is, Alcova finds it.
   let kept = $state.raw<Schemas['StashFile'][] | null>(null)
@@ -421,6 +421,7 @@
       {:else if step === 'ready'}
         <h1 tabindex="-1">Ready, {app.me?.name}</h1><p class="lead">{videos ? 'Your library fills up while you look around. You can close this page: the server carries on.' : 'Your library is empty for now. Everything here can be changed in Settings.'}</p>
         <div class="body"><ul class="sets list">{#each list as [t, to] (to)}<li><span class="ok"><Icon name="check" /></span><div>{t}</div><button class="link" aria-label="Change: {t}" onclick={() => go(to)}>Change</button></li>{/each}</ul>
+          {#if copied && copy?.counts}<details class="note came"><summary>What came over from Stash: {num(copy.counts.scenes.new + copy.counts.scenes.existing)} scenes, and nothing differed</summary><StashReport {copy} /><p>You find this again under Settings, Connect to Stash.</p></details>{/if}
           {#if code}<div class="sets qr1"><svg viewBox="-3 -3 {code.length + 6} {code.length + 6}" role="img" aria-label="QR code with the address of this server"><path d={drawn(code)} /></svg><div><h3>Open it on your phone</h3><p>Point its camera at this code, on the same network. {app.me?.has_password ? 'It only holds the address, so you sign in there as here.' : 'It holds the address, and nothing else.'}</p></div></div>
           {:else if local}<p class="note qr1">To open Alcova on your phone, use this computer's address on your network instead of {location.hostname}.</p>{/if}
           {@render problem()}</div>

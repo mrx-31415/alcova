@@ -196,7 +196,7 @@ Turn on **Keep copies in Alcova** if Stash or its disk is often off.
 The rest goes the same way, with two differences: Stash's keys and what it was told to skip aren't in that file, so you fill those in yourself.
 In a container, share Stash's folder with Alcova first, read-only.
 
-What came over and what stayed in Stash is kept under Settings → **Connect to Stash**.
+What came over and what stayed in Stash shows on the last page of the setup, and is kept under Settings → **Connect to Stash**.
 
 **Undo:** press **Back** to that step and **Cancel the copy**. Once it is done, undo it under **Changes**. Copying changes nothing in Stash.
 

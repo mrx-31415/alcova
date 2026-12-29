@@ -212,9 +212,12 @@ test('a Stash that no longer runs is brought along from its database file, and w
     await press('Copy my library'); await title('And after that?'); await expect(page.getByRole('radio', { name: 'Move over for good' })).toBeChecked(); await expect(page.getByRole('radio', { name: 'Sync both ways' })).toBeDisabled(); await press('Continue'); await title('When new videos arrive')
     await expect.poll(async () => (await ask('/stash')).left != null, { timeout: 60_000 }).toBe(true)
     await press('Back'); await title('Your library is here'); const table = page.getByRole('table', { name: 'What came over' }); await expect(table.getByRole('row', { name: /^Scenes/ })).toContainText('150'); await expect(page.getByText(/^Every value was compared with Stash, in \d+ comparisons, and nothing differed\.$/)).toBeVisible(); await fits('report')
+    // The last page has it too, as nobody would go back for it.
+    const at1 = (step: string | null) => page.evaluate(async s => (await fetch('/api/v1/server/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: s }) })).ok, step)
+    expect(await at1('ready')).toBe(true); await page.reload(); await title('Ready, Robin'); await expect(page.getByText('150 videos from Stash. Copied from Stash, and on its own from then on')).toBeVisible(); await page.getByText('What came over from Stash: 150 scenes, and nothing differed').click(); await expect(table).toBeVisible(); await fits('ready')
     // It stays under Settings, also now that Stash is left for good.
-    expect(await page.evaluate(async () => (await fetch('/api/v1/server/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"step":null}' })).ok)).toBe(true); await page.goto(base + '/#/settings/stash'); await page.reload()
-    await expect(page.getByText('Alcova is the only home now')).toBeVisible(); await page.getByText('What came over, and what stayed in Stash').click(); await expect(table).toBeVisible(); await fits('kept')
+    expect(await at1(null)).toBe(true); await page.goto(base + '/#/settings/stash'); await page.reload()
+    await expect(page.getByText('Alcova is the only home now')).toBeVisible(); await expect(table).toBeVisible(); await fits('kept')
     expect(readFileSync(join(lib, 'stash-go.sqlite')).equals(readFileSync('test-library/stash.sqlite'))).toBe(true); expect(wrong).toEqual([])
   } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
 })

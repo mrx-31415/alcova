@@ -172,7 +172,7 @@
     <p>You moved for good on {new Date(left.at * 1000).toLocaleDateString([], { dateStyle: 'long' })}. {s?.copied ? 'Nothing comes from Stash or goes there any more, and Alcova forgot its key.' : 'It needs nothing from Stash any more.'}</p>
     {#if left.files}<p>{num(left.files)} {left.files === 1 ? 'file' : 'files'} with previews and pictures came along.{left.skipped ? ` ${num(left.skipped)} couldn’t be read, so Alcova makes its own when you ask for missing pictures.` : ''} <a href="#/settings/work">Background work</a></p>{/if}
     {#if left.clips}<p>Alcova makes its own clips for {num(left.clips)} {left.clips === 1 ? 'moment' : 'moments'} in the background. <a href="#/settings/work">Background work</a></p>{/if}
-    {#if s?.copied && copy?.state === 'done' && copy.counts}<details><summary>What came over, and what stayed in Stash</summary><StashReport {copy} /></details>{/if}
+    {#if s?.copied && copy?.state === 'done' && copy.counts}<h3>What came over</h3><StashReport {copy} />{/if}
     {#if s?.copied}<p class="copyHelp">Alcova still knows what everything is called in Stash, so you can connect the same Stash again.</p>{/if}
     {#if !editing}<div class="buttons"><button class="do" onclick={() => (editing = true)}>{s?.copied ? 'Connect again' : 'Connect to a Stash'}</button></div>{/if}
   </div></div>
