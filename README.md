@@ -164,10 +164,13 @@ Leave out `--listen` to reach it only from the same computer.
 The first page asks for a name and password, and takes you through the rest: where your videos are (`/videos` with Docker, or in Stash), how
 often to look for new ones, and which previews to make. You can skip it, and change all of it later in Settings.
 
-<details>
-<summary><b>Move from Stash's database file instead</b></summary>
+If your Stash doesn't run any more, the setup can take the library from its database file: choose **In Stash**, then
+**My Stash doesn't run any more**. With Docker, first add a line for Stash's folder: `- /path/to/stash:/stash:ro`.
 
-For moving in one go, without connecting to a running Stash. You need Stash's database and its `blobs` folder. Both are only read. Do this
+<details>
+<summary><b>Move from Stash's database file on the command line</b></summary>
+
+The same move without a browser, for example in a script. You need Stash's database and its `blobs` folder. Both are only read. Do this
 before the first start:
 
 ```sh
