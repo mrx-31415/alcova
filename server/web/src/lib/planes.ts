@@ -105,6 +105,17 @@ export function aurora(t: Set): Scene {
   return { focus: 860, planes: [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, 0, H], stops: [[0, night(78)], [0.45, 'var(--bg)'], [1, solid(B, 0.4)]] } }] },
     starry(t, 90, false), { up: 28, pieces: [], light: { rays: t.shape / 100, curtains, colours: [B, A, C] } }] }
 }
+/** The sun just up, with long clouds lit from below that drift slowly. A sky has its own colours, in touches.css: a theme's accents would turn it grey. */
+export function sunrise(t: Set): Scene {
+  const v0 = vary(t, 1), n = t.amount, x = Math.round(v0(1150, 620, 1280)), y = Math.round(v0(760, 640, 860)), tone = (name: string) => solid(`var(--sky-${name})`, 3.75), thick = t.shape / 100
+  const clouds = Array.from({ length: n }, (_, k) => {
+    const s = n > 1 ? k / (n - 1) : 0.5, r = dice(411 + t.draw * 1009 + k * 17), near = Math.sin(Math.PI * (0.25 + s * 0.6))
+    return curtain(411 + t.draw * 1009 + k * 17, { foot: Math.round(300 + 500 * s + (t.draw ? (r() - 0.5) * 110 : 0)), tall: Math.round((110 + 30 * r()) * thick), tilt: Math.round((k % 2 ? -1 : 1) * (18 + r() * 24)), fold: 0.38, much: +((0.2 + 0.11 * near) * Math.min(1, Math.sqrt(5 / n))).toFixed(3) })
+  })
+  return { focus: x - 150, planes: [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, 0, H], stops: [[0, tone('top')], [0.35, tone('high')], [0.62, tone('low')], [0.85, tone('foot')], [1, tone('ground')]] } }] },
+    { up: 16, pieces: [glow(x, y, 820, [[0, 'var(--sky-sun)', 2.6], [0.35, 'var(--sky-sun)', 1.4], [1, 'var(--sky-sun)', 0]]), glow(x, y, 300, [[0, 'var(--sky-core)', 3.6], [0.35, 'var(--sky-core)', 2], [1, 'var(--sky-core)', 0]])] },
+    { up: 28, pieces: [], light: { rays: 0, solid: true, curtains: clouds, colours: [0, 1, 2].map(i => `var(--cloud${((i + t.colour - 1) % 3) + 1})`) } }] }
+}
 /** Panes of glass. They overlap, so they are mostly the page's own raised colour with a tint, and the pure colour is only on their edges. */
 export function prism(t: Set): Scene {
   const [A, B, C] = colours(t), v0 = vary(t, 1)
@@ -180,7 +191,7 @@ export function contours(t: Set): Scene {
   }
   return { focus: 1250, planes: [{ up: 0, pieces: [glow(gx, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(t.draw ? W - gx : 150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
 }
-export const SCENES: Record<string, (t: Set) => Scene> = { aurora, window, ridgelines, swell, arches, prism, spiral, contours }
+export const SCENES: Record<string, (t: Set) => Scene> = { aurora, sunrise, window, ridgelines, swell, arches, prism, spiral, contours }
 const drawn = new Map<string, Scene>()
 /** The last ones drawn are kept, as the page and the chooser show the same, and a slider goes back and forth. Strength and movement don't change the drawing. */
 export function scene(kind: string, tune?: Tune): Scene | null {

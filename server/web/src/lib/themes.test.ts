@@ -25,8 +25,20 @@ describe('themes', () => {
     expect(backdrop('theme', 'lapis')).toBe('facets')
     expect(backdrop(undefined, 'neon')).toBe('theme')
     // No night sky on a white page, unless it is asked for.
-    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['aurora', 'soft', 'aurora', 'facets'])
+    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['aurora', 'sunrise', 'aurora', 'facets'])
     expect(backdrop('from-a-newer-version', 'neon', 'layers')).toBe('layers')
+  })
+  it('can be read in light mode: small text, and the name on a glass label over a black picture', () => {
+    const css: string = readFileSync(new URL('../themes.css', import.meta.url), 'utf8') + readFileSync(new URL('../app.css', import.meta.url), 'utf8')
+    const parts = (c: string) => { const h = c.length < 6 ? c.replace(/[0-9a-f]/g, '$&$&') : c; return [1, 3, 5, 7].map(i => (h.slice(i, i + 2) ? parseInt(h.slice(i, i + 2), 16) / 255 : 1)) }
+    const light = (c: number[]) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => sum + w * (c[i] <= 0.04045 ? c[i] / 12.92 : ((c[i] + 0.055) / 1.055) ** 2.4), 0)
+    const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+    for (const t of THEMES) {
+      const v = Object.fromEntries([...css.split(`[data-theme=${t.id}][data-mode=light]{`)[1].split('}')[0].matchAll(/--(\w+):(#[0-9a-f]+)/g)].map(m => [m[1], parts(m[2])]))
+      for (const k of ['ink', 'dim', 'accent', 'accent2', 'accent3', 'good', 'warn', 'bad', 'info']) expect(contrast(v[k], v.bg), `${t.id} ${k}`).toBeGreaterThanOrEqual(4.45)
+      expect(contrast(v.dim, v.up), `${t.id} dim on a button`).toBeGreaterThanOrEqual(4.45)
+      if (t.cards === 'glass') expect(contrast(v.accent, v.glass.slice(0, 3).map(x => x * v.glass[3])), `${t.id} label`).toBeGreaterThanOrEqual(4.45)
+    }
   })
   it('has colours for every theme, in dark and in light', () => {
     const read = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8'), css = read('../themes.css') + read('../app.css')
