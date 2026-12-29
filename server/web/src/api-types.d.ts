@@ -5940,6 +5940,19 @@ export interface components {
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
         };
+        /** @description Which of a list can't be so at the same time, so that a yes to one is a no to the other. */
+        PluginApart: {
+            /**
+             * @description The request, with `request`, the id, the version and `with`, the ids of all it can't be together with
+             * @example keep-apart
+             */
+            ask: string;
+            /**
+             * @description Where each has those ids. The plugin sees to it that both say so
+             * @example apart
+             */
+            field: string;
+        };
         /** @description How one is put away without losing what was said of it. */
         PluginAway: {
             /**
@@ -5983,6 +5996,7 @@ export interface components {
              * @example alone
              */
             alone?: string | null;
+            apart?: components["schemas"]["PluginApart"] | null;
             /**
              * @description The plugin's request, asked with `{}`
              * @example classes

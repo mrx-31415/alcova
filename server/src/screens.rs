@@ -78,12 +78,18 @@ pub struct Listed { /** The plugin's request, asked with `{}` */ #[schema(exampl
     /** Where each has how much was said of it, as numbers by word */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "counts")] counts: Option<String>,
     /** Where each has its description */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "about")] about: Option<String>,
     /** The request that changes the name and the description, with `request`, the id, both of them and the version */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "save-class")] edit: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] away: Option<Away>, #[serde(default, skip_serializing_if = "Option::is_none")] join: Option<Join> }
+    #[serde(default, skip_serializing_if = "Option::is_none")] away: Option<Away>, #[serde(default, skip_serializing_if = "Option::is_none")] join: Option<Join>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] apart: Option<Apart> }
 /// How one is put away without losing what was said of it.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PluginAway)]
 struct Away { /** The request, with `request`, the id, the version and `field` as yes or no */ #[schema(example = "retire-class")] ask: String, /** Where each says that it is away. The list also gives those when it gets this as yes */ #[schema(example = "retired")] field: String }
+/// Which of a list can't be so at the same time, so that a yes to one is a no to the other.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PluginApart)]
+struct Apart { /** The request, with `request`, the id, the version and `with`, the ids of all it can't be together with */ #[schema(example = "keep-apart")] ask: String, /** Where each has those ids. The plugin sees to it that both say so */ #[schema(example = "apart")] field: String }
 /// How two become one. Each request gets the ids as `from` and `into`, and with a version `fromRevision` and `intoRevision`.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -282,6 +288,7 @@ impl Screen {
             let version: Vec<&str> = l.revision.as_deref().into_iter().collect();
             if let Some(n) = &l.edit { let about = l.about.as_deref().context("A list with edit says where the description is")?; has(n, get(n)?.takes(&[&["request", &l.id, &l.name, about], &version[..]].concat()))?; }
             if let Some(w) = &l.away { has(&w.ask, get(&w.ask)?.takes(&[&["request", &l.id, &w.field], &version[..]].concat()))?; has(&l.ask, r.takes(&[&w.field]))?; }
+            if let Some(x) = &l.apart { has(&x.ask, get(&x.ask)?.takes(&[&["request", &l.id, "with"], &version[..]].concat()))?; }
             if let Some(j) = &l.join {
                 let two: &[&str] = if version.is_empty() { &["from", "into"] } else { &["from", "into", "fromRevision", "intoRevision"] };
                 has(&j.preview, get(&j.preview)?.takes(two))?; has(&j.preview, get(&j.preview)?.gives(&["moved", "disagree"]))?;
@@ -289,7 +296,7 @@ impl Screen {
                 if let Some(u) = &j.undo { has(&j.ask, get(&j.ask)?.gives(&["receipt"]))?; has(u, get(u)?.takes(&["request", "receipt"]))?; }
             }
             has(&l.ask, r.takes(&[]))?; has(&l.ask, r.gives(&[&format!("{}[].{}", l.list, l.id), &format!("{}[].{}", l.list, l.name)]))?;
-            for f in l.tag.iter().chain(&l.parents).chain(&l.alone).chain(&l.note).chain(&l.revision).chain(&l.counts).chain(&l.about).chain(l.away.iter().map(|w| &w.field)).chain(l.marks.iter().map(|m| &m.field)) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
+            for f in l.tag.iter().chain(&l.parents).chain(&l.alone).chain(&l.note).chain(&l.revision).chain(&l.counts).chain(&l.about).chain(l.away.iter().map(|w| &w.field)).chain(l.apart.iter().map(|x| &x.field)).chain(l.marks.iter().map(|m| &m.field)) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
         }
         for b in &self.main {
             if let Block::Answers { ask, key, with, at, order, .. } = b {

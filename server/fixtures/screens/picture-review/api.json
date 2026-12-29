@@ -1075,6 +1075,13 @@
           "minimum": 0
          }
         }
+       },
+       "apart": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "maxLength": 64
+        }
        }
       }
      }
@@ -1143,6 +1150,45 @@
     },
     "away": {
      "type": "boolean"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
+ "keep-apart": {
+  "summary": "Say which things a picture can't show together with this one",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "choice",
+    "with"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "choice": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "with": {
+     "type": "array",
+     "maxItems": 50,
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
     },
     "revision": {
      "type": "integer",

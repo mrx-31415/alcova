@@ -43,7 +43,7 @@ def latest(db, person):
 
 def things(db, person, away=False):
     said = [a["says"] for a in latest(db, person).values()]
-    return [{"choice": c, "name": n, "about": about, "revision": rev, "away": bool(gone), "counts": {w: sum(s.get(c) == w for s in said) for w in ("yes", "no", "unsure")}}
+    return [{"choice": c, "name": n, "about": about, "revision": rev, "away": bool(gone), "apart": sorted(b if a == c else a for a, b in db.execute("SELECT one, other FROM apart WHERE ? IN (one, other)", (c,))), "counts": {w: sum(s.get(c) == w for s in said) for w in ("yes", "no", "unsure")}}
             for c, n, about, rev, gone in db.execute("SELECT choice, name, about, revision, away FROM things ORDER BY rowid") if away or not gone]
 
 
@@ -172,6 +172,11 @@ def answer(db, name, person, q):
         q = {"name": None, "about": None, "away": None, **q}
         db.execute("UPDATE things SET name=coalesce(:name, name), about=coalesce(:about, about), away=coalesce(:away, away), revision=revision+1 WHERE choice=:choice", q)
         return {}
+    if name == "keep-apart":
+        db.execute("DELETE FROM apart WHERE ? IN (one, other)", (q["choice"],))
+        db.executemany("INSERT OR IGNORE INTO apart VALUES(?, ?)", [(q["choice"], other) for other in q["with"]])
+        db.execute("UPDATE things SET revision=revision+1 WHERE choice=?", (q["choice"],))
+        return {}
     if name == "names":
         return {"groups": [{"name": "Things", "choices": [{"choice": t["choice"], "name": t["name"]} for t in things(db, person, True)]}]}
     if name in ("given", "change", "preview-join", "join-things"):
@@ -199,6 +204,7 @@ db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind T
 db.execute("CREATE TABLE IF NOT EXISTS faces(person TEXT, button TEXT, picture TEXT, PRIMARY KEY(person, button))")
 db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER, alone INTEGER, part INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS things(choice TEXT PRIMARY KEY, name TEXT, about TEXT, revision INTEGER, away INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS apart(one TEXT, other TEXT, PRIMARY KEY(one, other))")
 db.execute("CREATE TABLE IF NOT EXISTS runs(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS rounds(request TEXT UNIQUE, run INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS judged(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")

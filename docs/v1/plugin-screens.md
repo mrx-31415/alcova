@@ -232,6 +232,8 @@ What a list names besides, each of it optional:
   gives those that are away when it gets `field` as `true`.
 - `join` makes two one. `preview` gets `from` and `into`, with a version also `fromRevision` and `intoRevision`, and gives how many answers are `moved` and on how many
   pictures the two `disagree`. `ask` does it and gives a `receipt`, and `undo` takes that.
+- `apart` is which of the list can't be so at the same time: `"apart": {"ask": "keep-apart", "field": "apart"}`. Each item has the ids of those under `field`, and `ask` gets `request`,
+  the id and `with`, all of them as they are to be. It holds both ways, which is for the plugin to see to.
 
 `opens` of the block `list` leads to another page of the plugin with this one chosen. The requests of `answers`:
 

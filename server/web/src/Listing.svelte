@@ -4,7 +4,7 @@
   import { word } from './lib/answering'
   import { num } from './lib/format'
   import { fewest, pair, versioned, wordsOf } from './lib/given'
-  import { itemOf, leaves, named, type Item } from './lib/listed'
+  import { besides, itemOf, leaves, named, type Item } from './lib/listed'
   import { address, type Block } from './lib/screens'
   import { treeOf } from './lib/tag-tree'
   import { byId, load } from './lib/tags.svelte'
@@ -48,6 +48,8 @@
     if (!raw || !t) return
     try { const r = await ask<{ moved: number; disagree: number }>(from.join!.preview, pair(from, raw, t)); if (into === t.id) would = r } catch (e) { if (into === t.id) wrong = (e as Error).message }
   }
+  const apart = $derived(raw?.apart ?? []), could = $derived(from.apart && one ? besides(one.id, named((items ?? []).filter(i => !apart.includes(i.id)), byId()), byId()) : undefined)
+  const keepApart = (all: string[]) => run(() => ask(from.apart!.ask, { ...versioned(from, raw!, request(`apart ${one!.id} ${all}`)), with: all }))
   const nameOf = (id: string) => others.find(o => o.id === id)?.name ?? ''
   const join = () => run(async () => {
     const t = target!, was = one!, r = await ask<{ receipt?: string }>(from.join!.ask, { ...pair(from, raw!, t), request: request(`join ${t.id}`) })
@@ -71,6 +73,10 @@
       <label><span>What counts, and what doesn’t</span><textarea rows="4" bind:value={about} maxlength="600"></textarea></label>
       {#if changed}<div class="row1"><button class="do main" disabled={busy || (renames && !name.trim())}>Save</button><button class="do" type="button" disabled={busy} onclick={() => { name = raw!.name; about = raw!.about ?? '' }}>Cancel</button></div>{/if}
     </form>{/if}
+    {#if from.apart && !one.away}<div class="apart1" role="group" aria-labelledby="apart1"><h3 id="apart1">Can’t be both</h3><p class="hint2">A yes to {one.name} is then a no to these, and the other way round. What you say about a picture yourself always counts.</p>
+      {#if apart.some(nameOf)}<ul>{#each apart.filter(nameOf) as id (id)}<li>{nameOf(id)}<button class="no" aria-label="Take out {nameOf(id)}" disabled={busy} onclick={() => keepApart(apart.filter(x => x !== id))}><Icon name="close" /></button></li>{/each}</ul>{/if}
+      {#if could && (could.near.length || could.other.length)}<select aria-label="Add one that can’t be together with {one.name}" value="" disabled={busy} onchange={e => { const id = e.currentTarget.value; e.currentTarget.value = ''; if (id) keepApart([...apart, id]) }}><option value="">Add one…</option>
+        {#if could.near.length}<optgroup label="Close to it">{#each could.near as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</optgroup>{/if}{#if could.other.length}<optgroup label="All others">{#each could.other as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</optgroup>{/if}</select>{/if}</div>{/if}
     <div class="row1">{#if block.opens && !one.away}<a class="do main" href={address(plugin, block.opens.screen, { [block.opens.value]: one.id })}>{block.opens.name}</a>{/if}
       {#if from.join && !one.away && others.length}<button class="do" aria-expanded={joining} onclick={() => { joining = !joining; into = ''; would = null }}>Join with another…</button>{/if}
       {#if from.away}<button class="do" disabled={busy} onclick={() => shelve(!one!.away)}>{one.away ? 'Take it back' : 'Put away'}</button>{/if}</div>
@@ -105,6 +111,7 @@
   .one1 { display: grid; gap: 16px; max-width: 760px; margin-bottom: 28px; } h2 { margin: 0; font-size: 24px; overflow-wrap: anywhere; }
   dl { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; } dt { color: var(--dim); font-size: 13.5px; } dt:first-letter { text-transform: uppercase; } dd { margin: 0; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
   form, .join1 { display: grid; gap: 12px; } form label, .join1 label { display: grid; gap: 6px; font-weight: 600; font-size: 15px; } .join1 { justify-items: start; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--bg2); } .join1 label { width: 100%; }
+  .apart1 { display: grid; gap: 8px; } h3 { margin: 0; font-size: 15px; } .apart1 ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; } .apart1 li { display: flex; align-items: center; min-height: 44px; padding-left: 14px; border-radius: calc(12px * var(--rs)); background: var(--up); font-weight: 600; }
   a.do { display: inline-flex; align-items: center; } .row1 .do { min-height: 44px; }
   .did1 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; padding: 8px 8px 8px 14px; border-radius: calc(12px * var(--rs)); background: var(--up); } .did1 span { flex: 1; min-width: 160px; }
   @media (max-width: 520px) { .n { width: 46px; } .ln { padding-left: calc(var(--d, 0) * 14px); } .top1 { padding-left: 40px; } }

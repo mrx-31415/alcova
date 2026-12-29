@@ -269,6 +269,12 @@ async fn what_was_answered_is_shown_and_can_be_changed() {
     ask(&two, "retire-thing", json!({"request": "f", "choice": "red-ball", "away": true, "revision": 0})).await;
     let names = async |away: bool| ask(&two, "things", json!({"away": away})).await["things"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     assert_eq!((names(false).await, names(true).await.len()), (vec!["Kites".into(), "Red kite".into(), "Blue kite".into(), "Blue ball".into()], 5));
+    // Two that a picture can't show at once: said of one, both have it.
+    let apart = async || ask(&two, "things", json!({})).await["things"].as_array().unwrap().iter().filter(|t| t["apart"] != json!([])).map(|t| (t["choice"].clone(), t["apart"].clone())).collect::<Vec<_>>();
+    ask(&two, "keep-apart", json!({"request": "g", "choice": "red-kite", "with": ["blue-kite"], "revision": 0})).await;
+    assert_eq!(apart().await, vec![(json!("red-kite"), json!(["blue-kite"])), (json!("blue-kite"), json!(["red-kite"]))]);
+    ask(&two, "keep-apart", json!({"request": "h", "choice": "blue-kite", "with": []})).await;
+    assert_eq!(apart().await, vec![]);
     // Two become one, and two again.
     let pair = json!({"from": "red-ball", "into": "kite", "fromRevision": 1, "intoRevision": 1});
     assert_eq!(ask(&two, "preview-join", pair).await, json!({"moved": 0, "disagree": 3}));
@@ -338,7 +344,7 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
     let opens = |screen: &str, value: &str| things.replace("\"title\": \"Things\", ", &format!("\"title\": \"Things\", \"opens\": {{\"name\": \"Sort by it\", \"screen\": \"{screen}\", \"value\": \"{value}\"}}, "));
     assert_eq!((read(&things, &api), read(&opens("sort", "kind"), &api)), (Ok(4), Ok(4)));
     for (p, a, why) in [(things.clone(), without("change", "in", "clear"), "change doesn't take clear"), (things.clone(), without("given", "in", "order"), "given doesn't take order"), (things.clone(), without("given", "out", "given"), "given doesn't always give given[].scene"), (things.clone(), without("save-thing", "in", "about"), "save-thing doesn't take about"),
-        (things.clone(), without("things", "in", "away"), "things doesn't take away"), (things.clone(), without("join-things", "in", "intoRevision"), "join-things doesn't take intoRevision"), (things.clone(), without("preview-join", "out", "moved"), "preview-join doesn't always give moved"), (things.replace("\"key\": \"choice\", ", "\"key\": \"thing\", "), api.clone(), "which with has as thing"),
+        (things.clone(), without("things", "in", "away"), "things doesn't take away"), (things.clone(), without("keep-apart", "in", "with"), "keep-apart doesn't take with"), (things.clone(), without("join-things", "in", "intoRevision"), "join-things doesn't take intoRevision"), (things.clone(), without("preview-join", "out", "moved"), "preview-join doesn't always give moved"), (things.replace("\"key\": \"choice\", ", "\"key\": \"thing\", "), api.clone(), "which with has as thing"),
         (things.replace("\"unsure\"]", "\"no\"]"), api.clone(), "different words"), (things.replace("\"order\": \"$order\"", "\"order\": \"$thing\""), api.clone(), "$thing isn't a choice"), (opens("elsewhere", "kind"), api.clone(), "no page elsewhere"), (opens("sort", "order"), api.clone(), "no page sort where order")] {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }

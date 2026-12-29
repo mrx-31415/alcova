@@ -17585,6 +17585,27 @@
           }
         }
       },
+      "PluginApart": {
+        "type": "object",
+        "description": "Which of a list can't be so at the same time, so that a yes to one is a no to the other.",
+        "required": [
+          "ask",
+          "field"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request, with `request`, the id, the version and `with`, the ids of all it can't be together with",
+            "example": "keep-apart"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each has those ids. The plugin sees to it that both say so",
+            "example": "apart"
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginAway": {
         "type": "object",
         "description": "How one is put away without losing what was said of it.",
@@ -17660,6 +17681,16 @@
             ],
             "description": "Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag",
             "example": "alone"
+          },
+          "apart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginApart"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ask": {
             "type": "string",
