@@ -4,6 +4,7 @@
   import { byId, load, store } from './lib/tags.svelte'
   import { demo } from './lib/demo.svelte'
   import { tried } from './lib/tour.svelte'
+  import { show } from './lib/way'
   import Icon from './Icon.svelte'
   import MomentTimes from './MomentTimes.svelte'
   import TagPick from './TagPick.svelte'
@@ -15,8 +16,7 @@
   } = $props()
   let start = $state(untrack(() => draft?.seconds ?? Math.max(0, at))), end = $state<number | null>(untrack(() => draft?.end ?? null)), title = $state(untrack(() => draft?.title ?? '')), tags = $state<number[]>(untrack(() => [...(draft?.tags ?? first)]))
   let wrong = $state(''), busy = $state(false), ready = $state(untrack(() => !id)), box = $state<HTMLDialogElement>()
-  // In help it doesn't shut out the rest, or what is said about it couldn't be pressed.
-  $effect(() => { if (!untrack(() => demo.adding)) box?.showModal(); else if (box) { box.popover = 'manual'; box.style.cssText = 'position:fixed;inset:0'; box.showPopover(); box.setAttribute('open', '') } })
+  $effect(() => { if (box) show(box, untrack(() => !!demo.adding)) })
   $effect(() => { const t = demo.adding?.tag; if (t) untrack(() => { if (!tags.length) tags = [t] }) })
   $effect(() => untrack(() => {
     load().catch(() => {})

@@ -1,6 +1,7 @@
 import { api, type Schemas } from './api'
-import { clear, demo, duplicates as twice, matching as arrived, moments as marks } from './demo.svelte'
+import { clear, demo, duplicates as twice, leaving, matching as arrived, moments as marks, tidy as twins, work as busy } from './demo.svelte'
 import { tick } from 'svelte'
+import { tried } from './tour.svelte'
 import { example, steps } from './example'
 import { fold, isOpen } from './folds.svelte'
 import { num, time } from './format'
@@ -9,13 +10,13 @@ import { load as loadTags } from './tags.svelte'
 import { fill, seen, type Act } from './way'
 /** One thing that is lit, with what is said about it. */
 export type Stop = { id: string; /** What it points at, the first of these that shows */ at: string; title: string; says: string; /** What is lit can be tried */ live?: boolean; /** What is said goes above it, where what is below matters too */ above?: boolean; /** Gets the page ready for it */ ready?: () => void; /** What is pressed on the way there, after the one before */ way?: Act[] }
-export type Help = 'matching' | 'filters' | 'moments' | 'duplicates'
-type Page = { name: string; about: string; /** Only for those who may edit */ edits?: boolean; /** Where it can be shown. Things there may still be missing */ open: () => string | Promise<string>; /** What has to be there first */ first: string; stops: Stop[] | (() => Promise<Stop[]>); /** Puts back what the stops changed */ after?: () => void }
+export type Help = 'matching' | 'filters' | 'moments' | 'edit' | 'duplicates' | 'tidy' | 'work' | 'leave'
+type Page = { name: string; about: string; /** Only for those who may edit */ edits?: boolean; /** Only for administrators */ runs?: boolean; /** Where it can be shown. Things there may still be missing */ open: () => string | Promise<string>; /** What has to be there first */ first: string; stops: Stop[] | (() => Promise<Stop[]>); /** Puts back what the stops changed */ after?: () => void }
 /** The part of a scene's page that was open before. */
 let tab: string | null = null
 /** Help with single pages. Each points at the real things there, and says no more than one needs to begin. */
 export const GUIDES: Record<Help, Page> = {
-  filters: { name: 'Filters', about: 'Combine choices, see what each does, and save them', open: () => '#/scenes', first: '#side .ffind', stops: filters, after: () => { app.example(null); empty(); fill('#side .ffind', ''); if (seen('#side .saved form')) seen('#side .saved .toggle')?.click(); for (const n of opened) fold(n, false); opened = [] } },
+  filters: { name: 'Filters', about: 'Combine choices, see what each does, and save them', open: () => '#/scenes', first: '#side .ffind', stops: filters, after: unfilter },
   matching: { name: 'Choosing a match', about: "What to do when Alcova isn't sure", edits: true, open: () => '#/new', first: '.newp', stops: matching, after: clear },
   moments: { name: 'Moments', about: 'Jump to a time in a video, and mark your own', first: '.marks', stops: moments, after: () => { clear(); if (tab != null) localStorage.sceneTab = tab; tab = null }, open: async () => {
     const ask = (filter: unknown) => api.post<Schemas['Page']>('/scenes/query', { filter, sort: 'created_at', desc: true, limit: 1 }).then(p => p.items[0], () => null)
@@ -25,14 +26,20 @@ export const GUIDES: Record<Help, Page> = {
     if (one) { tab = localStorage.sceneTab ?? 'about'; localStorage.sceneTab = 'moments' }
     return one ? '#/scene/' + one.id : '#/moments'
   } },
+  edit: { name: 'Editing a scene', about: 'Its title, date, performers and the rest', edits: true, first: '.editit', stops: editing, after: clear, open: () => newest().then(s => (s ? '#/scene/' + s.id : '#/scenes')) },
   duplicates: { name: 'Duplicates', about: 'Videos you have more than once', edits: true, open: () => '#/health/duplicates/same', first: '.dp-pick', stops: duplicates, after: clear },
+  tidy: { name: 'Tidying tags', about: 'Tags that mean the same, or have no place', edits: true, open: () => '#/tags/tidy', first: '.svc1', stops: tidying, after: clear },
+  work: { name: 'Background work', about: 'What the server is doing, and how much it may', runs: true, open: () => '#/settings/work', first: '#s-pause', stops: working, after: clear },
+  leave: { name: 'Moving for good', about: 'When you are done with Stash. Only shown, nothing moves', runs: true, open: () => '#/settings/stash', first: '.copyHelp', stops: async () => moving, after: clear },
 }
 /** The lists that were closed before the example opened them. */
 let opened: string[] = []
+/** One's own filter comes back, and the lists are as they were. */
+export function unfilter() { app.example(null); empty(); fill('#side .ffind', ''); if (seen('#side .saved form')) seen('#side .saved .toggle')?.click(); for (const n of opened) fold(n, false); opened = [] }
 /** Takes out what was typed to find something. */
 const empty = () => document.querySelectorAll<HTMLInputElement>('#side details input[type=search]').forEach(x => { if (x.value) { x.value = ''; x.dispatchEvent(new Event('input', { bubbles: true })) } })
 /** Opens the list something is in, types its name and presses it. */
-function choosing(page: 'scenes' | 'moments', i: { kind: string; name: string }): Act[] {
+export function choosing(page: 'scenes' | 'moments', i: { kind: string; name: string }): Act[] {
   const list = i.kind === 'performers' ? 'Performers' : i.kind === 'studio' ? 'Studios' : page === 'moments' ? 'Moment tags' : 'Tags'
   const box = () => [...document.querySelectorAll<HTMLDetailsElement>('#side details.whobox')].find(d => d.querySelector('summary h4')?.textContent === list)
   return [
@@ -126,3 +133,57 @@ async function duplicates(): Promise<Stop[]> {
     { id: 'kinds', at: '.dp-pick', title: 'More than one kind', says: 'The same file twice, videos that look alike, and ones that were cut or are longer.' + (it ? ' The example goes away now.' : ' “Can go” lists the files you no longer need, to remove them.'), ...show(it ? [it.trash ? 'trash' : 'one', 'alike'] : [], { tap: tab('Look alike') }) },
   ]
 }
+const newest = () => api.post<Schemas['Page']>('/scenes/query', { filter: null, sort: 'created_at', desc: true, limit: 30 }).then(p => p.items[0], () => null)
+/** One of one's own scenes in its real window. What is typed there goes away. */
+async function editing(): Promise<Stop[]> {
+  const id = +app.path[1], [s, some] = await Promise.all([api.get<Schemas['Scene']>('/scenes/' + id).catch(() => null), api.post<Schemas['Page']>('/scenes/query', { filter: null, sort: 'created_at', desc: true, limit: 40 }).then(p => p.items, () => [])])
+  const who = some.flatMap(c => c.performers).find(p => !s?.cast.some(c => c.id === p.id)), TITLE = 'A walk by the sea', DAY = '2024-06-15'
+  // Everything up to this one is filled in, also when nothing was pressed on the way there.
+  const show = (open: boolean, n = 0, title = '') => () => { demo.edit = { open, who: n > 2 && who ? { id: who.id, name: who.name } as Schemas['Hit'] : null, title }; tick().then(() => { if (n > 0) fill('#e-title', TITLE); if (n > 1) fill('#e-date', DAY); if (n > 2) fill('#e-performers', '') }) }
+  const type = (tap: string, type: string): Act => ({ tap, type })
+  return [
+    { id: 'open', at: '.editit', live: true, title: 'Change what it says', says: 'Everything about a scene can be filled in or corrected here. Press “Edit”. This is only an example, so nothing is kept.', ready: show(false) },
+    { id: 'title', at: '.ef:has(#e-title)', title: 'Its title', says: 'Type what it should be called. Until a scene has a title, the name of its file is shown.', ready: show(true, 1), way: [{ tap: '.editit' }, type('#e-title', TITLE)] },
+    { id: 'date', at: '.ef:has(#e-date)', title: 'When it came out', says: 'The year first, then the month and the day. Only the year is fine too.', ready: show(true, 2), way: [type('#e-date', DAY)] },
+    { id: 'who', at: '.ef:has(#e-performers)', title: 'Who is in it', says: `Type a few letters and choose from the list.${who ? ` Here it is ${who.name}.` : ''} “Add … as new” is for someone your library doesn’t have. The studio and the tags work the same way.`, ready: show(true, 3), way: who ? [type('#e-performers', who.name), { tap: '.ef:has(#e-performers) .sug button' }] : undefined },
+    ...(s && s.services.length + s.unknown_to.length ? [{ id: 'look', at: '#edit .lookup', title: 'Or let it be filled in', says: '“Find details” asks StashDB and the like. What it finds fills only what is empty, and you see it before you save.', ready: show(true, 3) }] : []),
+    { id: 'save', at: '#edit .efoot .main', live: true, title: 'Then save', says: 'Nothing changes before you press “Save”. Your video file stays as it is.', ready: show(true, 3) },
+    { id: 'done', at: '.rrow .strip', title: 'Saved', says: '“Undo” takes it back, now or later under Changes in the Library. The example goes away now.', ready: show(false, 0, TITLE), way: [{ tap: '#edit .efoot .main' }] },
+  ]
+}
+/** Tags of one's own beside made-up ones that mean the same. */
+async function tidying(): Promise<Stop[]> {
+  const it = twins((await loadTags().catch(() => null))?.tags ?? []), show = (o: Parameters<typeof it.show>[0] = {}, ...way: Act[]) => ({ ready: () => it.show(o), way: way.length ? way : undefined }), SAME = '.tidy1[aria-label="These look like one tag"]', LOOSE = '.tidy1[aria-label="Not in the tree"]'
+  const box = (n: number) => () => document.querySelectorAll<HTMLElement>(`${SAME} .tidyrow input`)[n]
+  return [
+    { id: 'pair', at: '.tidyrow', title: 'Two that mean the same', says: `This is an example: “${it.a.name}”, and a second one we made up. The numbers are how many scenes have each.`, ...show() },
+    { id: 'merge', at: '.tidyrow .do', live: true, title: 'Make them one', says: 'Press “Merge”. Nothing in your library changes in this example.', ...show() },
+    { id: 'keep', at: '.tact .keep1', live: true, title: 'Which one stays?', says: 'Scenes, moments and performers of the other go to it. The other name still finds it.', ...show({ merging: true }, { tap: '.tidyrow .do' }) },
+    { id: 'go', at: '.tact .efoot .main', live: true, title: 'And merge', says: 'This is the press that does it.', ...show({ merging: true }) },
+    { id: 'done', at: '.strip[role=status]', title: 'One tag now', says: '“Undo” makes them two again. Later you find it under Changes in the Library.', ...show({ merged: true }, { tap: '.tact .efoot .main' }) },
+    { id: 'many', at: SAME, title: 'Several at once', says: 'Tick the ones you are sure of, and one press merges them all. Each becomes its first tag.', ...show({ sel: { same: [0, 1] } }, { tap: '.strip[role=status] button.do' }, { run: () => it.show() }, { tap: box(0) }, { tap: box(1) }) },
+    { id: 'rest', at: LOOSE, title: 'Tags without a place', says: 'It also finds tags that nothing is above or below, that have no category, or that are used only once. Choose some, and what you can do with them appears.', ...show({ sel: { loose: [it.first] } }, { run: () => it.show() }, { tap: LOOSE + ' .pchips button' }) },
+  ]
+}
+/** Work that goes on while one looks. */
+async function working(): Promise<Stop[]> {
+  const it = await busy(tried), show = (o: Parameters<typeof it.show>[0] = {}, ...way: Act[]) => ({ ready: () => it.show(o), way: way.length ? way : undefined })
+  return [
+    { id: 'now', at: '.batch', title: 'What it is doing now', says: 'This is an example. New files are read and get their pictures here, one after the other, while you do something else. The bar shows how far it is.', ...show() },
+    { id: 'pause', at: '#s-pause .flip', live: true, title: 'Need the computer?', says: 'Press “Pause”. What is being done is finished first.', ...show() },
+    { id: 'waits', at: '.batch', title: 'Now it waits', says: 'Nothing is lost: it goes on where it was once you turn Pause off.', ...show({ stopped: true }, { tap: '#s-pause .flip' }) },
+    { id: 'failed', at: '#s-failed', live: true, title: 'When something fails', says: '“Show which” says what it was and why. Press “Try again” once that is put right, or “Forget them”.', ready: () => { it.show(); tick().then(() => { const d = document.querySelector<HTMLDetailsElement>('#s-failed details'); if (d) d.open = true }) }, way: [{ tap: '#s-pause .flip' }, { tap: '#s-failed summary' }] },
+    { id: 'recent', at: '.done1', title: 'What it did', says: 'The last ones that were finished, and how long each took. “The whole log” has the rest.', ...show({ failed: false }, { tap: '#s-failed .buttons .do' }) },
+    { id: 'power', at: '#s-power', live: true, title: 'How hard it works', says: '“Gently” keeps the computer quiet, and “Fully” is done soonest. Playing a video always comes first. Try them.', ...show({ failed: false }) },
+    { id: 'night', at: '#s-night', title: 'Or only at night', says: 'Then pictures are made between 1 and 7 o’clock. The example goes away now, and your own settings are as they were.', ...show({ failed: false, set: { night_only: true } }, { tap: '#s-night .flip' }) },
+  ]
+}
+/** Only shown: nothing there can be pressed, and the button that moves is never pressed for anyone. */
+const moving: Stop[] = [
+  { id: 'what', at: '#s-leave', title: 'When you are done with Stash', says: 'This is an example, and nothing is moved. Moving for good ends the connection, so Alcova needs nothing from Stash any more. Stash itself stays as it is.', ready: () => leaving('before') },
+  { id: 'look', at: '#s-leave .dry', title: 'First, what it does', says: '“See what it does” only looks. It says what comes along and how much room that takes.', ready: () => leaving('look'), way: [{ tap: '#s-leave .buttons .do', show: true }] },
+  { id: 'clips', at: '#s-leave .clips1', title: 'Clips of moments', says: 'Alcova can make new ones, which are smaller, or copy the ones Stash made.', ready: () => leaving('look') },
+  { id: 'go', at: '#s-leave .dry .buttons', title: 'Only this starts it', says: 'Changed something in Stash lately? “Sync once more” first. Then “Move for good” starts it. We don’t press it here.', ready: () => leaving('look') },
+  { id: 'moves', at: '.batch', title: 'While it moves', says: 'It can take a while. You can leave the page, or press “Stop”, and you are still connected.', ready: () => leaving('moves') },
+  { id: 'done', at: '.set1:has(.complete)', title: 'And then it is done', says: 'Alcova has everything itself, and has forgotten the key. You can connect the same Stash again if you change your mind.', ready: () => leaving('done') },
+]

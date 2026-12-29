@@ -1,6 +1,10 @@
 <script lang="ts">
   import { api, Problem, type Schemas } from './lib/api'
   import { lookScene, sceneTexts, sceneTitle } from './lib/find-details'
+  import { untrack } from 'svelte'
+  import { demo } from './lib/demo.svelte'
+  import { tried } from './lib/tour.svelte'
+  import { show } from './lib/way'
   import Icon from './Icon.svelte'
   import Match from './Match.svelte'
   import Photo from './Photo.svelte'
@@ -22,7 +26,9 @@
   let v = $state(start()), got = $state<Partial<Record<Texts | 'studio', string>>>({}), offer = $state<Schemas['Candidate'] | null>(null), cover = $state(false)
   let found = $state<Schemas['Looked'] | null>(null), words = $state(''), looking = $state(false), saving = $state(false), wrong = $state(''), bad = $state('')
   let box = $state<HTMLDialogElement>()
-  $effect(() => { box?.showModal() })
+  $effect(() => { if (box) show(box, untrack(() => !!demo.edit)) })
+  // In help, whoever is added when nobody chose them.
+  $effect(() => { const p = demo.edit?.who; if (p) untrack(() => add('performers', { pick: p.id, name: p.name, picture: p.picture })) })
 
   async function look(w?: string) {
     looking = true; wrong = ''
@@ -52,6 +58,7 @@
   const their = (k: Texts) => offer && sceneTexts(offer)[k]
 
   async function save() {
+    if (demo.edit) return tried()
     saving = true; wrong = bad = ''
     const b: Record<string, unknown> = {}
     for (const [k] of TEXTS) if ((v[k] ?? '') !== (was[k] ?? '')) b[k] = v[k] || null

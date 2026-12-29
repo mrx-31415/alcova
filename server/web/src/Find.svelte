@@ -5,12 +5,16 @@
   import { prepare, type Saved } from './lib/saved'
   import { findSettings, named } from './lib/settings'
   import { app } from './lib/state.svelte'
+  import { tour } from './lib/tour.svelte'
+  import { show } from './lib/way'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import Picture from './Picture.svelte'
   type Hits = Schemas['Hits']
   let q = $state(''), moments = $state.raw<Schemas['MomentPage'] | null>(null), hits = $state.raw<Hits | null>(null), problem = $state(''), asked = $state(''), wait = 0, turn = 0, box: HTMLElement
+  const shown = tour.at > 0
   function open(d: HTMLDialogElement) {
+    if (shown) { show(d, true); return }
     // The back button closes it, as people expect on a phone.
     history.pushState(null, '')
     const popped = () => { app.finding = false }
@@ -32,7 +36,7 @@
     ...(app.me?.can_edit ? app.me.made_by.filter(m => m.kind === 'moments').map(m => ({ name: 'Results', under: m.name, words: m.name + ' found', href: '#/results' })) : []),
     ...(app.me?.pages ?? []).map(p => { const by = app.me?.made_by.find(m => m.plugin === p.plugin)?.name; return { name: p.name, under: by, words: by, href: `#/page/${p.plugin}/${p.id}` } }),
   ])
-  const close = () => history.back()
+  const close = () => { if (shown) app.finding = false; else history.back() }
   const look = () => { unusable = ''; clearTimeout(wait); wait = window.setTimeout(async () => {
     const me = ++turn, text = q.trim()
     if (!text) { hits = moments = null; problem = asked = ''; return }

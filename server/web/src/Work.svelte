@@ -4,11 +4,15 @@
   import { ago, bytes, num } from './lib/format'
   import { SYSTEMS, line, local, system, type System } from './lib/machines'
   import { app } from './lib/state.svelte'
+  import { demo } from './lib/demo.svelte'
+  import { startHelp, tried } from './lib/tour.svelte'
   import RemakeClips from './RemakeClips.svelte'
   /** What happens in the background, and how much it may do. */
-  const jobs = $derived(app.jobs)
+  const jobs = $derived(demo.work?.jobs ?? app.jobs)
   const LENGTHS = [6, 10, 15, 20]
-  let set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
+  let real = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
+  // Help shows an example, and what is tried there is only tried.
+  const set = $derived(real && demo.work ? { ...real, ...demo.work.set } : real)
   const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', folders: 'Moving files', plugin: 'Plugin work' }
   // What a plugin does, by its task: while it works, for one that is done, what it is done to, and what waits.
   const TASKS: Record<string, { doing: string; did: string; failed: string; unit: [string, string]; waits: string }> = {
@@ -29,9 +33,9 @@
   // How far a plugin is comes without a sign that something changed, so ask while one works.
   $effect(() => { if (!jobs?.running.some(r => r.by)) return; const t = setInterval(() => { if (!document.hidden) app.refreshJobs() }, 2000); return () => clearInterval(t) })
   const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'leave' ? 'Moving for good from Stash' : w.only === 'plan' ? 'Finding what Stash made already' : w.only === 'early' ? 'Reading Stash' : w.kind === 'stash' && w.only === 'pictures' ? 'Covers and photos from Stash' : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : w.only === 'covers' ? 'After other work on pictures' : w.only === 'clips' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make moment clips for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
-  async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
-  const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
-  api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
+  async function save(f: () => Promise<unknown>) { if (demo.work) return tried(); wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
+  const change = (c: Partial<Schemas['Settings']>) => demo.work ? demo.work.change(c) : save(async () => { real = await api.change<Schemas['Settings']>('/settings', c) })
+  api.get<Schemas['Settings']>('/settings').then(s => (real = s)).catch(e => (wrong = e.message))
   // Other computers that take plugins' heavy jobs. A machine joins with a setup line that works once, run on it.
   let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['Joining'] | null>(null), on = $state<System>('linux')
   const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.asleep ? `${w.waking ?? 'Asleep or off'} · seen ${ago(w.seen_at!)}` : `Awake · ${w.job ? 'working on a job' : w.state ?? 'joined'}`
@@ -78,7 +82,7 @@
 </script>
 {#snippet flip(id: string, label: string, help: string, on: boolean, f: (v: boolean) => void)}<div class="set1" id="s-{id}"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => f(!on)}><i></i></button></div>{/snippet}
 {#snippet busy(name: string, l: Schemas['MachineLoad'])}<span class="busy1" role="group" aria-label="How busy {name} is">{#each meters(l) as m (m.name)}<span><small>{m.name}<b>{Math.round(m.part * 100)}%</b></small><i class="meter" role="meter" aria-label={m.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(m.part * 100)}><i style:width="{m.part * 100}%"></i></i>{#if m.says}<small>{m.says}</small>{/if}</span>{/each}</span>{/snippet}
-<h2>Background work</h2><p class="scope">For everyone on this server</p>
+<div class="h6"><h2>Background work</h2><button class="help6" aria-label="Help with background work" title="Help with background work" onclick={() => startHelp('work')}>?</button></div><p class="scope">For everyone on this server</p>
 {#if wrong || app.jobsError}<p class="wrong" role="alert">{wrong || app.jobsError}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if jobs && set}
   <div class="sets">
@@ -110,7 +114,7 @@
       {#if !batches.length || batches.every(b => !b.running.length && !b.waiting)}<div><span><b>Nothing to do</b></span></div>{/if}
     </div></div>
     {@render flip('pause', 'Pause', 'What is being done now is finished first.', set.paused, v => change({ paused: v }))}
-    {#if jobs.failed_total}<div class="set1 tall"><div><h3>{num(jobs.failed_total)} didn't work</h3></div>
+    {#if jobs.failed_total}<div class="set1 tall" id="s-failed"><div><h3>{num(jobs.failed_total)} didn't work</h3></div>
       <details><summary>Show which</summary><div class="lines">{#each jobs.failed as f (f.id)}<div><span><b class="path">{of(f.by) ? `${of(f.by)!.name} ${of(f.by)!.failed}` : f.name ?? DOING[f.kind]}</b>{#if f.by && (f.title ?? f.name)}{#if link(f)}<a class="lnk subj" href={link(f)}>{f.title ?? f.name}</a>{:else}<small class="subj">{f.title ?? f.name}</small>{/if}{/if}<small>{f.error}</small></span></div>{/each}</div></details>
       <div class="buttons"><button class="do" onclick={() => save(() => api.post('/jobs/retry', {}))}>Try again</button><button class="do" onclick={() => save(() => api.delete('/jobs/failed'))}>Forget them</button></div></div>{/if}
   </div>

@@ -2,9 +2,12 @@
   import { onMount, tick, untrack } from 'svelte'
   import { app, device } from './lib/state.svelte'
   import { only } from './lib/api'
-  import { GUIDES, type Stop } from './lib/guides'
+  import { example, steps } from './lib/example'
+  import { blank } from './lib/filter'
+  import { num } from './lib/format'
+  import { choosing, GUIDES, unfilter, type Stop } from './lib/guides'
   import { tour } from './lib/tour.svelte'
-  import { found, pinned, seen, type Act } from './lib/way'
+  import { fill, found, over as hover, pinned, seen, type Act } from './lib/way'
   /** A quick look around for someone new, or help with one page: each stop lights up a real control and says what it is for. */
   const points = matchMedia('(hover: hover)').matches, sfwBefore = device.sfw, menu = document.getElementById('menu')!
   let stops = $state.raw<Stop[]>([]), root = $state<HTMLElement>(), tip = $state<HTMLElement>(), go = $state<HTMLButtonElement>(), hole = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null), put = $state.raw({ x: 0, y: 0 }), /** What it is about isn't here now, so it is only told */ loose = $state(false)
@@ -20,13 +23,20 @@
   async function plan(): Promise<Stop[]> {
     if (help) { const all = typeof help.stops === 'function' ? await help.stops() : help.stops; return tour.all ? all : all.filter(s => s.ready || seen(s.at)) }
     const card = seen('#main .card .cover'), bar = !!seen('#bar .sfwb'), plays = card?.matches('.can-preview')
+    // Something of one's own to choose and to look for, if the library has enough.
+    const own = await Promise.race([example('scenes'), wait(2500).then(() => null)]), v = own && steps(own, app.view.sort), text = seen('#main .card .who button')?.textContent || own?.a.name || 'theme', wide = () => matchMedia('(min-width:1080px)').matches, eye = (bar ? '#bar' : '#menu') + ' .sfwb'
     return [
-      ...(card ? [{ id: 'card', at: '#main .card', live: true, title: !plays ? 'Open a scene to play it' : points ? 'Point at a scene to preview it' : 'Hold a scene to preview it',
+      ...(card ? [{ id: 'card', at: '#main .card', live: true, ready: () => hover(seen('#main .card .cover')), way: [{ tap: '#main .card .cover', hold: true }], title: !plays ? 'Open a scene to play it' : points ? 'Point at a scene to preview it' : 'Hold a scene to preview it',
         says: (plays ? 'Open it to play the whole thing.' : `Once it has a preview, ${points ? 'pointing at' : 'holding'} it shows that.`) + ' The list keeps your place for when you come back.' } as Stop] : []),
-      { id: 'filter', at: '#filter,#dfilter,#side', title: 'Narrow it down', says: 'Pick tags, performers or anything else. The numbers show how many scenes each choice leaves.' },
-      { id: 'search', at: '#all,#dsearch', title: 'Jump anywhere', says: 'Finds scenes, performers, tags and settings from any page.' + (points ? ' Ctrl K opens it too.' : '') },
-      { id: 'sfw', at: bar ? '#bar .sfwb' : '#menu .sfwb', live: true, title: 'Someone walking in?', way: bar ? undefined : menuWay, says: 'SFW mode covers pictures and names at once. Try it: press ' + (bar ? 'the eye.' + (points ? ' Alt S does the same.' : '') : 'SFW. You find it here, in the menu.') },
-      { id: 'menu', at: '#menu .mline', way: menuWay, title: app.me?.can_edit ? 'Library and Settings' : 'Settings', says: (app.me?.can_edit ? 'Both are in the menu. Library has new scenes that wait for a match, and tidying up. ' : 'They are in the menu. ') + 'You can take this tour again under Help.' },
+      { id: 'filter', at: v ? '#side .picked' : '#filter,#dfilter,#side', title: 'Narrow it down', says: v ? `This is an example: ${num(own.one)} ${own.one === 1 ? 'scene has' : 'scenes have'} this tag. Add performers or anything else, and each choice leaves fewer.` : 'Pick tags, performers or anything else. The numbers show how many scenes each choice leaves.',
+        ready: () => { hover(seen('#main .card .cover'), false); if (v) { app.example(v.one); if (!wide()) app.panel = true } },
+        way: v ? [{ run: () => { hover(seen('#main .card .cover'), false); app.example(blank(app.view.sort)) } }, { tap: () => (wide() || app.panel ? null : seen('#filter,#dfilter')), maybe: true }, ...choosing('scenes', own.a)] : undefined },
+      { id: 'search', at: '#found section', title: 'Jump anywhere', says: 'Search finds scenes, performers, tags and settings from any page. Press what you want to go there.' + (points ? ' Ctrl K opens it too.' : ''),
+        ready: () => { app.panel = false; unfilter(); app.finding = true; tick().then(() => fill('#fq', text)) },
+        way: [{ tap: () => (app.panel && !wide() ? seen('#side .top .x') : null), maybe: true }, { run: () => { app.panel = false; unfilter() } }, { tap: '#all,#dsearch' }, { tap: '#fq', type: text }] },
+      { id: 'sfw', at: bar ? '#bar .sfwb' : '#menu .sfwb', live: true, title: 'Someone walking in?', ready: () => { app.finding = false; device.set('sfw', true) }, way: [{ tap: '#fx', maybe: true }, ...(bar ? [] : menuWay), { tap: () => (device.sfw ? null : seen(eye)), maybe: true }],
+        says: 'SFW mode covers pictures and names at once, as it does now. Try it: press ' + (bar ? 'the eye to see them again.' + (points ? ' Alt S does the same.' : '') : 'SFW, here in the menu, to see them again.') },
+      { id: 'menu', at: '#menu .mline', way: [{ tap: () => (device.sfw !== sfwBefore ? seen(eye) : null), maybe: true }, ...menuWay], title: app.me?.can_edit ? 'Library and Settings' : 'Settings', says: (app.me?.can_edit ? 'Both are in the menu. Library has new scenes that wait for a match, and tidying up. ' : 'They are in the menu. ') + 'You can take this tour again under Help.' },
     ]
   }
   /** Whether something of the page lies over it, such as a video that stays at the top. */
@@ -46,13 +56,13 @@
     if (open) { menu.showPopover(); root?.hidePopover(); root?.showPopover() }
   }
   onMount(() => {
-    const late = help ? setTimeout(() => (slow = true), 700) : 0
+    const late = setTimeout(() => (slow = true), 700)
     only.looking = !!help
     // An example can be shorter than what was there. With room below, the page doesn't have to jump back, and anything can be brought up to where there is space.
     const main = document.getElementById('main'); if (help && main) main.style.paddingBottom = '70vh'
     root!.showPopover()
     ;(async () => { for (const till = performance.now() + (tour.all ? 2000 : 3000); performance.now() < till && !seen(first);) await new Promise(r => setTimeout(r, 50)); const all = await plan(); if (!gone) stops = all })()
-    return () => { gone = true; clearTimeout(late); only.looking = tour.busy = false; if (main) main.style.paddingBottom = ''; menus(false); help?.after?.(); if (help && app.page === tour.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (!help ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
+    return () => { gone = true; clearTimeout(late); only.looking = tour.busy = false; if (main) main.style.paddingBottom = ''; menus(false); if (!help) { hover(seen('#main .card .cover'), false); app.finding = app.panel = false; unfilter() } help?.after?.(); if (help && app.page === tour.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (!help ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
   })
   $effect(() => { if (app.page !== tour.page || tour.at > stops.length && stops.length) untrack(end) })
   // Each stop: get it into view, light it, and follow it if it moves, such as when pictures arrive.
@@ -73,7 +83,7 @@
       frame = requestAnimationFrame(follow)
       raise()
       if (!s) { if (hole) hole = null; return }
-      let el = help && !tour.busy ? seen(s.at) : null
+      let el = s.id !== 'card' && !tour.busy ? seen(s.at) : null
       if (el && coming(el)) el = null
       // Once when it is there, and once more if what came above it has moved it away.
       if (el && !settled) { settled = 1; settle(el) }
@@ -125,7 +135,7 @@
     if (a.type != null) {
       const box = el as HTMLInputElement
       for (let n = 1; n <= a.type.length; n++) { box.value = a.type.slice(0, n); box.dispatchEvent(new Event('input', { bubbles: true })); if (n < 14) await wait(75); if (over()) return }
-    } else if (!a.show) el.click()
+    } else if (a.hold) { hover(el); await wait(900) } else if (!a.show) el.click()
     hand = { ...hand, down: false }
     await tick(); await wait(a.type != null ? 700 : 500)
   }
@@ -181,16 +191,16 @@
 <svelte:window onkeydowncapture={keys} />
 <div class="tour" class:page={base != null} class:busy={tour.busy} style:top={base == null ? null : base + 'px'} popover="manual" bind:this={root}>
   {#if stops.length}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div class="shield" class:dark={!stop || loose} style:clip-path={shut} onclick={() => { if (tour.busy) hurry = true }}></div>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div class="shield" class:dark={!stop && !tour.busy || loose} style:clip-path={shut} onclick={() => { if (tour.busy) hurry = true }}></div>
     {#if stop}{#if hole}<div class="hole" style="left:{hole.x}px;top:{hole.y}px;width:{hole.w}px;height:{hole.h}px"></div>{/if}
       <div class="tip3" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-says" bind:this={tip} style="left:{put.x}px;top:{put.y}px" style:visibility={hole || loose ? null : 'hidden'}>
         <div aria-live="polite"><h2 id="tour-title">{stop.title}</h2><p id="tour-says">{stop.says}</p></div>
         <div class="tnav">{#if !last}<button class="quiet" onclick={end}>Skip</button>{/if}<small>{tour.at} of {stops.length}</small><button class="go" bind:this={go} onclick={next}>{last ? 'Done' : 'Next'}</button></div></div>
-      {#if hand}<i class="hand" class:down={hand.down} style="left:{hand.x}px;top:{hand.y}px" aria-hidden="true"></i>{/if}
-      {#if tour.busy}<small class="hurry" aria-hidden="true">{points ? 'Click' : 'Tap'} anywhere to skip ahead</small>{/if}
-    {:else}<div class="offer3"><div class="tip3" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-says">
-        <h2 id="tour-title">Take a quick look around?</h2><p id="tour-says">{COUNT[stops.length]} stops, less than a minute. You can stop at any point.</p>
-        <div class="tnav"><button class="quiet" onclick={end}>Skip</button><button class="go" bind:this={go} onclick={() => tour.at++}>Show me</button></div></div></div>{/if}
+    {:else if !tour.busy}<div class="offer3"><div class="tip3" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-says">
+        <h2 id="tour-title">Take a quick look around?</h2><p id="tour-says">{COUNT[stops.length]} stops, about a minute. You can stop at any point.</p>
+        <div class="tnav"><button class="quiet" onclick={end}>Skip</button><button class="go" bind:this={go} onclick={next}>Show me</button></div></div></div>{/if}
+    {#if hand}<i class="hand" class:down={hand.down} style="left:{hand.x}px;top:{hand.y}px" aria-hidden="true"></i>{/if}
+    {#if tour.busy}<small class="hurry" aria-hidden="true">{points ? 'Click' : 'Tap'} anywhere to skip ahead</small>{/if}
   {:else if slow}<div class="shield dark"></div><div class="offer3"><p class="tip3 soon" role="status">Getting an example ready…</p></div>
   {/if}
 </div>
@@ -200,6 +210,7 @@
   .tour.page { position: absolute; inset: auto; left: 0; height: 0; overflow: visible; }
   .busy .hole { transition: all .7s cubic-bezier(.4, .1, .2, 1); }
   .hurry { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50%; padding: 9px 16px; border-radius: 20px; background: var(--bg2); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px #0008; font-size: 14px; white-space: nowrap; pointer-events: none !important; animation: comes .3s .6s both; }
+  @media (max-width: 760px) { .hurry { bottom: calc(108px + env(safe-area-inset-bottom)); } }
   .busy .tip3 { opacity: 0; pointer-events: none; }
   .hand { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: color-mix(in srgb, #fff 78%, transparent); box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0009, 0 6px 20px #000a; pointer-events: none !important; transition: left .7s cubic-bezier(.4, .1, .2, 1), top .7s cubic-bezier(.4, .1, .2, 1), scale .15s; animation: comes .2s both; }
   .hand.down { scale: .72; } .hand.down::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 3px var(--accent); animation: rings .45s ease-out both; }

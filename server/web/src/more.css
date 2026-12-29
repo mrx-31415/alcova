@@ -328,3 +328,4 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 @media(max-width:760px){.shbar{bottom:calc(84px + env(safe-area-inset-bottom));padding:8px 10px 8px 16px}.shbar span{flex:1 1 100%}.shbar .do{flex:1}}
 .covnew{margin-top:14px;max-width:760px}.covnew .cmp{aspect-ratio:16/9}
 .help6,#side .bar .help6{flex:none;width:32px;min-width:32px;height:32px;min-height:32px;padding:0;margin-left:auto;border-radius:50%;background:var(--up);color:var(--dim);font-size:17px;font-weight:700;font-stretch:100%;display:inline-grid;place-items:center;vertical-align:middle}.help6:hover{color:var(--ink)}
+.h6{display:flex;align-items:center;gap:10px}.h6 .help6{margin-left:0}

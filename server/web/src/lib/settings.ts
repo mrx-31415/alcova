@@ -38,7 +38,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
     ] },
     { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', settings: [
       { id: 'tour', name: 'Quick tour', words: 'help guide start introduction look around where things are' },
-      { id: 'pages', name: 'How pages work', words: 'help tutorial guide learn explain filters matching moments duplicates' },
+      { id: 'pages', name: 'How pages work', words: 'help tutorial guide learn explain filters matching moments duplicates tidy tags background work stash move edit' },
       { id: 'guide', name: 'The guide', words: 'help manual documentation instructions steps' },
       { id: 'report', name: 'Report a problem or ask for something', words: 'github issue bug feature request feedback contact support' },
     ] },
