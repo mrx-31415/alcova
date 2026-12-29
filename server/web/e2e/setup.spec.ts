@@ -218,6 +218,8 @@ test('a Stash that no longer runs is brought along from its database file, and w
     // It stays under Settings, also now that Stash is left for good.
     expect(await at1(null)).toBe(true); await page.goto(base + '/#/settings/stash'); await page.reload()
     await expect(page.getByText('Alcova is the only home now')).toBeVisible(); await expect(table).toBeVisible(); await fits('kept')
+    // Whoever left the page while it ran finds the way from Background work.
+    await page.goto(base + '/#/settings/work'); await page.getByText('Moved for good from Stash').locator('..').getByRole('link', { name: 'See what came over' }).click(); await expect(table).toBeVisible()
     expect(readFileSync(join(lib, 'stash-go.sqlite')).equals(readFileSync('test-library/stash.sqlite'))).toBe(true); expect(wrong).toEqual([])
   } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
 })
