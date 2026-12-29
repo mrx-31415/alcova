@@ -1246,6 +1246,13 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
 })
 
+test('on Aurora only text that lies on the backdrop has a shadow, not what is written on a button', async ({ page }) => {
+  await open(page); await page.goto('/#/health/duplicates/alike'); const button = page.getByRole('button', { name: 'Not duplicates' }).first(); await expect(button).toBeVisible()
+  await page.evaluate(() => { const d = document.documentElement.dataset; d.mode = 'dark'; d.bg = 'aurora' })
+  await expect(page.locator('main .dp-lead:visible')).not.toHaveCSS('text-shadow', 'none'); await expect(button).toHaveCSS('text-shadow', 'none')
+  await button.hover(); await expect(button).toHaveCSS('text-shadow', 'none')
+})
+
 test('a backdrop follows the theme until one is picked, and is kept', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
