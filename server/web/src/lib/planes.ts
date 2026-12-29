@@ -1,29 +1,10 @@
 /** Backdrops with depth: planes behind each other, lit from one side, that shift a little as the page scrolls. Drawn on the field of backdrop.ts, from
  *  fixed seeds, in the theme's colours. Opposite colours turn grey where they mix, so a shape has one of them, and fades to nothing or the page's own. */
-import { FIELD, dice, mix, round } from './backdrop'
-import { curtain, type Light } from './lights'
+import { dice, mix, round } from './backdrop'
+import { curtain } from './lights'
+import { H, TAU, W, colours, glow, path, solid, vary, type Fade, type Piece, type Plane, type Scene, type Set } from './pieces'
+import { NAMED } from './scenes'
 import { full, type Tune } from './tune'
-/** Where along the fade, the colour, and how much of it shows as a share of --lit, which is --deep at the strength set; without the last it is solid. */
-export type Stop = [at: number, colour: string, see?: number]
-/** Straight, from one point to another (in shares of the shape with `own`), or round. */
-export type Fade = { stops: Stop[]; line?: [number, number, number, number]; own?: boolean; round?: [number, number, number] }
-export type Piece = { d: string; fill?: string | Fade; stroke?: string | Fade; width?: number; sunk?: boolean }
-/** How far it goes over a long scroll: up and sideways in pixels, or turning in degrees about a point of the field. */
-export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; pieces: Piece[]; light?: Light & { colours: string[] } }
-/** `focus` is the part a narrow screen shows: how far from the left. */
-export type Scene = { focus: number; planes: Plane[] }
-
-const { w: W, h: H } = FIELD, TAU = Math.PI * 2
-const ACCENTS = ['var(--accent)', 'var(--accent2)', 'var(--accent3)']
-type Set = Required<Tune>
-const colours = (t: Set) => [0, 1, 2].map(i => ACCENTS[(i + t.colour - 1) % 3])
-/** Drawing 0 has the numbers chosen by hand; the others get some within what looks good. */
-const vary = (t: Set, salt: number) => { const r = dice(t.draw * 7919 + salt); return (hand: number, low: number, high: number) => { const v = low + r() * (high - low); return t.draw ? v : hand } }
-
-const solid = (colour: string, much: number) => `color-mix(in oklab,${colour} min(100%,calc(var(--lit) * ${much.toFixed(2)})),var(--bg))`
-const glow = (x: number, y: number, r: number, stops: Stop[]): Piece => ({ d: round(x, y, r), fill: { round: [x, y, r], stops } })
-const path = (points: (readonly [number, number])[]) => 'M' + points.map(([x, y]) => `${+x.toFixed(1)} ${+y.toFixed(1)}`).join('L')
-
 /** Long slopes with finer and finer breaks: halve every stretch and move its middle, less each time. */
 function ridge(r: () => number, peaks: number): number[] {
   let v = Array.from({ length: peaks * 2 + 1 }, (_, i) => (i % 2 ? 0.62 + r() * 0.38 : r() * 0.4))
@@ -105,6 +86,17 @@ export function aurora(t: Set): Scene {
   return { focus: 860, planes: [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, 0, H], stops: [[0, night(78)], [0.45, 'var(--bg)'], [1, solid(B, 0.4)]] } }] },
     starry(t, 90, false), { up: 28, pieces: [], light: { rays: t.shape / 100, curtains, colours: [B, A, C] } }] }
 }
+/** The sun just up, with long clouds lit from below that drift slowly. A sky has its own colours, in touches.css: a theme's accents would turn it grey. */
+export function sunrise(t: Set): Scene {
+  const v0 = vary(t, 1), n = t.amount, x = Math.round(v0(1150, 620, 1280)), y = Math.round(v0(760, 640, 860)), tone = (name: string) => solid(`var(--sky-${name})`, 3.75), thick = t.shape / 100
+  const clouds = Array.from({ length: n }, (_, k) => {
+    const s = n > 1 ? k / (n - 1) : 0.5, r = dice(411 + t.draw * 1009 + k * 17), near = Math.sin(Math.PI * (0.25 + s * 0.6))
+    return curtain(411 + t.draw * 1009 + k * 17, { foot: Math.round(300 + 500 * s + (t.draw ? (r() - 0.5) * 110 : 0)), tall: Math.round((110 + 30 * r()) * thick), tilt: Math.round((k % 2 ? -1 : 1) * (18 + r() * 24)), fold: 0.38, much: +((0.2 + 0.11 * near) * Math.min(1, Math.sqrt(5 / n))).toFixed(3) })
+  })
+  return { focus: x - 150, planes: [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, 0, H], stops: [[0, tone('top')], [0.35, tone('high')], [0.62, tone('low')], [0.85, tone('foot')], [1, tone('ground')]] } }] },
+    { up: 16, pieces: [glow(x, y, 820, [[0, 'var(--sky-sun)', 2.6], [0.35, 'var(--sky-sun)', 1.4], [1, 'var(--sky-sun)', 0]]), glow(x, y, 300, [[0, 'var(--sky-core)', 3.6], [0.35, 'var(--sky-core)', 2], [1, 'var(--sky-core)', 0]])] },
+    { up: 28, pieces: [], light: { rays: 0, solid: true, curtains: clouds, colours: [0, 1, 2].map(i => `var(--cloud${((i + t.colour - 1) % 3) + 1})`) } }] }
+}
 /** Panes of glass. They overlap, so they are mostly the page's own raised colour with a tint, and the pure colour is only on their edges. */
 export function prism(t: Set): Scene {
   const [A, B, C] = colours(t), v0 = vary(t, 1)
@@ -180,7 +172,7 @@ export function contours(t: Set): Scene {
   }
   return { focus: 1250, planes: [{ up: 0, pieces: [glow(gx, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(t.draw ? W - gx : 150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
 }
-export const SCENES: Record<string, (t: Set) => Scene> = { aurora, window, ridgelines, swell, arches, prism, spiral, contours }
+export const SCENES: Record<string, (t: Set) => Scene> = { aurora, sunrise, window, ridgelines, swell, arches, prism, spiral, contours, ...NAMED }
 const drawn = new Map<string, Scene>()
 /** The last ones drawn are kept, as the page and the chooser show the same, and a slider goes back and forth. Strength and movement don't change the drawing. */
 export function scene(kind: string, tune?: Tune): Scene | null {

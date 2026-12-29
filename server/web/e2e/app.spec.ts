@@ -1074,13 +1074,13 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   const before = await bg()
   await expect(root).toHaveAttribute('data-theme', 'aurora')
-  await page.getByRole('button', { name: /^Ember/ }).click()
+  await page.getByRole('button', { name: /^Ember Near/ }).click()
   await expect(root).toHaveAttribute('data-theme', 'ember')
   await expect.poll(bg).not.toBe(before)
   await noSideScroll(page)
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'ember')
-  await expect(page.getByRole('button', { name: /^Ember/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /^Ember Near/ })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await expect.poll(bg).toBe(before)
 
@@ -1272,12 +1272,21 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
 })
 
+test('on Aurora only text that lies on the backdrop has a shadow, not what is written on a button', async ({ page }) => {
+  await open(page); await page.goto('/#/health/duplicates/alike'); const button = page.getByRole('button', { name: 'Not duplicates' }).first(); await expect(button).toBeVisible()
+  await page.evaluate(() => { const d = document.documentElement.dataset; d.mode = 'dark'; d.bg = 'aurora' })
+  await expect(page.locator('main .dp-lead:visible')).not.toHaveCSS('text-shadow', 'none'); await expect(button).toHaveCSS('text-shadow', 'none')
+  await button.hover(); await expect(button).toHaveCSS('text-shadow', 'none')
+})
+
 test('a backdrop follows the theme until one is picked, and is kept', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
   const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
   await expect(behind).toHaveAttribute('data-kind', 'aurora')
   await page.getByRole('button', { name: /^Midnight/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'moons')
+  await page.getByRole('button', { name: /^High contrast/ }).click()
   await expect(root).toHaveAttribute('data-bg', 'theme')
   await expect(behind).toHaveCount(0)
   await page.getByRole('button', { name: /^Lapis/ }).click()
@@ -1316,6 +1325,8 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect(sky).toBeAttached()
   // What is written right on it has an edge in the page's own colour.
   await expect.poll(() => page.locator('main').evaluate(e => getComputedStyle(e).textShadow)).not.toBe('none')
+  // How strong they are can be set.
+  expect(await sky.evaluate(c => { const b = c.closest<HTMLElement>('.behind')!, all = getComputedStyle(c).opacity; b.style.setProperty('--much', '0.5'); const half = getComputedStyle(c).opacity; b.style.removeProperty('--much'); return [all, half] })).toEqual(['1', '0.5'])
   // Something is drawn, also where it stands still.
   await expect.poll(() => sky.evaluate(c => (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data.some(x => x > 60))).toBe(true)
   if (info.project.name === 'tv') { expect(await moves()).toBe(false); return }
@@ -1327,9 +1338,12 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect.poll(moves).toBe(true)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(moves).toBe(false)
-  // No night sky on a light page.
+  // No night sky on a light page, but a sunrise, with clouds that drift as slowly.
   await page.evaluate(() => { localStorage.mode = 'light'; dispatchEvent(new StorageEvent('storage')) })
-  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'soft'); await expect(sky).toHaveCount(0)
+  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'sunrise')
+  await expect.poll(moves).toBe(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect.poll(moves).toBe(true)
 })
 
 test('a backdrop is adjusted, and kept', async ({ page }) => {
@@ -1338,6 +1352,8 @@ test('a backdrop is adjusted, and kept', async ({ page }) => {
   const behind = page.locator('.behind:not(.small)'), drawn = () => behind.locator('path').last().getAttribute('d'), panel = page.getByRole('group', { name: 'Adjust the backdrop' })
   // A theme picked before keeps its look.
   await page.getByRole('button', { name: /^Petrol and lilac/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'arcade')
+  await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Arches', exact: true }).click()
   await expect(behind).toHaveAttribute('data-kind', 'arches')
   const ours = await drawn()
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
@@ -1358,7 +1374,7 @@ test('a backdrop is adjusted, and kept', async ({ page }) => {
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Facets' }).click()
   await expect(page.getByRole('button', { name: 'Adjust', exact: true })).toHaveCount(0)
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: "Theme's choice" }).click()
-  await expect(planes).toHaveCount(8)
+  await expect(behind).toHaveAttribute('data-kind', 'arcade')
 })
 
 test('a backdrop is set in a theme of your own, and the page shows it before it is kept', async ({ page }) => {
@@ -1773,6 +1789,57 @@ test('some scenes are chosen from any number on, and all between two', async ({ 
     await cards.nth(3).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true }); await cards.nth(3).dispatchEvent('click'); await expect(bar).toContainText('4 selected')
   } else await cards.nth(3).click({ modifiers: ['Shift'] })
   await expect(on).toHaveCount(4); await expect(bar).toContainText('4 selected')
+})
+
+test('performers can be selected in the displayed order or from any number on', async ({ page }) => {
+  const people = Array.from({ length: 642 }, (_, i) => ({
+    id: i + 1, name: `Example ${String([3, 1, 4, 2][i] ?? i + 1).padStart(3, '0')}`, died: false, my: {}, scenes: 0,
+  }))
+  const byName = [...people].sort((a, b) => a.name.localeCompare(b.name))
+  const portions: [number, number][] = []
+  await page.route('**/api/v1/performers/query', async route => {
+    const { sort, offset = 0, limit = 60 } = route.request().postDataJSON()
+    if (limit !== 60) portions.push([offset, limit])
+    await route.fulfill({ json: { total: people.length, items: (sort === 'name' ? byName : people).slice(offset, offset + limit) } })
+  })
+  await page.goto('/#/performers')
+  const select = page.getByRole('button', { name: 'Select several' })
+  const bar = page.getByRole('region', { name: 'Selected' })
+  const cards = page.locator('main .person[data-id]'), picked = page.locator('main .person.picked1')
+  const card = (id: number) => cards.and(page.locator(`[data-id="${id}"]`))
+  const touch = test.info().project.use.hasTouch
+  const hold = async (id: number) => {
+    await card(id).scrollIntoViewIfNeeded()
+    await card(id).dispatchEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  }
+  const release = (id: number) => card(id).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  await expect(cards.first()).toHaveAttribute('data-id', '1')
+  await select.click(); await card(1).click()
+  await expect(bar).toContainText('another for all between'); await noSideScroll(page)
+  await page.locator('.head .sel select:visible').selectOption('name')
+  await expect(cards.first()).toHaveAttribute('data-id', '2')
+  if (touch) await hold(5)
+  else await card(5).click({ modifiers: ['Shift'] })
+  await expect(bar).toContainText('3 selected')
+  await expect(card(3)).toHaveClass(/picked1/); await expect(card(2)).not.toHaveClass(/picked1/)
+  if (touch) { await release(5); await hold(2) }
+  else await card(2).click({ modifiers: ['Shift'] })
+  await expect(picked).toHaveCount(5)
+  if (touch) { await release(2); await card(2).tap(); await expect(picked).toHaveCount(4) }
+  await bar.getByRole('button', { name: 'Stop selecting' }).click()
+  await expect(picked).toHaveCount(0)
+  await select.click()
+
+  const some = bar.getByRole('button', { name: 'Some…' }), submit = bar.getByRole('button', { name: 'Select', exact: true })
+  const from = bar.getByLabel('From number'), count = bar.getByLabel('How many')
+  await some.click(); await noSideScroll(page)
+  await count.fill('40'); await from.fill('100'); await submit.click()
+  await expect(bar).toContainText('40 selected')
+  await some.click(); await expect(from).toHaveValue('140'); await expect(count).toHaveValue('40'); await submit.click()
+  await expect(bar).toContainText('80 selected')
+  await some.click(); await expect(from).toHaveValue('180'); await from.fill('640'); await submit.click()
+  await expect(bar).toContainText('83 selected')
+  expect(portions).toEqual([[99, 40], [139, 40], [639, 3]])
 })
 
 test('a handle beside a long list goes anywhere in it, and what is in sight stays put', async ({ page }) => {

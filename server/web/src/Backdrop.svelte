@@ -6,7 +6,8 @@
   import { DRAWN, FIELD, stars } from './lib/backdrop'
   import { full, type Tune } from './lib/tune'
   import { pace, paint, strip, } from './lib/lights'
-  import { scene, shift, view, type Fade } from './lib/planes'
+  import { scene, shift, view } from './lib/planes'
+  import type { Fade } from './lib/pieces'
   let { kind, tune, small = false }: { kind: string; tune?: Tune; small?: boolean } = $props()
   const id = $props.id(), less = new MediaQuery('prefers-reduced-motion:reduce')
   const shapes = $derived(DRAWN[kind]?.() ?? []), dots = $derived(kind === 'stars' ? stars() : null), deep = $derived(scene(kind, tune)), set = $derived(full(kind, tune)), far = $derived(set.movement / 100)
@@ -32,17 +33,17 @@
   $effect(() => {
     const g = sky?.getContext('2d'), l = light, brush = look
     if (!sky || !g || !l || !brush) return
-    const s = seen, w = Math.round(s.w * (small ? 0.12 : 0.2)), h = Math.round(s.h * (small ? 0.12 : 0.2))
+    const s = seen, day = document.documentElement.dataset.mode === 'light', w = Math.round(s.w * (small ? 0.12 : 0.2)), h = Math.round(s.h * (small ? 0.12 : 0.2))
     if (sky.width !== w) sky.width = w
     if (sky.height !== h) sky.height = h
-    paint(g, l, brush, s, clock)
+    paint(g, l, brush, s, clock, day)
     if (!lit || held) return
     // Twenty-odd times a second is enough for something this soft, and less where even that is much.
     let before = performance.now(), cost = 16, fresh = false, late = 0, frame = requestAnimationFrame(function step(now) {
       frame = requestAnimationFrame(step)
       if (fresh) { const took = now - before; cost += (Math.min(400, took) - cost) * 0.2; fresh = false; late = took > 70 ? late + 1 : 0; if (late === 6) document.documentElement.classList.add('slow') }
       if (now - before < pace(cost)) return
-      clock += (Math.min(250, now - before) / 1000) * untrack(() => far); before = now; fresh = true; paint(g, l, brush, s, clock)
+      clock += (Math.min(250, now - before) / 1000) * untrack(() => far); before = now; fresh = true; paint(g, l, brush, s, clock, day)
     })
     return () => cancelAnimationFrame(frame)
   })
@@ -79,7 +80,7 @@
   {#if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><canvas bind:this={sky}></canvas></div>{:else}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
     {#each p.pieces as s, j (j)}{@const name = `${id}-${i}-${j}`}{@const paint = (f: string | Fade | undefined, end: string) => (!f ? 'none' : typeof f === 'string' ? f : `url(#${name}${end})`)}
       <defs>{@render fade(s.fill, name + 'f')}{@render fade(s.stroke, name + 's')}</defs>
-      <path class:sunk={s.sunk} d={s.d} style:fill={paint(s.fill, 'f')} style:stroke={paint(s.stroke, 's')} style:stroke-width={s.width} />{/each}
+      <path class:sunk={s.sunk} fill-rule={s.holes ? 'evenodd' : null} d={s.d} style:fill={paint(s.fill, 'f')} style:stroke={paint(s.stroke, 's')} style:stroke-width={s.width} />{/each}
   </svg>{/if}{/each}
   {:else if shapes.length || dots}<svg viewBox={small ? (kind === 'facets' || kind === 'stars' ? '150 150 620 330' : '500 0 1100 600') : `0 0 ${FIELD.w} ${FIELD.h}`} preserveAspectRatio="xMidYMid slice">
     {#each shapes as s, i (i)}<path d={s.d} style:fill={s.line ? 'none' : s.fill} style:stroke={s.line || kind === 'facets' ? s.fill : 'none'} style:stroke-width={s.line && (small ? s.line * 2 : s.line)} style:opacity={s.see} />{/each}
