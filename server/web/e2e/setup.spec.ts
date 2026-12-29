@@ -387,6 +387,17 @@ test('details are found for many performers at once, and undone one by one', asy
   // It can be closed, and stays closed.
   await page.getByRole('status').getByRole('button', { name: 'Close' }).click(); await expect(page.getByRole('status')).toHaveCount(0)
   await page.reload(); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.getByRole('status')).toHaveCount(0)
+  // Also in another browser, which has none of what this one keeps.
+  const cookies = (await context.storageState()).cookies, elsewhere = await browser.newContext({ storageState: { cookies, origins: [] } }), other = await elsewhere.newPage(), told = other.waitForResponse(r => r.url().endsWith('/performers/find-details'))
+  await other.goto('/#/performers'); await expect(other.locator('.person').first()).toBeVisible(); expect((await (await told).json()).last.performers).toBe(6); await expect(other.getByRole('status')).toHaveCount(0)
+  // Closed in this browser before the account knew of it: it stays closed, and the account learns it.
+  const last = (await (await other.request.get('/api/v1/performers/find-details')).json()).last.run as number
+  const site = { Origin: new URL(other.url()).origin }
+  expect((await other.request.patch('/api/v1/me', { headers: site, data: { settings: { closed: null } } })).ok()).toBe(true)
+  await other.reload(); await expect(other.getByRole('status')).toContainText('Details found for 1 of 6')
+  const learnt = other.waitForRequest(r => r.method() === 'PATCH' && r.url().endsWith('/me'))
+  await other.evaluate(run => { localStorage['alcova.closed-runs'] = JSON.stringify([run]) }, last); await other.reload()
+  expect((await learnt).postDataJSON()).toEqual({ settings: { closed: { performers: last } } }); await expect(other.getByRole('status')).toHaveCount(0); await elsewhere.close()
   await page.goto('/#/changes'); await page.locator('main a', { hasText: 'Found performer details' }).first().click()
   await expect(page.locator('main h1:visible')).toHaveText('Found performer details')
   const dora = page.locator('.chc', { hasText: 'Dora Vale' }); await expect(dora).toContainText('Hair'); await expect(dora).toContainText('Red')
