@@ -494,10 +494,121 @@ async fn a_worker_that_starts_wrongly_is_not_used() {
         std::fs::write(a.data.join("plugins/fake/work/startup"), startup).unwrap();
         turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
         run(&a);
-        let f = failures(&a);
-        assert!(f.len() == 1 && f[0].contains(says), "{startup}: {f:?}");
+        // Its job waits again, untouched, and one message says why.
+        let w = cant(&admin).await;
+        assert!(w["count"] == 1 && w["held"] == "cant_start" && w["cant"]["why"].as_str().unwrap().contains(says) && w["cant"]["machine"].is_null(), "{startup}: {w}");
+        assert_eq!(w["cant"]["last"], if startup == "early-exit" { json!("the model file is missing") } else { Value::Null }, "{startup}");
+        assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT attempts FROM jobs WHERE kind='plugin'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 0);
+        assert_eq!(failures(&a), Vec::<String>::new());
         admin.ask("PUT", "/plugins/fake", Some(json!({"on": false}))).await;
     }
+}
+
+/// The waiting work of plugins, as the Work page gets it.
+async fn cant(c: &Client<'_>) -> Value { c.ask("GET", "/jobs", None).await.json()["waiting"].as_array().unwrap().iter().find(|w| w["kind"] == "plugin").cloned().unwrap_or_default() }
+#[tokio::test]
+async fn work_waits_while_its_plugin_cannot_start_and_goes_on_by_itself() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let startup = a.data.join("plugins/fake/work/startup");
+    std::fs::create_dir_all(startup.parent().unwrap()).unwrap();
+    std::fs::write(&startup, "early-exit").unwrap();
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let n = cant(&admin).await["count"].as_i64().unwrap();
+    assert!(n > 1, "{n}");
+    // The first try holds all of them, and each later one waits longer.
+    let mut waits = vec![];
+    for _ in 0..8 {
+        run(&a);
+        let w = cant(&admin).await;
+        assert_eq!((w["count"].as_i64().unwrap(), &w["held"]), (n, &json!("cant_start")), "{w}");
+        waits.push((w["cant"]["next"].as_i64().unwrap() - crate::db::now() + 5) / 10 * 10);
+        a.plugins.holds.pass();
+    }
+    assert_eq!(waits, [30, 60, 120, 300, 900, 1800, 1800, 1800]);
+    run(&a);
+    let j = admin.ask("GET", "/jobs", None).await.json();
+    assert_eq!((&j["failed_total"], j["recent"].as_array().unwrap().iter().any(|d| d["by"]["plugin"] == "fake" && d["ok"] == json!(false) && d["error"].as_str().is_some_and(|e| e.contains("before it was ready")))), (&json!(0), false), "{j}");
+    let p = admin.ask("GET", "/plugins", None).await.json()[0]["cant"].clone();
+    assert_eq!((&p["last"], &p["missing"]), (&json!("the model file is missing"), &json!(false)), "its settings say the same: {p}");
+    // The queue outlives the server, and what was running then isn't lost or doubled.
+    a.db.write(|c| Ok(c.execute("UPDATE jobs SET state='running' WHERE id=(SELECT min(id) FROM jobs WHERE kind='plugin')", [])?)).unwrap();
+    crate::work::Work::new(&a.db).unwrap();
+    assert_eq!(cant(&admin).await["count"], n);
+    // Repaired: Try now does all of it, without waiting for the pause.
+    std::fs::remove_file(&startup).unwrap();
+    run(&a);
+    assert_eq!(cant(&admin).await["count"], n, "still in its pause");
+    assert_eq!(admin.ask("POST", "/plugins/fake/try", None).await.status, 204);
+    assert_eq!(cant(&admin).await["held"], Value::Null);
+    run(&a);
+    assert_eq!((cant(&admin).await, failures(&a)), (Value::Null, vec![]));
+    assert!(clip_of(&admin, 1).await.is_object());
+    // One that starts and then fails on a job fails only that job, and holds nothing up.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"settings": {"mode": "crash"}}))).await;
+    run(&a);
+    assert_eq!(failures(&a).len() as i64, n);
+}
+#[tokio::test]
+async fn a_plugin_that_is_not_set_up_here_is_not_started() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    install(&a, "fake", &manifest("fake", "0.1.0", "runtime = \"python-3.12\"\nsetup = \"setup.sh\""));
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    run(&a);
+    let w = cant(&admin).await;
+    assert_eq!((&w["held"], &w["cant"]["missing"], &w["cant"]["why"], a.plugins.running()), (&json!("cant_start"), &json!(true), &json!("It needs Python 3.12, which isn't set up for it here"), 0), "{w}");
+    // Another choice of where it runs is tried at once: nothing is known against that yet.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await;
+    assert_eq!(cant(&admin).await["held"], "no_machine");
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
+    std::fs::create_dir_all(a.data.join("plugins/fake/venv")).unwrap();
+    run(&a);
+    assert_eq!((cant(&admin).await, failures(&a)), (Value::Null, vec![]));
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn work_waits_while_its_plugin_cannot_start_on_a_worker_machine() {
+    use crate::machine::{Machine, Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "Attic").await;
+    let n = cant(&admin).await["count"].as_i64().unwrap();
+    let base = served(&a).await;
+    let home = t.path().join("machine");
+    let startup = home.join("plugins/fake/work/startup");
+    std::fs::create_dir_all(startup.parent().unwrap()).unwrap();
+    std::fs::write(&startup, "early-exit").unwrap();
+    let m = std::sync::Arc::new(std::sync::Mutex::new(Machine::new(&home, Server::new(&base, &key))));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    assert_eq!(round(1).await.unwrap(), 1);
+    let w = cant(&admin).await;
+    assert_eq!((&w["count"], &w["held"], &w["cant"]["machine"], &w["cant"]["last"]), (&json!(n), &json!("cant_start"), &json!("Attic"), &json!("the model file is missing")), "{w}");
+    assert!(claim(&Client::new(&a), &key).await.is_null(), "it gets no more of them for now");
+    // Asleep, the reason stays in sight until someone asks to try.
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET seen_at=1", [])?)).unwrap();
+    let w = cant(&admin).await;
+    assert_eq!((&w["held"], &w["cant"]["asleep"]), (&json!("cant_start"), &json!(true)), "{w}");
+    admin.ask("POST", "/plugins/fake/try", None).await;
+    assert_eq!(cant(&admin).await["held"], "asleep");
+    // Repaired, it goes on.
+    std::fs::remove_file(&startup).unwrap();
+    a.plugins.holds.pass();
+    assert_eq!(round(n as usize).await.unwrap(), n as usize);
+    assert_eq!((cant(&admin).await, failures(&a)), (Value::Null, vec![]));
+    // One that the machine can't set up: its work says so, until the machine managed.
+    install(&a, "fake", &manifest("fake", "0.2.0", "runtime = \"python-3.12\""));
+    a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media", [])?)).unwrap(); plugins::passes(&a).unwrap();
+    assert_eq!(round(0).await.unwrap(), 0);
+    let w = cant(&admin).await;
+    assert!(w["held"] == "cant_start" && w["cant"]["missing"] == json!(true) && w["cant"]["next"].is_null() && w["cant"]["last"].as_str().unwrap().contains("uv is missing"), "{w}");
+    install(&a, "fake", &manifest("fake", "0.3.0", ""));
+    assert_eq!(round(0).await.unwrap(), 0);
+    assert_eq!(cant(&admin).await["held"], Value::Null);
 }
 
 #[tokio::test]
@@ -771,7 +882,11 @@ async fn a_sleeping_machine_is_woken_when_a_job_needs_it_and_says_how_that_went(
     sql("UPDATE plugins SET place='either'");
     look();
     sql("UPDATE plugins SET place='away'");
+    // Nor for a plugin that couldn't start there, until someone asks for that.
+    for worker in [1, 2] { a.plugins.holds.note("fake", &crate::holds::CantStart { why: "It stopped before it was ready".into(), last: None, missing: false, worker: Some(worker) }); }
+    look();
     assert_eq!(woken(), 0);
+    assert_eq!(admin.ask("POST", "/plugins/fake/try", None).await.status, 204);
     // The job needs it: it is woken once, and has a while to answer.
     look(); look();
     assert_eq!((woken(), first().await["waking"].as_str()), (1, Some("Waking it")));

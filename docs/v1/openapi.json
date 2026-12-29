@@ -5260,6 +5260,40 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/try": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Try again now to start a plugin whose work waits because it can't start",
+        "operationId": "try_now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is tried with its next job"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -9804,7 +9838,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "The plugin failed: the job ends with its reason",
+        "summary": "The plugin failed: the job ends with its reason, or waits again if the plugin couldn't start",
         "operationId": "fail",
         "parameters": [
           {
@@ -14007,7 +14041,8 @@
         "enum": [
           "off",
           "no_machine",
-          "asleep"
+          "asleep",
+          "cant_start"
         ]
       },
       "Hello": {
@@ -14022,6 +14057,16 @@
             "description": "The folders it was told of, and whether it finds each",
             "additionalProperties": {
               "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "not_set_up": {
+            "type": "object",
+            "description": "The plugins it couldn't set up, and why. It tries them again itself",
+            "additionalProperties": {
+              "type": "string"
             },
             "propertyNames": {
               "type": "string"
@@ -18719,6 +18764,17 @@
             ],
             "description": "The version before the last update, which it can go back to"
           },
+          "cant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Stuck",
+                "description": "Set while its work waits because its program can't start"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "choices": {
             "type": "object",
             "description": "The values a setting can have, for those that are one of a few",
@@ -21921,6 +21977,52 @@
           }
         }
       },
+      "Stuck": {
+        "type": "object",
+        "description": "Why a plugin's work waits, for administrators.",
+        "required": [
+          "why",
+          "missing",
+          "asleep"
+        ],
+        "properties": {
+          "asleep": {
+            "type": "boolean",
+            "description": "That machine sleeps or is off. It isn't woken for this until someone asks, and tries again when it is on"
+          },
+          "last": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last thing the plugin's program said itself",
+            "example": "ModuleNotFoundError: No module named 'torch'"
+          },
+          "machine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The worker machine it is about. None for this server"
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "It isn't set up on that computer, so it wasn't started there"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it is tried again. None if the machine sees to that itself"
+          },
+          "why": {
+            "type": "string",
+            "example": "It stopped before it was ready"
+          }
+        }
+      },
       "Studio": {
         "type": "object",
         "required": [
@@ -23754,6 +23856,17 @@
               }
             ]
           },
+          "cant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Stuck",
+                "description": "With `cant_start`: what is wrong, and when it is tried again"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "count": {
             "type": "integer",
             "format": "int64",
@@ -24095,9 +24208,24 @@
           "message"
         ],
         "properties": {
+          "couldnt_start": {
+            "type": "boolean",
+            "description": "The plugin's program couldn't start at all, or isn't set up there: the job waits again, and so does the plugin's other work for this machine"
+          },
+          "last": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With it: the last thing the program said"
+          },
           "message": {
             "type": "string",
             "example": "Out of graphics memory"
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "With it: it isn't set up there"
           }
         },
         "additionalProperties": false

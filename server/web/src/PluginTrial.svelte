@@ -6,7 +6,7 @@
   let { plugin, busy, use, trial = $bindable(null) }: { plugin: Schemas['Plugin']; busy: boolean; /** How it goes, for who shows it elsewhere too */ trial?: Schemas['Trial'] | null; /** Gives back what went wrong, if anything did. */ use: (settings: Record<string, unknown>) => Promise<string> } = $props()
   let wrong = $state(''), asked = $state(false), gone = false
   const at = $derived(`/plugins/${plugin.id}/trial`)
-  const HELD: Record<Schemas['Held'], string> = { off: 'It waits until the plugin is on', no_machine: 'It waits: no machine is chosen for it', asleep: 'It waits: the machine it runs on is asleep or off' }
+  const HELD: Record<Schemas['Held'], string> = { off: 'It waits until the plugin is on', no_machine: 'It waits: no machine is chosen for it', asleep: 'It waits: the machine it runs on is asleep or off', cant_start: 'It waits: the plugin can’t start' }
   async function read() { if (gone) return; try { trial = await api.get<Schemas['Trial']>(at); wrong = '' } catch (e) { wrong = (e as Error).message } again() }
   let timer = 0
   const again = () => { clearTimeout(timer); if (!gone && trial && trial.state !== 'no') timer = window.setTimeout(read, 1500) }

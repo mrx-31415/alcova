@@ -188,15 +188,17 @@ fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%
 pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.here') IS NULL AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
 /// With ?3: a job that goes through a whole video for later isn't begun while someone plays one.
 const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
+/// With ?4: a job of a plugin that can't start on this server now.
+const HELD: &str = "kind='plugin' AND json_extract(options,'$.plugin') IN (SELECT value FROM json_each(?4))";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
     if s.paused || kind == "pictures" && (!a.folders.can_make() || a.work.choosing.load(Relaxed)) || kind == "lookup" && a.work.asks_nobody.load(Relaxed) { return Ok(None); }
-    let busy = playing(a);
+    let (busy, cant) = (playing(a), if kind == "plugin" { a.plugins.holds.on(None) } else { "[]".into() });
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
-    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS})"))?.exists(params![kind, now(), busy])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
+    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD})"))?.exists(params![kind, now(), busy, cant])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
     if !some { return Ok(None); }
-    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
-        .query_row(params![kind, now(), busy], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
+    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
+        .query_row(params![kind, now(), busy, cant], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
 }
 /// Does one piece of work of this kind, if there is one.
 pub(crate) fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
@@ -220,7 +222,24 @@ pub fn close_taken(a: &App, t: Taken, seconds: f64, done: Result<()>) -> Result<
     close(a, &Job { id: t.id, kind: "plugin", item: t.item, options: t.options, attempts: t.attempts }, seconds, only, done)
 }
 
+/// The plugin's program couldn't start, which says nothing about the job: it waits again as if it was never taken, and the
+/// plugin gets no more work there for a while.
+fn put_back(a: &App, j: &Job, e: &crate::holds::CantStart) -> Result<()> {
+    // First, so the job isn't taken again at once.
+    a.plugins.holds.note(&crate::plugins::kind_plugin(&j.options), e);
+    a.db.write(|c| {
+        // Stopped meanwhile, or the same was asked for again: then it isn't needed.
+        let stopped = a.work.stops.lock().unwrap().remove(&j.id);
+        if stopped || c.execute("UPDATE OR IGNORE jobs SET state='waiting',attempts=max(attempts-1,0),error=NULL WHERE id=?1", [j.id])? == 0 { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
+        Ok(())
+    })?;
+    a.work.now.lock().unwrap().remove(&j.id);
+    let _ = a.work.events.send(Event::Work);
+    Ok(())
+}
+
 fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>) -> Result<()> {
+    if let Err(e) = &done && let Some(e) = e.downcast_ref() { return put_back(a, j, e) }
     let kind = j.kind;
     let mut n = a.work.now.lock().unwrap().remove(&j.id).unwrap_or_else(|| Now::new(kind, only.clone(), j.item));
     n.end_step();

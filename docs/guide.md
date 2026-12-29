@@ -212,6 +212,14 @@ once it can be read. You need to be someone who may edit for this.
 An administrator who turned on the **Trash folder** in Settings can also press **Move to the trash**. Alcova tries the file once more, and
 moves it only if it still can't be read. Its scene stays, without a video. **Undo** puts the file back.
 
+## Get a plugin going that can't start
+
+1. Open **Background work** in Settings. It says which plugin can't start, on which computer, and the last thing the plugin said.
+2. Press **Its settings** and put right what is missing. You can also choose another place for it under **Where it runs**.
+3. Press **Try now**.
+
+You should see its work go on. Nothing is lost while it waits, and Alcova also tries again by itself.
+
 ## Keep Alcova's files on another disk
 
 Previews, covers and what else Alcova makes are in its data folder. **Storage** under Settings puts them on another disk or a network disk, all in one folder or a folder for each kind.

@@ -294,10 +294,10 @@ struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** 
 #[derive(Serialize, ToSchema, Clone)]
 pub struct By { pub plugin: String, pub name: String, /** `moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
 #[derive(Serialize, ToSchema)]
-struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held> }
+struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held>, /** With `cant_start`: what is wrong, and when it is tried again */ #[serde(skip_serializing_if = "Option::is_none")] cant: Option<crate::holds::Stuck> }
 #[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep }
+pub enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep, /** Its program can't start where it runs, or isn't set up there. It is tried again by itself */ CantStart }
 pub fn held(c: &rusqlite::Connection, plugin: &str) -> Result<Option<Held>> {
     let row: Option<(String, String)> = c.prepare_cached("SELECT state,place FROM plugins WHERE id=?1")?.query_row([plugin], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     let Some((state, place)) = row else { return Ok(Some(Held::Off)) };
@@ -351,13 +351,13 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
                 LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id
                 WHERE ?1 IS NULL OR j.alike NOT IN ('read','pictures') OR r.library_id IN (SELECT value FROM json_each(?1)))", work::PART);
             // A scan planned for later, when files have been written, isn't something to wait for now.
-            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,part,count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY 1,2 ORDER BY kind DESC,2"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, only: r.get(1)?, count: r.get(2)?, done: 0, by: None, held: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,part,count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY 1,2 ORDER BY kind DESC,2"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, only: r.get(1)?, count: r.get(2)?, done: 0, by: None, held: None, cant: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             // What has ended counts too, so progress shows; a batch whose last ones are running has nothing waiting.
             let mut waiting = waiting;
             for ((kind, only), done) in a.work.batches.lock().unwrap().iter() {
-                match waiting.iter_mut().find(|w| &w.kind == kind && &w.only == only) { Some(w) => w.done = *done, None => waiting.push(Waiting { kind: kind.clone(), only: only.clone(), count: 0, done: *done, by: None, held: None }) }
+                match waiting.iter_mut().find(|w| &w.kind == kind && &w.only == only) { Some(w) => w.done = *done, None => waiting.push(Waiting { kind: kind.clone(), only: only.clone(), count: 0, done: *done, by: None, held: None, cant: None }) }
             }
-            for w in &mut waiting { w.by = by(&w.kind, w.only.as_deref()); if w.count > 0 && let Some(b) = &w.by { w.held = held(c, &b.plugin)?; } }
+            for w in &mut waiting { w.by = by(&w.kind, w.only.as_deref()); if w.count > 0 && let Some(b) = &w.by { w.held = crate::holds::held(&a, c, &b.plugin)?; if w.held == Some(Held::CantStart) { w.cant = crate::holds::stuck(&a, c, &b.plugin)?; } } }
             waiting.sort_by(|x, y| y.kind.cmp(&x.kind).then(x.only.cmp(&y.only)));
             let rows: Vec<(i64, String, Option<String>, i64, Option<String>, String)> = c.prepare_cached(&format!("{visible} SELECT id,kind,part,item,name,coalesce(error,'') FROM visible WHERE state='failed' ORDER BY id DESC LIMIT 100"))?
                 .query_map([&libraries], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;

@@ -39,6 +39,7 @@ mod pictures;
 mod play;
 mod better;
 mod plugins;
+mod holds;
 mod load;
 mod machine;
 mod remote;

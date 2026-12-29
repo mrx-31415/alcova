@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, picture, type Schemas } from './lib/api'
+  import PluginCant from './PluginCant.svelte'
   import { ago, bytes, num } from './lib/format'
   import { SYSTEMS, line, local, system, type System } from './lib/machines'
   import { app } from './lib/state.svelte'
@@ -24,7 +25,7 @@
   const left = (s: number) => s < 60 ? 'under a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} h left`
   const length = (s: number) => s < 90 ? secs(s) : s < 5400 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${(s / 3600).toFixed(1)} h`
   const link = (x: { scene?: number | null; performer?: number | null }) => x.scene ? '#/scene/' + x.scene : x.performer ? '#/performer/' + x.performer : null
-  const HELD: Record<NonNullable<Schemas['Waiting']['held']>, string> = { off: 'The plugin is off, so they wait.', no_machine: 'No machine is chosen to do this, so they wait.', asleep: 'The machine that does this is asleep or off, so they wait.' }
+  const HELD: Record<NonNullable<Schemas['Waiting']['held']>, string> = { off: 'The plugin is off, so they wait.', no_machine: 'No machine is chosen to do this, so they wait.', asleep: 'The machine that does this is asleep or off, so they wait.', cant_start: 'The plugin can’t start, so they wait.' }
   // How far a plugin is comes without a sign that something changed, so ask while one works.
   $effect(() => { if (!jobs?.running.some(r => r.by)) return; const t = setInterval(() => { if (!document.hidden) app.refreshJobs() }, 2000); return () => clearInterval(t) })
   const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'leave' ? 'Moving for good from Stash' : w.only === 'plan' ? 'Finding what Stash made already' : w.only === 'early' ? 'Reading Stash' : w.kind === 'stash' && w.only === 'pictures' ? 'Covers and photos from Stash' : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : w.only === 'covers' ? 'After other work on pictures' : w.only === 'clips' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make moment clips for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
@@ -52,12 +53,12 @@
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
   const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null && p.name !== 'moments') ? 'Made together · ' : '') + d.parts.map(p => p.name === 'moments' && p.note ? `${p.note} moments ready` : p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')
   // Work of one kind is shown together: how far along it is as a bar, and what is being done now under it.
-  type Batch = { kind: string; only: string | null; by: ReturnType<typeof of>; raw?: Schemas['By'] | null; held?: Schemas['Waiting']['held']; waiting: number; done: number; running: Schemas['Running'][]; shown: Schemas['Running'][] }
+  type Batch = { kind: string; only: string | null; by: ReturnType<typeof of>; raw?: Schemas['By'] | null; held?: Schemas['Waiting']['held']; cant?: Schemas['Waiting']['cant']; waiting: number; done: number; running: Schemas['Running'][]; shown: Schemas['Running'][] }
   // Between two pieces nothing runs for a moment: the last one stays until the next takes its place, so nothing jumps.
   const lastSeen = new Map<string, Schemas['Running'][]>()
   const batches = $derived.by(() => {
     const m = new Map<string, Batch>(), at = (kind: string, only?: string | null) => { const k = kind + ':' + (only ?? ''); return m.get(k) ?? m.set(k, { kind, only: only ?? null, by: null, waiting: 0, done: 0, running: [], shown: [] }).get(k)! }
-    for (const w of jobs?.waiting ?? []) Object.assign(at(w.kind, w.only), { waiting: w.count, done: w.done, by: of(w.by), raw: w.by, held: w.held })
+    for (const w of jobs?.waiting ?? []) Object.assign(at(w.kind, w.only), { waiting: w.count, done: w.done, by: of(w.by), raw: w.by, held: w.held, cant: w.cant })
     for (const r of jobs?.running ?? []) { const b = at(r.kind, r.only); b.running.push(r); b.by ??= of(r.by) }
     for (const [k, b] of m) {
       if (b.running.length) lastSeen.set(k, b.shown = b.running)
@@ -88,7 +89,8 @@
           <b>{title(b)}{#if total(b) > 1 && (b.running.length || b.done)}<small class="count">{counted(b)}</small>{:else if b.running[0]?.done != null}<small class="count">{Math.round(b.running[0].done * 100)}%</small>{/if}</b>
           {#if b.running.length || b.done}<i class="meter" class:busy={f == null} role="progressbar" aria-label={title(b)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={f == null ? undefined : Math.round(f * 100)}><i style:width={f == null ? null : `${Math.max(f * 100, 1.5)}%`}></i></i>{/if}
           {#if !b.running.length}<small>{waits({ kind: b.kind, only: b.only, count: b.waiting, done: b.done, by: b.raw ?? undefined })}</small>{/if}
-          {#if b.held && !b.running.length && !set.paused}<small class="held">{HELD[b.held]} <a class="lnk" href="#/settings/plugins/{b.raw?.plugin}">{b.held === 'no_machine' ? 'Choose one' : 'Its settings'}</a></small>{/if}
+          {#if b.cant && b.raw && !b.running.length}<PluginCant plugin={b.raw.plugin} name={b.raw.name} cant={b.cant} stays={b.raw.task === 'recommendations'} settings after={() => app.refreshJobs()} />
+          {:else if b.held && !b.running.length && !set.paused}<small class="held">{HELD[b.held]} <a class="lnk" href="#/settings/plugins/{b.raw?.plugin}">{b.held === 'no_machine' ? 'Choose one' : 'Its settings'}</a></small>{/if}
           {#each b.only === 'covers' ? [] : b.shown as r (r.id)}<span class="now" class:flat={r.kind !== 'pictures' && !r.cover && !r.glimpse} class:seen={r.glimpse} class:by={!!r.by}>
             <!-- A plugin's own picture of what it is doing: the old one stays until the new one has loaded. -->
             {#if r.glimpse}<span class="pic glimpse"><img src={r.glimpse} alt={r.note ?? 'What it is working on'} /></span>
