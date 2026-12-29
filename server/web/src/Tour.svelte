@@ -7,10 +7,11 @@
   const seen = (all: string) => [...document.querySelectorAll<HTMLElement>(all)].find(x => x.checkVisibility({ visibilityProperty: true }) && x.getBoundingClientRect().width) ?? null
   const points = matchMedia('(hover: hover)').matches, sfwBefore = device.sfw, menu = document.getElementById('menu')!
   let stops = $state.raw<Stop[]>([]), root = $state<HTMLElement>(), tip = $state<HTMLElement>(), go = $state<HTMLButtonElement>(), hole = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null), put = $state.raw({ x: 0, y: 0 }), /** What it is about isn't here now, so it is only told */ loose = $state(false)
+  let since = 0
   const stop = $derived(stops[tour.at - 1]), last = $derived(tour.at === stops.length), COUNT = ['', '', '', 'Three', 'Four', 'Five']
   const help = tour.of === 'look' ? null : GUIDES[tour.of], first = help?.first ?? '#main .card .cover,#main .empty'
-  function plan(): Stop[] {
-    if (help) return tour.all ? help.stops : help.stops.filter(s => seen(s.at))
+  async function plan(): Promise<Stop[]> {
+    if (help) { const all = typeof help.stops === 'function' ? await help.stops() : help.stops; return tour.all ? all : all.filter(s => s.ready || seen(s.at)) }
     const card = seen('#main .card .cover'), bar = !!seen('#bar .sfwb'), plays = card?.matches('.can-preview')
     return [
       ...(card ? [{ id: 'card', at: '#main .card', live: true, title: !plays ? 'Open a scene to play it' : points ? 'Point at a scene to preview it' : 'Hold a scene to preview it',
@@ -39,34 +40,41 @@
   onMount(() => {
     let gone = false
     root!.showPopover()
-    ;(async () => { for (const till = performance.now() + (tour.all ? 2000 : 3000); performance.now() < till && !seen(first);) await new Promise(r => setTimeout(r, 50)); if (!gone) stops = plan() })()
-    return () => { gone = true; menus(false); if (help && app.page === tour.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (!help ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
+    ;(async () => { for (const till = performance.now() + (tour.all ? 2000 : 3000); performance.now() < till && !seen(first);) await new Promise(r => setTimeout(r, 50)); const all = await plan(); if (!gone) stops = all })()
+    return () => { gone = true; menus(false); help?.after?.(); if (help && app.page === tour.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (!help ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
   })
   $effect(() => { if (app.page !== tour.page || tour.at > stops.length && stops.length) untrack(end) })
   // Each stop: get it into view, light it, and follow it if it moves, such as when pictures arrive.
   $effect(() => {
     const s = stop; void tour.at
     if (!stops.length) return
-    let frame = 0
+    let frame = 0, over = false
+    since = performance.now()
     untrack(() => {
       if (s?.id !== 'sfw' && device.sfw !== sfwBefore) device.set('sfw', sfwBefore)
       menus(!!s && s.at.startsWith('#menu'))
       if (s?.id === 'card') { const r = seen(s.at)?.getBoundingClientRect(); if (r && (r.top < 70 || r.bottom > innerHeight - 70)) seen(s.at)!.scrollIntoView({ block: 'center' }) }
+      s?.ready?.()
+      tick().then(() => { if (over) return
       // There has to be room for what is said, below it. On a phone the video stays at the top and covers what is under it.
       const el = help && s ? seen(s.at) : null, r = el?.getBoundingClientRect()
-      if (el?.closest('#side')) el.scrollIntoView({ block: 'center' })
+      const side = el?.closest('#side')
+      // Only the filters move, not the page behind them.
+      if (side && r) side.scrollBy({ top: r.top + r.height / 2 - innerHeight * .44 })
       else if (r && (r.top < innerHeight * .36 || r.bottom > innerHeight - 260)) scrollBy({ top: r.height < innerHeight * .3 ? r.top - innerHeight * .4 : r.top - 90 })
       if (el && !el.closest('#side') && hidden(el)) scrollBy({ top: el.getBoundingClientRect().top - innerHeight * .58 })
-      tick().then(() => go?.focus({ preventScroll: true }))
+      go?.focus({ preventScroll: true }) })
     })
     const follow = () => { frame = requestAnimationFrame(follow); if (s) place(s); else if (hole) hole = null }
     follow()
-    return () => cancelAnimationFrame(frame)
+    return () => { over = true; cancelAnimationFrame(frame) }
   })
   function place(s: Stop) {
     const el = seen(s.at)
-    if (!el && tour.all && tip) { hole = null; loose = true; put = { x: (innerWidth - tip.offsetWidth) / 2, y: (innerHeight - tip.offsetHeight) / 2 }; return }
-    if (!el && help && !tour.all) end()
+    // What it is about may still be on its way.
+    if (!el && s.ready && performance.now() - since < 700) return
+    if (!el && (tour.all || s.ready) && tip) { hole = null; loose = true; put = { x: (innerWidth - tip.offsetWidth) / 2, y: (innerHeight - tip.offsetHeight) / 2 }; return }
+    if (!el && help) end()
     if (!el || !tip) return
     loose = false
     const r = el.getBoundingClientRect(), g = 6, h = { x: r.left - g, y: r.top - g, w: r.width + 2 * g, h: Math.min(r.bottom, innerHeight - 12) - r.top + 2 * g }, W = tip.offsetWidth, H = tip.offsetHeight, m = el.closest('#menu')?.getBoundingClientRect()
@@ -84,7 +92,7 @@
   function keys(e: KeyboardEvent) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); end(); return }
     if (e.altKey || e.ctrlKey || e.metaKey || !['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
-    const lit = stop?.live ? seen(stop.at) : null, all = [...(lit ? [lit.matches('button') ? lit : lit.querySelector<HTMLElement>('a')!] : []), ...(root?.querySelectorAll<HTMLElement>('button') ?? [])]
+    const lit = stop?.live ? seen(stop.at) : null, all = [...(lit ? [lit.matches('button') ? lit : lit.querySelector<HTMLElement>('a,input')!] : []), ...(root?.querySelectorAll<HTMLElement>('button') ?? [])]
     if (!all.length) return
     e.preventDefault(); e.stopImmediatePropagation()
     const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Tab' && e.shiftKey, i = all.indexOf(document.activeElement as HTMLElement)

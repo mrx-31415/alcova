@@ -20,7 +20,7 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
-for (const [name, n] of [['Filters', 5], ['Choosing a match', 5], ['Moments', 4], ['Duplicates', 5]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+for (const [name, n] of [['Filters', 8], ['Choosing a match', 5], ['Moments', 4], ['Duplicates', 5]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
   const box = page.locator('.tour .tip3')
   await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
   await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Show me: ' + name, exact: true }).click()
@@ -29,6 +29,24 @@ for (const [name, n] of [['Filters', 5], ['Choosing a match', 5], ['Moments', 4]
     await box.getByRole('button', { name: i < n ? 'Next' : 'Done', exact: true }).click()
   }
   await expect(page.locator('.tour')).toHaveCount(0); await noSideScroll(page)
+})
+test('the help for filters builds an example, draws it, and puts your own filter back', async ({ page }) => {
+  await page.goto('/#/scenes'); await filters(page); const side = page.locator('#side'), box = page.locator('.tour .tip3'), next = () => box.getByRole('button', { name: /^(Next|Done)$/ }).click()
+  await side.getByLabel('Not watched yet').evaluate((x: HTMLElement) => { x.closest('details')!.open = true; x.click() })
+  await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet'])
+  const own = await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))
+  await side.getByRole('button', { name: 'How filters work' }).click()
+  await expect(box).toContainText('1 of 8'); await expect(side.locator('.picked .chip')).toHaveCount(1); await expect(side.locator('.picked')).not.toContainText('Not watched yet'); await next()
+  await expect(side.locator('.picked .chip')).toHaveCount(2); await next()
+  await expect(side.locator('.why .venn').first()).toBeInViewport(); await next()
+  await expect(side.locator('.why .wl .bar').first()).toBeInViewport()
+  await side.locator('.why .wl input').first().click(); await expect(side.locator('.why .wsay')).toContainText('one part off'); await next()
+  await expect(side.locator('.picked .grp')).toBeInViewport(); await expect(side.getByRole('button', { name: 'Any of', exact: true })).toHaveAttribute('aria-pressed', 'true'); await next()
+  await expect(side.locator('.picked .set')).toHaveCount(2)
+  // An example is never kept, so even leaving in the middle loses nothing.
+  expect(await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))).toBe(own)
+  await next(); await next(); await next()
+  await expect(page.locator('.tour')).toHaveCount(0); await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet']); await expect(side.locator('.why')).toHaveCount(0)
 })
 test('the help of a page is offered once, when there is something to show', async ({ page }) => {
   let helped = {}

@@ -1,17 +1,14 @@
 import { api, type Schemas } from './api'
+import { example, steps } from './example'
+import { num } from './format'
+import { app } from './state.svelte'
 /** One thing that is lit, with what is said about it. */
-export type Stop = { id: string; /** What it points at, the first of these that shows */ at: string; title: string; says: string; /** What is lit can be tried */ live?: boolean }
+export type Stop = { id: string; /** What it points at, the first of these that shows */ at: string; title: string; says: string; /** What is lit can be tried */ live?: boolean; /** Gets the page ready for it */ ready?: () => void }
 export type Help = 'matching' | 'filters' | 'moments' | 'duplicates'
-type Page = { name: string; about: string; /** Only for those who may edit */ edits?: boolean; /** Where it can be shown. Things there may still be missing */ open: () => string | Promise<string>; /** What has to be there first */ first: string; stops: Stop[] }
+type Page = { name: string; about: string; /** Only for those who may edit */ edits?: boolean; /** Where it can be shown. Things there may still be missing */ open: () => string | Promise<string>; /** What has to be there first */ first: string; stops: Stop[] | (() => Promise<Stop[]>); /** Puts back what the stops changed */ after?: () => void }
 /** Help with single pages. Each points at the real things there, and says no more than one needs to begin. */
 export const GUIDES: Record<Help, Page> = {
-  filters: { name: 'Filters', about: 'Choose, combine and save them', open: () => '#/scenes', first: '#side .ffind', stops: [
-    { id: 'chosen', at: '#side .picked', title: 'What you chose', says: 'A scene has to fit all of it. Press a choice to change it, or its cross to take it out.' },
-    { id: 'more', at: '#side .whobox', title: 'Pick as many as you like', says: 'The numbers show how many scenes each choice leaves.' },
-    { id: 'find', at: '#side .ffind', title: 'Find any filter', says: 'Type a name, a tag, or a word such as codec. It looks through all of them at once.' },
-    { id: 'or', at: '#side .comb', title: 'When all of it is too strict', says: 'Start a second set of choices, and a scene only has to fit one of the two. A group can ask for any of its choices, or for none.' },
-    { id: 'save', at: '#side .saved', title: 'Use it again', says: 'Save what you chose under a name. It is there on all your devices.' },
-  ] },
+  filters: { name: 'Filters', about: 'Combine choices, see what each does, and save them', open: () => '#/scenes', first: '#side .ffind', stops: filters, after: () => app.example(null) },
   matching: { name: 'Choosing a match', about: "What to do when Alcova isn't sure", edits: true, open: () => '#/new', first: '.iti .cand', stops: [
     { id: 'file', at: '.iti-one .nrow', title: 'This is your file', says: 'Alcova looked it up by its content and its name, but no match was certain.' },
     { id: 'match', at: '.iti .cand', title: 'This may be it', says: 'Compare the picture, the title and the length with your file. The line below them says why Alcova thinks so.' },
@@ -37,4 +34,20 @@ export const GUIDES: Record<Help, Page> = {
     { id: 'merge', at: '.dp-one .do', title: 'Make them one scene', says: 'It gets the tags, performers, moments and plays of all of them. No file is deleted by this.' },
     { id: 'leave', at: '.dp-group .dp-top .do', title: 'Want to keep them all?', says: 'This takes them off the list. The bottom of the page brings them back.' },
   ] },
+}
+/** An example is chosen step by step, from what the library has. One's own filter waits until the end. */
+async function filters(): Promise<Stop[]> {
+  const page = app.page === 'moments' ? 'moments' : 'scenes', it = await example(page), v = it && steps(it, app.view.sort)
+  const show = (at: 'one' | 'two' | 'group' | 'or', why = false) => (v ? { ready: () => app.example(v[at], why) } : {})
+  const many = (n: number) => `${num(n)} ${n === 1 ? page.slice(0, -1) : page}`
+  return [
+    { id: 'one', at: '#side .picked', title: v ? "Let's try one" : 'What you chose', says: v ? `This is an example, with a tag of yours. ${many(it.one)} ${it.one === 1 ? 'has' : 'have'} it. Your own filter comes back at the end.` : 'It is shown at the top. Press a choice to change it, or its cross to take it out.', ...show('one') },
+    { id: 'two', at: '#side .picked', title: 'Choose more: and', says: v ? `Now both have to fit. That leaves ${many(it.two)}.` : 'Everything you choose has to fit, so each choice leaves fewer.', ...show('two') },
+    { id: 'see', at: '#side .why .venn', title: 'See how they overlap', says: '“See what each part does” draws your choices. The middle is what fits all of them.', ...show('two', true) },
+    { id: 'bars', at: '#side .why .wl', title: 'What each one does', says: 'The bar shows how many fit that choice alone, and the line is what fits now. Try it: untick one and see what changes.', live: !!v, ...show('two', true) },
+    { id: 'group', at: v ? '#side .picked' : '#side .comb', title: 'A group: any of these', says: '“Add a group…” makes one. The group has to fit as well as the rest, but one choice inside it is enough. Switch it to “All of” if you need them all, or to “Not” to leave them out.', ...show('group') },
+    { id: 'or', at: v ? '#side .picked' : '#side .comb', title: 'Something else: or', says: '“Or something else…” starts a second filter beside the first. A ' + page.slice(0, -1) + ' that fits either of them is shown.', ...show('or') },
+    { id: 'find', at: '#side .ffind', title: 'Find any filter', says: 'Type a name, a tag, or a word such as codec. It looks through all of them at once.', ...show('two') },
+    { id: 'save', at: '#side .saved', title: 'Keep the good ones', says: 'Save a filter under a name, and it is there on all your devices.' + (v ? ' The example goes away now, and what you had is back.' : ''), ...show('two') },
+  ]
 }
