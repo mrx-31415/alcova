@@ -2,14 +2,14 @@
  *  variables of .behind in touches.css, which has them for dark and for light: `--back` is the furthest colour of a misty scene and `--front` the nearest. */
 import { dice, round } from './backdrop'
 import { curtain } from './lights'
-import { ALL, H, TAU, W, air, back, colours, down, f, glow, path, solid, vary, type Fade, type P, type Piece, type Plane, type Scene, type Set, type Stop } from './pieces'
+import { ALL, H, TAU, W, air, back, colours, down, f, glow, haze, path, solid, vary, type Fade, type P, type Piece, type Plane, type Scene, type Set, type Stop } from './pieces'
 const line = (from: number, to: number, step: number, y: (x: number) => number): P[] => Array.from({ length: Math.ceil((to - from) / step) + 1 }, (_, i) => [from + i * step, y(from + i * step)] as const)
 /** An old forest after John Bauer: tall straight stems behind each other, boulders under moss, and pale light far in between them. */
 const depth = (near: number) => `color-mix(in oklab,var(--front) ${Math.round(Math.min(1, near) * 100)}%,var(--back))`
 export function stems(t: Set): Scene {
-  const [, B, C] = colours(t), v0 = vary(t, 1), lx = Math.round(v0(1010, 420, 1240)), mist = t.shape / 100, mossy = (near: number, much: number) => `color-mix(in oklab,${B} ${much}%,${depth(near)})`, planes: Plane[] = [back([[0, depth(0.42)], [0.5, 'var(--back)'], [1, depth(0.3)]]), { up: 6, pieces: [glow(lx, 560, 640, [[0, 'var(--gleam)', 3.4], [0.35, 'var(--gleam)', 1.6], [1, 'var(--gleam)', 0]])] }]
+  const [, B, C] = colours(t), v0 = vary(t, 1), lx = Math.round(v0(1010, 420, 1240)), mist = t.shape / 100, mossy = (near: number, much: number) => `color-mix(in oklab,${B} ${much}%,${depth(near)})`, planes: Plane[] = [back([[0, depth(0.42)], [0.5, 'var(--back)'], [1, depth(0.3)]]), { up: 6, pieces: [glow(lx, 560, 640, [[0, 'var(--gleam)', 2.3], [0.35, 'var(--gleam)', 1.15], [1, 'var(--gleam)', 0]])] }]
   for (let k = 0; k < 6; k++) {
-    const near = k / 5, r = dice(401 + k * 31 + t.draw * 1009), many = Math.max(2, Math.round(([19, 14, 10, 7, 5, 3][k] * t.amount) / 6)), wide = 13 + 125 * near ** 1.7, floor = 690 + 300 * near ** 1.15, tone = 0.1 + 0.9 * near ** 0.9, gap = (W + 300) / many, pieces: Piece[] = []
+    const near = k / 5, r = dice(401 + k * 31 + t.draw * 1009), many = Math.max(2, Math.round(([19, 14, 10, 7, 5, 3][k] * t.amount) / 6)), wide = 13 + 125 * near ** 1.7, floor = 690 + 300 * near ** 1.15, tone = 0.1 + 0.72 * near ** 0.9, gap = (W + 300) / many, pieces: Piece[] = []
     let trunks = '', twigs = '', bark = '', moss = ''
     for (let i = 0; i < many; i++) {
       let x = -150 + (i + 0.2 + r() * 0.6) * gap; const w = wide * (0.7 + r() * 0.65), lean = (r() - 0.5) * 36 * (0.4 + near), p = r() * TAU
@@ -36,7 +36,7 @@ export function stems(t: Set): Scene {
     if (k === 3 || k === 4) { let f = ''; for (let i = 0; i < 26; i++) { const x = -60 + r() * 1720, y = floor + 26 + r() * 70 * near; f += round(x, y, 1.6 + r() * 2.4 * near) } pieces.push({ d: f, fill: air(k === 3 ? 'var(--gleam)' : C, 75) }) }
     // Mist over all but the nearest. The far ones share a plane, as each is another layer as large as the screen.
     if (k < 4) pieces.push({ d: `M-100 ${Math.round(floor - 330)}H1700V${Math.round(floor + 60)}H-100z`, fill: down(floor - 330, floor + 60, [[0, 'var(--back)', 0], [0.75, 'var(--back)', mist * (1.5 - near * 1.3)], [1, 'var(--back)', 0]]) })
-    if (k === 1 || k === 3) planes[planes.length - 1].pieces.push(...pieces); else planes.push({ up: 6 + 95 * near ** 1.4, pieces })
+    if (k === 1 || k === 3) planes[planes.length - 1].pieces.push(...pieces); else planes.push({ up: 6 + 95 * near ** 1.4, soft: [3, 0, 1.8, 0, 1.2, 2.6][k], pieces })
   }
   return { focus: lx - 20, planes }
 }
@@ -47,11 +47,11 @@ export function arcade(t: Set): Scene {
   const hole = (x: number, h: number, top: number, floor: number) => `M${x - h} ${floor}V${top + h}A${h} ${h} 0 0 1 ${x + h} ${top + h}V${floor}z`, xs = Array.from({ length: 2 * t.amount + 1 }, (_, i) => mx + (i - t.amount) * gap), wall = (half: number, top: number, floor: number) => 'M-300 -300V1500H2000V-300z' + xs.map(x => hole(x, half, top, floor)).join('')
   return { focus: mx, planes: [
     back([[0, solid(A, 0.9)], [0.34, solid(A, 1.7)], [0.62, solid(C, 2.5)], [0.64, solid(C, 2.5)]]),
-    { up: 6, pieces: [glow(mx, my + 60, 620, [[0, C, 2.4], [0.4, C, 0.8], [1, C, 0]]), { d: round(mx, my, sun), fill: { line: [0, my - sun, 0, my + sun], stops: [[0, solid(C, 4)], [1, solid(C, 3.4)]] } }] },
-    { up: 10, pieces: [{ d: path(line(-100, 880, 20, x => sea - Math.max(0, 74 * Math.sin((x + 160) / 330) + 14 * Math.sin(x / 60)))) + `V${sea}H-100z`, fill: solid(A, 1.7) }, { d: path(line(1240, 1700, 20, x => sea - Math.max(0, 110 * Math.sin((x - 1240) / 330) + 9 * Math.sin(x / 40)))) + `V${sea}H1240z`, fill: solid(A, 1.45) }] },
-    { up: 12, pieces: [{ d: `M-100 ${sea}H1700V1300H-100z`, fill: { line: [0, sea, 0, 1000], stops: [[0, solid(A, 1.75)], [0.5, solid(A, 1.1)], [1, solid(A, 0.6)]] } }, { d: glints, fill: air(C, 80) }] },
-    { up: 40, pieces: [{ d: wall(h * 0.925, 96, 900), holes: true, fill: { line: [0, 100, 0, 1000], stops: [[0, solid(C, 1.9)], [0.6, solid(A, 1.3)], [1, solid(A, 0.9)]] } }] },
-    { up: 46, pieces: [{ d: wall(h, 64, 930), holes: true, sunk: true, width: 1.6, stroke: { line: [0, 60, 0, 900], stops: [[0, C, 2.4], [1, C, 0.6]] }, fill: { line: [0, -100, 0, 1050], stops: [[0, solid(B, 0.12)], [0.5, solid(A, 0.42)], [1, solid(A, 0.2)]] } }] },
+    { up: 6, soft: 2.5, pieces: [glow(mx, my + 60, 620, [[0, C, 2.4], [0.4, C, 0.8], [1, C, 0]]), { d: round(mx, my, sun), fill: { line: [0, my - sun, 0, my + sun], stops: [[0, solid(C, 3.3)], [1, solid(C, 2.8)]] } }] },
+    { up: 10, soft: 2.5, pieces: [{ d: path(line(-100, 880, 20, x => sea - Math.max(0, 74 * Math.sin((x + 160) / 330) + 14 * Math.sin(x / 60)))) + `V${sea}H-100z`, fill: solid(A, 1.7) }, { d: path(line(1240, 1700, 20, x => sea - Math.max(0, 110 * Math.sin((x - 1240) / 330) + 9 * Math.sin(x / 40)))) + `V${sea}H1240z`, fill: solid(A, 1.45) }] },
+    { up: 12, soft: 1.8, pieces: [{ d: `M-100 ${sea}H1700V1300H-100z`, fill: { line: [0, sea, 0, 1000], stops: [[0, solid(A, 1.75)], [0.5, solid(A, 1.1)], [1, solid(A, 0.6)]] } }, { d: glints, fill: air(C, 48) }] },
+    { up: 40, soft: 1.6, pieces: [{ d: wall(h * 0.925, 96, 900), holes: true, fill: { line: [0, 100, 0, 1000], stops: [[0, solid(C, 1.5)], [0.6, solid(A, 1.3)], [1, solid(A, 0.9)]] } }] },
+    { up: 46, soft: 1.2, pieces: [{ d: wall(h, 64, 930), holes: true, sunk: true, width: 1.6, stroke: { line: [0, 60, 0, 900], stops: [[0, C, 1.2], [1, C, 0.3]] }, fill: { line: [0, -100, 0, 1050], stops: [[0, solid(B, 0.3)], [0.5, solid(A, 0.6)], [1, solid(A, 0.4)]] } }, haze(34)] },
   ] }
 }
 /** Fine lines side by side that twist like a ribbon. */
@@ -130,8 +130,8 @@ export function moons(t: Set): Scene {
       for (const [step, see] of [[0.09, 26], [0.055, 34], [0.02, 48], [-0.02, 66], [-0.07, 88]]) { const e = Math.max(-0.995, Math.min(0.995, to + (side ? -step : step))); dark.push({ d: `M${x} ${f(y - Q)}A${f(Q)} ${f(Q)} 0 0 ${side} ${x} ${f(y + Q)}A${f(Math.abs(e) * Q)} ${f(Q)} 0 0 ${e > 0 ? 0 : 1} ${x} ${f(y - Q)}z`, fill: air('var(--moonnight)', see) }) } }
   }
   const stars = [0, 1].map(k => Array.from({ length: k ? 26 : 190 }, () => round(+(r() * W).toFixed(0), +(r() * H).toFixed(0), +(k ? 1.3 + r() * 0.7 : 0.4 + r() * 0.7).toFixed(1))).join(''))
-  return { focus: 800, planes: [back([[0, 'var(--bg)'], [0.45, 'var(--bg)'], [1, solid(A, 0.4)]]), { up: 6, pieces: [{ d: stars[0], fill: 'var(--starfar)' }, { d: stars[1], fill: 'var(--starnear)' }] },
-    { up: 30, pieces: [...halo, ...discs, { d: seas, fill: 'var(--moonsea)' }, { d: deep, fill: 'var(--moonsea)' }, { d: rays, fill: air('var(--moonlit)', 30) }, { d: pits, fill: 'var(--moonsea)' }, { d: rims, fill: air('var(--moonlit)', 42) }, { d: bright, fill: 'var(--moonlit)' }, ...limb, ...dark] }] }
+  return { focus: 800, planes: [back([[0, 'var(--bg)'], [0.45, 'var(--bg)'], [1, solid(A, 0.4)]]), { up: 6, soft: 0.5, pieces: [{ d: stars[0], fill: 'var(--starfar)' }, { d: stars[1], fill: 'var(--starnear)' }] },
+    { up: 30, soft: 2, pieces: [...halo, ...discs, { d: seas, fill: 'var(--moonsea)' }, { d: deep, fill: 'var(--moonsea)' }, { d: rays, fill: air('var(--moonlit)', 30) }, { d: pits, fill: 'var(--moonsea)' }, { d: rims, fill: air('var(--moonlit)', 42) }, { d: bright, fill: 'var(--moonlit)' }, ...limb, ...dark, haze(60)] }] }
 }
 /** Planets with bands, seas of craters and rings, in the light of their sun. */
 export function planets(t: Set): Scene {
@@ -156,12 +156,12 @@ export function planets(t: Set): Scene {
   const r = dice(7 + t.draw * 1009), dust = [0, 1].map(k => Array.from({ length: k ? 30 : 160 }, () => round(+(r() * W).toFixed(0), +(r() * H).toFixed(0), +(k ? 1.4 + r() : 0.5 + r() * 0.8).toFixed(1))).join(''))
   const all: [number, number, string, string, 'bands' | 'craters' | 'ice', number, boolean?][] = [[2.5, 13, C, B, 'ice', 3], [1.15, 21, A, B, 'craters', 5], [2.35, 34, B, C, 'craters', 12], [0.62, 44, C, B, 'ice', 9], [1.62, 74, A, B, 'bands', 21, true], [2.5, 50, B, A, 'bands', 33]]
   return { focus: x - 60, planes: [{ up: 0, pieces: [glow(x, y, 950, [[0, B, 1.6], [1, B, 0]]), glow(150, 980, 700, [[0, C, 0.9], [1, C, 0]]), { d: dust[0], fill: air('var(--ink)', 26) }, { d: dust[1], fill: air(A, 50) }] },
-    { up: 16, pieces: arcs(Math.PI, TAU) }, { up: 20, pieces: [glow(x, y, 330, [[0, A, 3], [0.3, A, 1.4], [1, A, 0]]), { d: round(x, y, 82), fill: { round: [x, y, 84], stops: [[0, 'var(--pale)'], [0.55, solid(A, 4.2)], [1, solid(A, 3.7)]] } }] },
-    ...[[0, 1], [2, 3], [4], [5]].map((group, i): Plane => ({ up: [26, 40, 62, 74][i], pieces: [...(i ? [] : arcs(0, Math.PI)), ...group.filter(g => g < t.amount).flatMap(g => { const [a, R, ...look] = all[g]; return planet(...at(Rs[g], on(a)), R * size, ...look) })] }))] }
+    { up: 16, soft: 0.6, pieces: arcs(Math.PI, TAU) }, { up: 20, soft: 2.5, pieces: [glow(x, y, 330, [[0, A, 3], [0.3, A, 1.4], [1, A, 0]]), { d: round(x, y, 82), fill: { round: [x, y, 84], stops: [[0, 'var(--pale)'], [0.55, solid(A, 3.7)], [1, solid(A, 3.2)]] } }] },
+    ...[[0, 1], [2, 3], [4], [5]].map((group, i): Plane => ({ up: [26, 40, 62, 74][i], soft: [1.4, 1, 0.8, 1][i], pieces: [...(i ? [] : arcs(0, Math.PI)), ...group.filter(g => g < t.amount).flatMap(g => { const [a, R, ...look] = all[g]; return planet(...at(Rs[g], on(a)), R * size, ...look) }), ...(i === 3 ? [haze(38)] : [])] }))] }
 }
 /** A city by the water after sunset: what is left of the day lies behind it, and its lights in the water. */
 export function city(t: Set): Scene {
-  const [A, B, C] = colours(t), shore = 730, v0 = vary(t, 1), gx = Math.round(v0(1080, 420, 1240)), high = t.shape / 100, n = t.amount, planes: Plane[] = [back([[0, solid(B, 0.35)], [0.3, solid(A, 0.45)], [0.58, solid(A, 1.5)], [0.73, solid(C, 2.3)], [1, solid(C, 1)]]), { up: 6, pieces: [glow(gx, shore + 20, 760, [[0, C, 2.6], [0.3, A, 1.7], [1, A, 0]]), { d: round(gx, shore - 150, 92), fill: 'var(--daysun)' }] }], mirror: string[] = ['', '', '']
+  const [A, B, C] = colours(t), shore = 730, v0 = vary(t, 1), gx = Math.round(v0(1080, 420, 1240)), high = t.shape / 100, n = t.amount, planes: Plane[] = [back([[0, solid(B, 0.35)], [0.3, solid(A, 0.45)], [0.58, solid(A, 1.5)], [0.73, solid(C, 2.3)], [1, solid(C, 1)]]), { up: 6, soft: 2, pieces: [glow(gx, shore + 20, 760, [[0, C, 2.6], [0.3, A, 1.7], [1, A, 0]]), { d: round(gx, shore - 150, 92), fill: 'var(--daysun)' }] }], mirror: string[] = ['', '', '']
   for (let k = 3 - n; k < 3; k++) {
     const near = k / 2, r = dice(733 + k * 19 + t.draw * 1009), pieces: Piece[] = [], win = ['', '', ''], signs: Piece[] = []; let d = '', edge = '', x = -130
     const tone = `var(--town${k + 1})`
@@ -176,14 +176,14 @@ export function city(t: Set): Scene {
         const sx = [0, 8.5, 12.5][k], sy = [0, 11, 16][k], bw = [0, 4, 6.4][k], bh = [0, 5.4, 8][k], cols = Math.floor((w - 8) / sx), off = (w - (cols * sx - (sx - bw))) / 2, busy = 0.1 + r() * 0.3, main = r() < 0.6 ? 2 : r() < 0.5 ? 0 : 1
         for (let wy = y + 10; wy < shore - 14; wy += sy) { const all = r() < 0.05; for (let c = 0; c < cols; c++) if (all || r() < busy) win[r() < 0.86 ? main : Math.floor(r() * 3)] += `M${f(x + off + c * sx)} ${f(wy)}h${bw}v${bh}h-${bw}z` }
         mirror[main] += `M${f(x + w * (0.2 + r() * 0.5))} ${shore + 8}h${f(3 + r() * 7)}v${f(70 + r() * 190)}h-${f(3 + r() * 5)}z` }
-      if (k === 2 && r() < 0.5 && h > 150) { const c = r() < 0.5 ? A : B, sx = x + w - 15, sh = 54 + r() * 46; signs.push(glow(+f(sx + 5), +f(y + 30 + sh / 2), 70, [[0, c, 2], [1, c, 0]]), { d: `M${f(sx)} ${f(y + 30)}h10v${f(sh)}h-10z`, fill: solid(c, 4.2) }); mirror[c === A ? 0 : 1] += `M${f(sx - 2)} ${shore + 6}h14v${f(200 + r() * 60)}h-14z` }
+      if (k === 2 && r() < 0.5 && h > 150) { const c = r() < 0.5 ? A : B, sx = x + w - 15, sh = 54 + r() * 46; signs.push(glow(+f(sx + 5), +f(y + 30 + sh / 2), 70, [[0, c, 1.3], [1, c, 0]]), { d: `M${f(sx)} ${f(y + 30)}h10v${f(sh)}h-10z`, fill: solid(c, 3) }); mirror[c === A ? 0 : 1] += `M${f(sx - 2)} ${shore + 6}h14v${f(200 + r() * 60)}h-14z` }
       x += w + (r() < 0.22 ? 6 + 16 * near : 0)
     }
-    pieces.push({ d, fill: down(shore - 420, shore, [[0, tone], [1, `color-mix(in oklab,${tone} 72%,${A})`]]) }, { d: edge, stroke: air(k < 2 ? C : A, 16 + 10 * k), width: 1 }, ...win.map((q, i): Piece => ({ d: q || 'M0 0', fill: air([A, B, 'var(--lamp)'][i], 46 + 34 * near) })), ...signs)
-    planes.push({ up: 10 + 14 * k, pieces })
+    pieces.push({ d, fill: down(shore - 420, shore, [[0, tone], [1, `color-mix(in oklab,${tone} 72%,${A})`]]) }, { d: edge, stroke: air(k < 2 ? C : A, 16 + 10 * k), width: 1 }, ...win.map((q, i): Piece => ({ d: q || 'M0 0', fill: air([A, B, 'var(--lamp)'][i], 34 + 24 * near) })), ...signs)
+    planes.push({ up: 10 + 14 * k, soft: [2.4, 1.5, 0.9][k], pieces })
   }
   const r = dice(5); let ripple = ''; for (let i = 0; i < 90; i++) { const s = r() ** 0.8, yy = shore + 14 + s * 290, cx = r() * W, w = (24 + r() * 90) * (0.5 + s); ripple += `M${f(cx - w)} ${f(yy)}Q${f(cx)} ${f(yy - 1.5 - 3 * s)} ${f(cx + w)} ${f(yy)}Q${f(cx)} ${f(yy + 1.5 + 2.5 * s)} ${f(cx - w)} ${f(yy)}` }
-  planes.push({ up: 40, pieces: [{ d: `M-100 ${shore}H1700V1300H-100z`, fill: down(shore, 1000, [[0, solid(C, 1.7)], [0.25, solid(A, 1.2)], [1, 'var(--town3)']]) }, ...mirror.map((q, i): Piece => ({ d: q || 'M0 0', fill: { line: [0, shore, 0, shore + 260], stops: [[0, [A, B, 'var(--lamp)'][i], 1.9], [1, [A, B, 'var(--lamp)'][i], 0]] } })), { d: ripple, fill: 'var(--ripple)' }, { d: `M-100 ${shore - 3}H1700v7H-100z`, fill: 'var(--town3)' }] })
+  planes.push({ up: 40, soft: 1.6, pieces: [{ d: `M-100 ${shore}H1700V1300H-100z`, fill: down(shore, 1000, [[0, solid(C, 1.7)], [0.25, solid(A, 1.2)], [1, 'var(--town3)']]) }, ...mirror.map((q, i): Piece => ({ d: q || 'M0 0', fill: { line: [0, shore, 0, shore + 260], stops: [[0, [A, B, 'var(--lamp)'][i], 1.4], [1, [A, B, 'var(--lamp)'][i], 0]] } })), { d: ripple, fill: 'var(--ripple)' }, { d: `M-100 ${shore - 3}H1700v7H-100z`, fill: 'var(--town3)' }, haze(24)] })
   return { focus: 1060, planes }
 }
 /** The sunset of the 80s: a sun in slices, mountains of facets with lit edges, and a floor of lines. */
@@ -200,13 +200,13 @@ export function retro(t: Set): Scene {
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const [a, b, c, d] = [at[j][i], at[j][i + 1], at[j + 1][i], at[j + 1][i + 1]]; for (const q of i % 2 ? [[a, b, c], [b, d, c]] : [[a, b, d], [a, d, c]]) { const lean = (q[2][1] - q[0][1]) * (q[1][0] - q[0][0]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]); if (Math.abs(lean) < 20) continue
       const mx = (q[0][0] + q[1][0] + q[2][0]) / 3, facing = (mx < x ? i % 2 === 0 : i % 2 === 1) ? 1 : 0; tone[Math.min(3, facing * 2 + (r() < 0.45 ? 1 : 0))] += path(q) + 'z'; edges += path(q) + 'z' } }
     const body = path([[-150, hz], ...at[rows], [1750, hz]]) + 'z'
-    return [{ d: body, fill: 'var(--rock)' }, ...tone.map((d, i): Piece => ({ d: d || 'M0 0', fill: air([B, B, A, A][i], [6, 18, 26, 44][i]) })), { d: edges, stroke: down(hz - peaks, hz, [[0, A, 2.6], [1, B, 0.7]]), width: 1 }, { d: path(at[rows]), stroke: air(C, 85), width: 1.8 }]
+    return [{ d: body, fill: 'var(--rock)' }, ...tone.map((d, i): Piece => ({ d: d || 'M0 0', fill: air([B, B, A, A][i], [6, 18, 26, 44][i]) })), { d: edges, stroke: down(hz - peaks, hz, [[0, A, 1.3], [1, B, 0.4]]), width: 1 }, { d: path(at[rows]), stroke: air(C, 45), width: 1.6 }]
   }
   const r = dice(66), stars = Array.from({ length: 90 }, () => round(+(r() * W).toFixed(0), +(r() ** 1.4 * 480).toFixed(0), +(0.6 + r() * 1.2).toFixed(1))).join('')
   return { focus: x, planes: [back([[0, 'var(--bg)'], [0.28, solid(B, 0.9)], [0.5, solid(A, 1.5)], [0.65, solid(C, 2.4)], [0.651, solid(A, 0.6)], [1, 'var(--bg)']]), { up: 4, pieces: [{ d: stars, fill: 'var(--starlit)' }] },
-    { up: 8, pieces: [glow(x, y, 560, [[0, A, 3], [0.42, A, 1.7], [1, A, 0]]), { d: sun, fill: down(y - R, y + R, [[0, 'var(--suntop)'], [0.42, solid(C, 4.4)], [0.75, solid(A, 4.4)], [1, solid(B, 4)]]) }] },
-    { up: 13, pieces: range(12 + t.draw * 1009, 210 * high, 62, 120) }, { up: 18, pieces: range(37 + t.draw * 1009, 120 * high, 46, 210) },
-    { up: 24, pieces: [{ d: `M-100 ${hz}H1700V1300H-100z`, fill: down(hz, 1000, [[0, solid(A, 1.5)], [0.2, solid(B, 0.7)], [1, 'var(--bg)']]) }, glow(x, hz, 420, [[0, C, 1.5], [1, C, 0]]), { d: `M-100 ${hz}H1700`, stroke: { line: [0, hz, W, hz + 1], stops: [[0, A, 2], [0.67, 'var(--suntop)', 4.4], [1, A, 2]] }, width: 2.4 }, { d: rays, width: 1.5, stroke: down(hz, 1050, [[0, A, 1.6], [1, B, 2.9]]) }, { d: rungs, width: 1.6, stroke: { line: [0, hz, W, hz + 1], stops: [[0, B, 1.4], [0.66, A, 3.2], [1, B, 1.6]] } }] }] }
+    { up: 8, soft: 1.5, pieces: [glow(x, y, 560, [[0, A, 3], [0.42, A, 1.7], [1, A, 0]]), { d: sun, fill: down(y - R, y + R, [[0, 'var(--suntop)'], [0.42, solid(C, 4.4)], [0.75, solid(A, 4.4)], [1, solid(B, 4)]]) }] },
+    { up: 13, soft: 1.8, pieces: range(12 + t.draw * 1009, 210 * high, 62, 120) }, { up: 18, soft: 1.1, pieces: range(37 + t.draw * 1009, 120 * high, 46, 210) },
+    { up: 24, soft: 0.7, pieces: [{ d: `M-100 ${hz}H1700V1300H-100z`, fill: down(hz, 1000, [[0, solid(A, 1.5)], [0.2, solid(B, 0.7)], [1, 'var(--bg)']]) }, glow(x, hz, 420, [[0, C, 1.5], [1, C, 0]]), { d: `M-100 ${hz}H1700`, stroke: { line: [0, hz, W, hz + 1], stops: [[0, A, 2], [0.67, 'var(--suntop)', 4.4], [1, A, 2]] }, width: 2.4 }, { d: rays, width: 1.5, stroke: down(hz, 1050, [[0, A, 1.1], [1, B, 1.7]]) }, { d: rungs, width: 1.6, stroke: { line: [0, hz, W, hz + 1], stops: [[0, B, 0.9], [0.66, A, 2], [1, B, 1]] } }, haze(42)] }] }
 }
 /** Above the clouds at the end of the day. */
 export function clouds(t: Set): Scene {
@@ -232,34 +232,33 @@ export function slabs(t: Set): Scene {
     { up: 5, pieces: [glow(lx, hz - 40, 660, [[0, A, 3], [0.35, A, 1.3], [1, A, 0]]), glow(lx, hz - 60, 270, [[0, 'var(--glint)', 2.4], [1, 'var(--glint)', 0]])] }, { up: 9, pieces: [{ d: `M-100 ${hz}H1700`, stroke: { line: [0, hz, W, hz + 1], stops: [[0, A, 0.8], [0.69, 'var(--glint)', 4.4], [1, A, 1]] }, width: 1.8 }, { d: lines, stroke: air(A, 20), width: 1.2 }] },
     ...[[0, 0.3], [0.3, 0.6], [0.6, 0.9], [0.9, 1.1]].map(([from, to], i): Plane => ({ up: [12, 26, 40, 74][i], pieces: all.filter(q => q[5] >= from && q[5] < to).flatMap(q => slab(...q)) })).filter(p => p.pieces.length)] }
 }
-/** Young leaves, close by, with the light through them. */
+/** Under the leaves, looking up to the light: far in they are small, pale and out of focus, near they are large and dark, and mist lies between. */
 export function leaves(t: Set): Scene {
-  const [A, B] = colours(t), size = t.shape / 100, planes: Plane[] = [{ up: 0, pieces: [{ d: ALL, fill: { line: [0, 0, W, H], stops: [[0, solid(B, 0.9)], [0.5, solid(A, 0.4)], [1, solid(A, 1)]] } }, glow(1050, 260, 760, [[0, 'var(--pale)', 1.5], [0.4, A, 0.9], [1, A, 0]])] }]
-  const thicket = (seed: number, many: number, tone: string, up: number, low: number) => { const r = dice(seed); let d = ''
-    for (let i = 0; i < many; i++) { const sx = -40 + ((i + r()) / many) * 1680, an = -Math.PI / 2 + (r() - 0.5) * 0.7, long = low * (0.65 + r() * 0.6), n = 7 + Math.round(r() * 3), bend = (r() - 0.5) * 0.7, at = (s: number): P => [sx + Math.cos(an + bend * s) * long * s, 1080 + Math.sin(an + bend * s) * long * s]
-      for (let j = 0; j <= 14; j++) { const [a, b] = at(j / 14), [c, e] = at(Math.min(1, (j + 1) / 14)); d += `M${f(a - 1.6)} ${f(b)}L${f(c - 1.2)} ${f(e)}L${f(c + 1.2)} ${f(e)}L${f(a + 1.6)} ${f(b)}z` }
-      for (let j = 1; j <= n; j++) for (const side of j === n ? [0] : [-1, 1]) { const s = 0.2 + (0.8 * j) / n, [px, py] = at(s), a = an + bend * s * 1.6 + side * (0.95 - 0.3 * s), L = (52 + 56 * Math.sin(Math.PI * Math.min(0.94, s))) * (low / 520), w = L * 0.3, c = Math.cos(a), e = Math.sin(a), q = (u: number, v: number) => `${f(px + u * L * c - v * w * e)} ${f(py + u * L * e + v * w * c)}`; d += `M${q(0, 0)}C${q(0.25, -1)} ${q(0.7, -1)} ${q(1, 0)}C${q(0.7, 1)} ${q(0.25, 1)} ${q(0, 0)}z` } }
-    return { up, pieces: [{ d, fill: tone }] } }
-  planes.push(thicket(91 + t.draw * 1009, 15, solid(A, 0.95), 8, 780), thicket(37 + t.draw * 1009, 13, solid(A, 1.35), 14, 560))
-  for (let k = 0; k < 3; k++) {
-    const near = k / 2, r = dice(520 + k * 7 + t.draw * 1009), pieces: Piece[] = [], stems = ([[[1330, 1130, -1.9, 900], [420, 1130, -1.25, 760], [880, 1130, -1.6, 560], [180, 1130, -1.7, 640], [1130, 1140, -1.45, 620]], [[1660, 1060, -2.35, 860], [60, 1130, -1.05, 780], [1040, 1140, -1.45, 420], [640, 1150, -1.8, 470], [1560, -90, 2.2, 430]], [[1720, 640, -2.75, 640], [-90, 900, -0.75, 560], [1420, 1160, -2.0, 420], [-60, -70, 0.75, 430], [330, 1180, -1.3, 380]]] as [number, number, number, number][][])[k].slice(0, Math.ceil((t.amount * [5, 5, 5][k]) / 15))
-    for (const [sx, sy, an, long] of stems) {
-      const bend = (r() - 0.5) * 0.8, n = Math.round(4 + long / 230), at = (s: number): [number, number, number] => { const a = an + bend * s; return [sx + Math.cos(an + bend * s * 0.5) * long * s, sy + Math.sin(an + bend * s * 0.5) * long * s, a] }
-      const line: P[] = Array.from({ length: 25 }, (_, i) => { const [a, b] = at(i / 24); return [a, b] })
-      pieces.push({ d: path(line), stroke: solid(A, 1.7 + near), width: 3 + near * 4 })
-      // Every other leaf lies over the next, which takes a few paths a stem instead of three a leaf.
-      const [fx, fy] = at(1), along = (from: number, to: number): Fade => ({ line: [sx, sy, fx, fy], stops: [[0.1, solid(A, from)], [1, solid(A, to)]] }), sets = [0, 1].map(() => ({ lit: '', dim: '', veins: '' }))
-      for (let i = 1; i <= n; i++) for (const side of i === n ? [0] : [-1, 1]) {
-        const s = 0.16 + (0.84 * i) / n, [px, py, dir] = at(s), a = dir + side * (0.95 - 0.35 * s + r() * 0.15), L = (74 + 120 * Math.sin(Math.PI * Math.min(0.95, s * 0.8 + 0.12))) * (0.6 + near * 0.95) * size, w = L * 0.27, c = Math.cos(a), e = Math.sin(a), q = (u: number, v: number) => `${f(px + u * L * c - v * w * e)} ${f(py + u * L * e + v * w * c)}`, tip = q(1, side * 0.35)
-        const half = (v: number) => `M${q(0, 0)}C${q(0.22, v)} ${q(0.66, v * 1.02)} ${tip}Q${q(0.5, side * 0.1)} ${q(0, 0)}z`
-        const set = sets[i % 2]; set.lit += half(-1); set.dim += half(1)
-        set.veins += `M${q(0, 0)}Q${q(0.5, side * 0.1)} ${tip}`; for (const u of [0.24, 0.42, 0.6, 0.76]) for (const v of [-1, 1]) set.veins += `M${q(u, side * 0.1 * u)}Q${q(u + 0.09, v * 0.32)} ${q(u + 0.15, v * 0.52 * Math.sin(Math.PI * u) ** 0.6)}`
+  const [A, B] = colours(t), v0 = vary(t, 1), lx = Math.round(v0(1010, 420, 1200)), size = t.shape / 100, share = t.amount / 15, near = `color-mix(in oklab,${A} var(--leaf),var(--under))`, fog = `color-mix(in oklab,${A} min(100%,calc(var(--fog) * var(--much,1))),var(--bg))`, tone = (n: number) => `color-mix(in oklab,${near} ${Math.round(n * 100)}%,${fog})`
+  const planes: Plane[] = [{ up: 0, pieces: [{ d: ALL, fill: { line: [0, 0, W, H], stops: [[0, solid(B, 0.7)], [0.5, fog], [1, fog]] } }, glow(lx, 330, 900, [[0, 'var(--sunny)', 1.5], [0.4, 'var(--sunny)', 0.6], [1, 'var(--sunny)', 0]])] }]
+  for (let k = 0; k < 7; k++) {
+    // Six deep, and a last few so close that they are only shapes.
+    const n = k / 6, r = dice(520 + k * 13 + t.draw * 1009), many = Math.max(1, Math.round([15, 13, 11, 9, 7, 5, 4][k] * share)), big = [34, 50, 70, 98, 136, 188, 300][k] * size, sets = [0, 1].map(() => ({ lit: '', dim: '' })); let stalks = '', veins = ''
+    for (let i = 0; i < many; i++) {
+      // From below, and the near ones also from the sides and above, around the light.
+      const s0 = (i + 0.15 + r() * 0.7) / many, side = k > 2 && i % 3 ? (i % 3 === 1 ? -1 : 1) : 0, left = side < 0 || (!side && s0 * W < lx)
+      const [sx, sy, an] = side ? [side < 0 ? -70 : W + 70, 80 + r() * 860, side < 0 ? -0.35 + (r() - 0.5) * 1.1 : Math.PI + 0.35 + (r() - 0.5) * 1.1] : [-60 + s0 * 1720, 1090, -Math.PI / 2 + (left ? -1 : 1) * n * 0.3 + (r() - 0.5) * 0.6]
+      const long = side ? [0, 0, 0, 400, 430, 420, 330][k] * (0.7 + r() * 0.5) : [820, 730, 640, 540, 450, 380, 260][k] * (0.6 + r() * 0.6), bend = (r() - 0.5) * 0.9, pairs = Math.max(2, Math.round(long / (big * 0.62))), at = (s: number): P => [sx + Math.cos(an + bend * s * 0.5) * long * s, sy + Math.sin(an + bend * s * 0.5) * long * s]
+      stalks += path(Array.from({ length: 13 }, (_, j) => at(j / 12)))
+      for (let j = 1; j <= pairs; j++) for (const way of j === pairs ? [0] : [-1, 1]) {
+        const s = 0.12 + (0.88 * j) / pairs, [px, py] = at(s), a = an + bend * s + way * (1 - 0.35 * s + (r() - 0.5) * 0.3), L = big * (0.62 + 0.55 * Math.sin(Math.PI * Math.min(0.92, s * 0.85 + 0.1))) * (0.88 + r() * 0.24), w = L * 0.29, c = Math.cos(a), e = Math.sin(a), q = (u: number, v: number) => `${f(px + u * L * c - v * w * e)} ${f(py + u * L * e + v * w * c)}`, tip = q(1, way * 0.3)
+        const half = (v: number) => `M${q(0, 0)}C${q(0.22, v)} ${q(0.66, v * 1.02)} ${tip}Q${q(0.5, way * 0.1)} ${q(0, 0)}z`, set = sets[j % 2]
+        set.lit += half(-1); set.dim += half(1)
+        if (k > 2 && k < 6) { veins += `M${q(0, 0)}Q${q(0.5, way * 0.1)} ${tip}`; for (const u of [0.25, 0.46, 0.66]) for (const v of [-1, 1]) veins += `M${q(u, way * 0.1 * u)}Q${q(u + 0.1, v * 0.32)} ${q(u + 0.17, v * 0.5)}` }
       }
-      sets.forEach((q, i) => pieces.push({ d: q.dim, fill: along(1.1 + near * 0.3 + i * 0.2, 1.8 + near * 0.5 + i * 0.25) }, { d: q.lit, fill: along(1.5 + near * 0.5 + i * 0.2, 2.5 + near * 0.6 + i * 0.4) }, { d: q.veins, stroke: 'var(--rib)', width: 0.8 + near * 0.6 }))
     }
-    planes.push({ up: 16 + 90 * near, side: [6, -12, 20][k], pieces })
+    const lean = 0.05 + 0.05 * n, all: Fade[] = [0, 1, 2].map(j => ({ round: [lx, 330, 1150], stops: [[0, tone(Math.max(0, n * 0.92 - 0.1 - j * lean))], [1, tone(Math.min(1, n * 0.92 + 0.12 - j * lean))]] }))
+    planes.push({ up: [6, 12, 20, 34, 52, 78, 120][k], side: [4, -6, 8, -12, 16, -22, 30][k], soft: [5, 3.4, 2.2, 1.3, 1.5, 3.2, 7][k], pieces: [
+      { d: stalks, stroke: tone(n * 0.9), width: 1.6 + 5 * n }, ...sets.flatMap((q, i): Piece[] => [{ d: q.dim, fill: all[i] }, { d: q.lit, fill: all[i + 1] }]), ...(veins ? [{ d: veins, stroke: air('var(--rib)', 34), width: 0.9 + n }] : []),
+      ...(k < 5 ? [{ d: ALL, fill: down(60 + 80 * k, 1100, [[0, fog, 0], [0.4, fog, 0.3 * (1 - n)], [1, fog, 1.6 * (1 - n)]]) }] : []),
+    ] })
   }
-  return { focus: 1120, planes }
+  return { focus: lx - 20, planes }
 }
 type Cog = { x: number; y: number; m: number; teeth: number; R: number; from: number; way: number; kind: number }
 /** Clockwork: a huge old machine, in depth. Vast wheels far in, the train with wheels stacked on its axles, and large ones close by, all in haze: it is seen behind text, so nothing in it is sharp or bright.

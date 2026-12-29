@@ -8,7 +8,7 @@ export type Stop = [at: number, colour: string, see?: number]
 export type Fade = { stops: Stop[]; line?: [number, number, number, number]; own?: boolean; round?: [number, number, number] }
 export type Piece = { d: string; fill?: string | Fade; stroke?: string | Fade; width?: number; sunk?: boolean; /** Shapes inside others are holes. */ holes?: boolean }
 /** How far it goes over a long scroll: up and sideways in pixels, or turning in degrees about a point of the field. */
-export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; pieces: Piece[]; light?: Light & { colours: string[] } }
+export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; /** How far out of focus, in points of the field. */ soft?: number; pieces: Piece[]; light?: Light & { colours: string[] } }
 /** `focus` is the part a narrow screen shows: how far from the left. */
 export type Scene = { focus: number; planes: Plane[] }
 
@@ -29,3 +29,5 @@ export const back = (stops: Stop[], up = 0): Plane => ({ up, pieces: [{ d: ALL, 
 export const down = (from: number, to: number, stops: Stop[]): Fade => ({ line: [0, from, 0, to], stops })
 export const f = (n: number) => n.toFixed(1)
 export type P = readonly [number, number]
+/** Haze in the page's own colour, to put last over a scene that would draw the eye. Less of it when set stronger. */
+export const haze = (much: number): Piece => ({ d: ALL, fill: `color-mix(in oklab,var(--bg) min(90%,calc(${much}% / var(--much,1))),transparent)` })
