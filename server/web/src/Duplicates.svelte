@@ -25,9 +25,12 @@
   const sure = (g: Schemas['Group']) => (g.needs === 0 ? 'strict' : g.needs <= 4 ? 'normal' : 'loose')
   const at = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
   // Help shows an example in place of what is there.
-  const kind = $derived<Page>(demo.duplicates ? 'alike' : at)
-  let extra = $state.raw<Schemas['Extra'] | null>(null)
-  let trash = $state.raw<Schemas['Trash'] | null>(null), emptying = $state(false)
+  const kind = $derived<Page>(demo.duplicates?.at ?? at)
+  let spare = $state.raw<Schemas['Extra'] | null>(null)
+  let binned = $state.raw<Schemas['Trash'] | null>(null), certain = $state(false)
+  const extra = $derived(demo.duplicates ? demo.duplicates.extra : spare), trash = $derived(demo.duplicates ? demo.duplicates.trash : binned), emptying = $derived(demo.duplicates?.emptying ?? certain)
+  const ask = (on: boolean) => { if (demo.duplicates) demo.duplicates.emptying = on; else certain = on }
+  const turn = (to: Page) => { if (demo.duplicates) demo.duplicates.at = to; else location.hash = '#/health/duplicates/' + to }
   /** Scenes that lose their last file when the trash is emptied, of those that go in one time. */
   const alone = $derived(new Set((trash?.files ?? []).slice(0, 1000).filter(f => f.last).map(f => f.scene)).size)
   // Someone who may not change the server hears nothing of the trash.
@@ -37,8 +40,8 @@
   const bin = () => app.me?.administrator ? api.get<Schemas['Trash']>('/trash') : Promise.resolve(null)
   const say = (n: number, what: string) => `${num(n)} ${n === 1 ? 'file' : 'files'} ${what}`
   /** Moves, puts back or deletes these, and says what didn't work. */
-  const send = (path: string, files: number[], what: string, back?: string) => act(async () => {
-    emptying = false
+  const send = (path: string, files: number[], what: string, back?: string) => demo.duplicates ? tried() : act(async () => {
+    ask(false)
     const r = await api.post<Schemas['Trashed']>(path, { files }), no = r.failed
     if (no.length) problems = no.map(f => `${f.name ? `“${f.name}”` : 'A file'}: ${f.why}.`)
     return r.files.length ? { said: say(r.files.length, what), undo: back ? () => api.post(back, { files: r.files }) : null } : null
@@ -50,7 +53,7 @@
     try {
       const [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : PAGE}&offset=${more && real ? real.groups.length : 0}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()])
       if (mine !== asked) return
-      real = more && real ? { ...r, groups: [...real.groups, ...r.groups] } : r; extra = x; trash = t; wrong = ''
+      real = more && real ? { ...r, groups: [...real.groups, ...r.groups] } : r; spare = x; binned = t; wrong = ''
     } catch (e) { if (mine === asked) wrong = (e as Error).message } finally { if (mine === asked) busy = false }
   }
   const WHY: Record<Schemas['Why'], string> = { resolution: 'the highest resolution', quality: 'the most detail for its codec', smaller: 'smaller at about the same quality', filled: 'the most filled in', plays: 'the one that plays now', first: 'here first' }
@@ -71,7 +74,7 @@
   const place = (f: Schemas['DuplicateFile']) => [f.library, ...f.folder.split('/').filter(Boolean), f.name].join(' / ')
   const list = $derived(extra?.files.every(f => f.path) ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(extra.files.map(f => f.path + '\n').join('')) : '')
   /** What is shown once more, as many as there were, so that the page stays where it is. */
-  async function again() { const n = Math.min(100, Math.max(PAGE, real?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { real = r; extra = x; trash = t } }
+  async function again() { const n = Math.min(100, Math.max(PAGE, real?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { real = r; spare = x; binned = t } }
   $effect(() => { at; how; untrack(() => { real = real && { ...real, groups: [] }; read() }) })
   const about = $derived(KINDS.find(k => k[0] === kind)!)
   /** How a file compares with the one the others are held against. */
@@ -89,7 +92,7 @@
 <p class="mock dp-lead">Videos you have more than once, and which one to keep. You can make one scene of them. {trash?.on ? 'No video is deleted before you empty the trash.' : 'Your video files are never changed or deleted.'}</p>
 {#if got?.groups.length && !plain}<Help of="duplicates" title="You have some videos more than once" says="Want a quick look at how to sort them out?" />{/if}
 <div class="dp-pick">
-  <div class="seg" role="group" aria-label="Which duplicates">{#each pages as [k, name] (k)}<button aria-pressed={kind === k} class:on={kind === k} onclick={() => (location.hash = '#/health/duplicates/' + k)}>{name}{#if count(k) !== undefined}<small>{num(count(k)!)}</small>{/if}</button>{/each}</div>
+  <div class="seg" role="group" aria-label="Which duplicates">{#each pages as [k, name] (k)}<button aria-pressed={kind === k} class:on={kind === k} onclick={() => turn(k)}>{name}{#if count(k) !== undefined}<small>{num(count(k)!)}</small>{/if}</button>{/each}</div>
   {#if kind === 'alike' || kind === 'other_length'}<div class="seg dp-how" role="group" aria-label="How alike">{#each HOW as [h, name] (h)}<button aria-pressed={how === h} class:on={how === h} onclick={() => (how = h)}>{name}</button>{/each}</div>{/if}
 </div>
 <p class="mock dp-about">{about[2]}{#if how !== 'all' && (kind === 'alike' || kind === 'other_length')}{' '}{how === 'strict' && kind === 'alike' ? 'Only the same pictures at the same length.' : HOW.find(h => h[0] === how)![2]}{/if}{#if (kind === 'alike' || kind === 'other_length') && got?.unknown}{' '}{num(got.unknown)} {got.unknown === 1 ? 'file has' : 'files have'} no usable fingerprint of {got.unknown === 1 ? 'its' : 'their'} pictures, so {got.unknown === 1 ? 'it' : 'they'} can’t be compared this way.{/if}</p>
@@ -117,7 +120,7 @@
 {#if kind === 'trash' && trash?.files.length}
   <section class="dp-group" aria-label="Files in the trash">
     <div class="dp-top"><h2>{num(trash.files.length)} {trash.files.length === 1 ? 'file' : 'files'}<small>Emptying the trash frees {bytes(trash.size)}</small></h2>
-      <span class="dp-acts">{#if emptying}<button class="do" disabled={busy} onclick={() => (emptying = false)}>Cancel</button><button class="do danger" disabled={busy} onclick={() => send('/trash/empty', trash!.files.slice(0, 1000).map(x => x.id), 'deleted for good')}>Delete {say(Math.min(1000, trash.files.length), 'for good')}</button>{:else}<button class="do" disabled={busy} onclick={() => (emptying = true)}>Empty the trash…</button>{/if}</span></div>
+      <span class="dp-acts">{#if emptying}<button class="do" disabled={busy} onclick={() => ask(false)}>Cancel</button><button class="do danger" disabled={busy} onclick={() => send('/trash/empty', trash!.files.slice(0, 1000).map(x => x.id), 'deleted for good')}>Delete {say(Math.min(1000, trash.files.length), 'for good')}</button>{:else}<button class="do" disabled={busy} onclick={() => ask(true)}>Empty the trash…</button>{/if}</span></div>
     {#if emptying}<p class="mock" role="status">They are deleted from the disk. This can’t be undone.{#if alone}{' '}<b>{num(alone)} {alone === 1 ? 'scene has' : 'scenes have'} no other file.</b> {alone === 1 ? 'It keeps its' : 'They keep their'} details, without a video.{/if}</p>{/if}
     <ul class="dp-can">{#each trash.files as x (x.id)}<li>{#if x.title}<a class="dp-title" href="#/scene/{x.scene}">{x.title}</a>{/if}<p><b>{bytes(x.size)}</b><b>moved {ago(x.at)}</b>{#if x.reason}<b>{REASONS[x.reason][0]}</b>{/if}</p><small class="dp-path">{x.path}</small><button class="do" disabled={busy} aria-label="Put {x.name} back" onclick={() => send('/trash/restore', [x.id], 'put back')}>Put back</button></li>{/each}</ul>
   </section>{/if}

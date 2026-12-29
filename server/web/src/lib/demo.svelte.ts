@@ -2,7 +2,7 @@ import { api, type Schemas } from './api'
 type Card = Schemas['Card']
 type Shown = {
   /** New scenes, as if one of one's own had just come in */ matching: { all: Schemas['NewScenes']; pick: number; own: boolean; pictures: Record<number, string> } | null
-  /** Duplicates, as if there was a smaller copy of one */ duplicates: { got: Schemas['Duplicates']; said: string } | null
+  /** Duplicates, as if there was a smaller copy of one */ duplicates: { at: 'same' | 'alike' | 'other_length' | 'extra' | 'trash'; got: Schemas['Duplicates']; said: string; extra: Schemas['Extra']; /** Only for administrators */ trash: Schemas['Trash'] | null; emptying: boolean } | null
   /** The moments of a scene, with some that aren't there */ moments: Schemas['Moment'][] | null
   /** The window that adds a moment is open, at this time and with this tag */ adding: { at: number; tag: number | null } | null
 }
@@ -28,7 +28,7 @@ export async function matching(): Promise<Matching | null> {
   if (!two) return null
   const [it, other] = two
   const match = (c: Card, id: number, why: string, known: boolean): Schemas['Candidate'] => ({
-    id, title: c.title, studio: c.studio?.name, date: c.date, duration: c.duration, has_picture: true, service: 'StashDB', sure: false, why, new_tags: [], other_tags: 0, tags: [], more: {} as Schemas['More'],
+    id, title: c.title, studio: c.studio?.name, date: c.date, duration: c.duration, has_picture: true, service: 'StashDB', sure: false, why, pictures: [], new_tags: [], other_tags: 0, tags: [], more: {} as Schemas['More'],
     performers: c.performers.map((p, i) => ({ id: String(p.id), name: p.name, state: i || known ? 'here' : 'unclear', here: [p] }) as unknown as Schemas['Somebody']),
   })
   return { it, off: Math.abs(it.duration! - other.duration!), show({ wrong = false, own = false, known = false, done = false }) {
@@ -39,8 +39,10 @@ export async function matching(): Promise<Matching | null> {
   } }
 }
 
-export type Twice = { it: Card; show(o?: { done?: boolean }): void }
-export async function duplicates(): Promise<Twice | null> {
+/** How far the example is: two scenes, one with a file too many, or that file is in the trash. */
+type Far = 'two' | 'one' | 'trash'
+export type Twice = { it: Card; /** Whether whoever looks may use the trash, and whether it is turned on */ trash: 'on' | 'off' | null; show(far?: Far, at?: 'alike' | 'extra' | 'trash', o?: { said?: boolean; emptying?: boolean }): void }
+export async function duplicates(administrator: boolean): Promise<Twice | null> {
   try {
     const it = (await page(60)).find(c => c.cover && !c.missing && (c.height ?? 0) >= 720)
     const f = it && (await api.get<Schemas['Scene']>('/scenes/' + it.id)).file
@@ -49,7 +51,17 @@ export async function duplicates(): Promise<Twice | null> {
     const file = (id: number, more: Partial<Schemas['DuplicateFile']>): Schemas['DuplicateFile'] => ({ id, name, folder: '', library: '', plays: true, same: id, size: f.size, height: f.height, width: f.width, duration: it.duration, video_codec: f.video_codec, audio_codec: f.audio_codec, bit_rate: f.bit_rate, ...more })
     const keep = file(EXAMPLE, { library: 'Videos' }), copy = file(EXAMPLE - 1, { library: 'Videos', folder: 'Downloads', name: named(it, lines), size, height: lines, width: Math.round((f.width ?? 0) * small), bit_rate: f.bit_rate && Math.round(f.bit_rate * small * small), apart: 2 })
     const group: Schemas['Group'] = { against: keep.id, keep: keep.id, into: it.id, extra: size, needs: 2, why: ['resolution', 'filled'], scenes: [{ scene: it, files: [keep] }, { scene: { ...it, id: EXAMPLE, title: copy.name, studio: null, date: null, performers: [] }, files: [copy] }] }
-    return { it, show: ({ done = false } = {}) => { demo.duplicates = { said: done ? `2 scenes are one now: ${it.title}` : '', got: { same: 0, alike: done ? 0 : 1, other_length: 0, left: 0, unknown: 0, groups: done ? [] : [group] } } } }
+    // Whoever may use the trash sees how, even if it isn't turned on yet.
+    const bin = administrator ? await api.get<Schemas['Trash']>('/trash').catch(() => null) : null
+    const spare: Schemas['ExtraFile'] = { file: copy, keep: name, scene: it.id, title: it.title }, gone: Schemas['InTrash'] = { at: Math.floor(Date.now() / 1000), id: copy.id, name: copy.name, path: `Videos/Downloads/${copy.name}`, scene: it.id, size, title: it.title, last: false }
+    return { it, trash: bin && (bin.on ? 'on' : 'off'), show(far = 'two', at = 'alike', { said = false, emptying = false } = {}) {
+      const two = far === 'two', binned = far === 'trash'
+      demo.duplicates = {
+        at, emptying, said: !said ? '' : binned ? '1 file moved to the trash' : `2 scenes are one now: ${it.title}`,
+        got: { same: 0, alike: two ? 1 : 0, other_length: 0, left: 0, unknown: 0, groups: two && at === 'alike' ? [group] : [] },
+        extra: far === 'one' ? { size, files: [spare] } : { size: 0, files: [] }, trash: bin && { on: true, size: binned ? size : 0, files: binned ? [gone] : [] },
+      }
+    } }
   } catch { return null }
 }
 

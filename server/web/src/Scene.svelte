@@ -10,7 +10,7 @@
   import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
-  import { api, poster, type Schemas } from './lib/api'
+  import { api, only, poster, type Schemas } from './lib/api'
   import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
   import { ask } from './lib/pages'
@@ -76,8 +76,13 @@
   // Adding a moment starts where the video is; the video waits meanwhile.
   let marking = $state<{ id?: number; at: number; first?: number[] } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
   // Help shows an example among them, also on the line.
-  const moments = $derived(demo.moments ?? s?.moments_list ?? []); let shown1 = false
-  $effect(() => { const l = demo.moments, v = view; untrack(() => { if (v && s && (l || shown1)) { v.marks(l ?? s.moments_list); shown1 = !!l } }) })
+  const moments = $derived(demo.moments ?? s?.moments_list ?? []); let shown1 = false, was: { at: number; paused: boolean } | null = null
+  $effect(() => { const l = demo.moments, v = view; untrack(() => { if (v && s && (l || shown1)) {
+    v.marks(l ?? s.moments_list); shown1 = !!l
+    // Afterwards the video is where it was, as trying the example isn't watching.
+    if (l) was ??= { at: v.video.currentTime, paused: v.video.paused }
+    else if (was) { if (was.paused) v.video.pause(); v.video.currentTime = was.at; was = null }
+  } }) })
   function mark(id?: number) { if (demo.moments) { if (!id) { demo.adding = { at: view?.video.currentTime ?? 0, tag: null }; tried() } return } const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
   // A quick one asks only for its tag, and the video goes on afterwards if it was playing.
   let quick = $state<{ at: number; playing: boolean } | null>(null)
@@ -102,7 +107,8 @@
     box.prepend(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, silent = () => {}, saved = Promise.resolve()
     const tell = (last = false) => {
-      if (!watched && !last || started && !watched) return
+      // What was watched before help opened is told after it.
+      if (only.looking || !watched && !last || started && !watched) return
       // A short look from the start doesn't lose where one was.
       if (started && x.my.resume_at > 0 && watched < 10) return
       p.resume(null)
@@ -110,7 +116,7 @@
       watched = 0; started = false
       saved = api.post('/me/plays', b, last).then(() => {}, () => {})
     }
-    const clock = setInterval(() => { const n = performance.now(); if (!v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
+    const clock = setInterval(() => { const n = performance.now(); if (!only.looking && !v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
     at = performance.now()
     v.addEventListener('pause', () => tell())
     // Only while going through a collection: elsewhere a scene that ends has simply ended.

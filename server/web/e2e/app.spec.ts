@@ -22,7 +22,7 @@ test('the review tour guides you through live pages and returns to Settings', as
 
 /** What help presses on the way to its next step has been pressed. */
 const arrived = (page: Page) => expect(page.locator('.tour.busy')).toHaveCount(0, { timeout: 60_000 })
-for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 6]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 9]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
   // Without the presses in between, which have a test of their own.
   test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
   const box = page.locator('.tour .tip3')
@@ -63,12 +63,16 @@ test('help shows its examples live, and whatever is pressed there changes nothin
   await page.locator('.whois').getByRole('button').first().click(); await next()
   await at('This is the one'); await press('Yes, use it'); await at('All filled in'); await expect(page.locator('.newp>.strip')).toContainText('1 scene filled in'); await next()
   await expect(page.locator('.iti .lookup')).toBeInViewport(); await expect(page.locator('.iti .lookup input')).not.toHaveValue(''); await page.locator('.iti .lookup .do').click(); await at('Found it'); await next(); await expect(tour).toHaveCount(0); await expect(file.filter({ hasText: name })).toHaveCount(0)
-  await start('Duplicates'); await at('One video, two files'); await expect(page.locator('.dp-group')).toHaveCount(1); await noSideScroll(page); await next(); await next()
-  await press('Make one scene'); await at('One scene now'); await expect(page.locator('.dp-group')).toHaveCount(0); await next(); await next(); await next(); await expect(tour).toHaveCount(0); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toHaveCount(0)
-  await start('Moments'); await at('A moment is a time'); await expect(page.locator('.player')).not.toContainText('only an example'); const all = page.locator('.marks .mk'), n = await all.count(); await next(); await next()
+  await start('Duplicates'); await at('One video, two files'); await expect(page.locator('.dp-group')).toHaveCount(1); await noSideScroll(page); await next(); await next(); await next()
+  await press('Make one scene'); await at('One scene now'); await expect(page.locator('.dp-group')).toHaveCount(0); await next()
+  await at('Remove the one'); await expect(page.locator('.dp-can li')).toContainText('Downloads'); await noSideScroll(page); await page.locator('.dp-can').getByRole('button', { name: 'to the trash' }).click(); await at('It waits in the trash'); await expect(page.locator('.dp-can li')).toContainText('moved'); await next()
+  await at('Gone for good'); await expect(page.locator('.dp-acts')).toContainText('Delete 1 file for good'); await next(); await at('More than one kind'); await expect(page.locator('.dp-can')).toHaveCount(0); await next(); await expect(tour).toHaveCount(0); await expect(page).toHaveURL(/duplicates\/same$/); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toHaveCount(0)
+  await start('Moments'); await at('A moment is a time'); const v = page.locator('.player video'), was = await v.evaluate((x: HTMLVideoElement) => x.currentTime); await expect(page.locator('.player')).not.toContainText('only an example'); const all = page.locator('.marks .mk'), n = await all.count(); await next(); await next()
   await page.locator('.marks').getByRole('button', { name: 'Add a moment' }).click(); const box = page.locator('dialog.medit'); await at('Say what it is'); await expect(box).toBeVisible(); await expect(box.locator('.ec')).toHaveCount(0); await next()
   await at('And save it'); await expect(box.locator('.ec')).toHaveCount(1); const tag = (await box.locator('.ec>span').textContent())!; await box.getByRole('button', { name: 'Save' }).click(); await at('There it is'); await expect(box).toHaveCount(0); await expect(all).toHaveCount(n + 1); await expect(page.locator('.marks .example')).toContainText(tag); await next(); await next()
   await expect(tour).toHaveCount(0); await expect(page.locator('.marks .example')).toHaveCount(0)
+  // The video is back where it was, and trying the example wasn't watching it.
+  await expect.poll(() => v.evaluate((x: HTMLVideoElement) => [x.paused, Math.round(x.currentTime)])).toEqual([true, Math.round(was)])
   expect(sent).toEqual([])
 })
 test('help presses what one would press, and a second press does not wait for it', async ({ page }) => {
