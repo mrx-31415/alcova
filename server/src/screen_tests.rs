@@ -376,6 +376,15 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
         (page.replace("\"with\"", "\"key\": \"class\", \"with\""), api.clone(), "groups[].choices[].class"), (page.replace("\"review\",\n", "\"explore\",\n"), api.clone(), "of the shape review"), (page.replace("{\"kind\": \"$kind\"}", "{\"kind\": \"$other\"}"), api.clone(), "There is no value $other")] {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }
+    // One order can need another of the list, to find what looks like both.
+    let with = |a: Value| { let mut p: Value = serde_json::from_str(&page).unwrap(); p["main"][0]["against"] = a; p.to_string() };
+    let a = json!({"by": "last", "is": true, "ask": "things", "list": "things", "id": "choice", "name": "name", "field": "apart", "send": "against"});
+    let takes = { let mut v: Value = serde_json::from_str(&api).unwrap(); let q = if v["requests"].is_object() { &mut v["requests"] } else { &mut v }; q["next"]["in"]["properties"]["against"] = json!({"type": "string", "maxLength": 64}); v.to_string() };
+    assert_eq!(read(&with(a.clone()), &takes), Ok(4));
+    let other = |k: &str, v: Value| { let mut b = a.clone(); b[k] = v; with(b) };
+    for (p, api, why) in [(with(a.clone()), &api, "next doesn't take against"), (other("by", json!("kind")), &takes, "kind doesn't go with next"), (other("is", json!("odd")), &takes, "none of the choices"), (other("send", json!("tags")), &takes, "tags goes with next already"), (other("field", json!("none")), &takes, "things"), (other("ask", json!("halt")), &takes, "no request halt")] {
+        let e = read(&p, api).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
+    }
     // The same for a page of an exam.
     let exam = std::fs::read_to_string(t.path().join("exam.json")).unwrap();
     std::fs::write(t.path().join("sort.json"), &page).unwrap();

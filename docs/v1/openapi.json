@@ -18406,6 +18406,60 @@
           }
         }
       },
+      "ReviewAgainst": {
+        "type": "object",
+        "description": "A choice of a review that needs another of the same list: one that can't be so together with what is asked about, to find what looks like both.",
+        "required": [
+          "by",
+          "is",
+          "ask",
+          "list",
+          "id",
+          "name",
+          "field",
+          "send"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request for the list, asked with `{}`",
+            "example": "classes"
+          },
+          "by": {
+            "type": "string",
+            "description": "What of `next_with` it goes with",
+            "example": "order"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each has the ids of those it can't be together with",
+            "example": "apart"
+          },
+          "id": {
+            "type": "string",
+            "example": "class"
+          },
+          "is": {
+            "type": "string",
+            "description": "And at which value",
+            "example": "peers"
+          },
+          "list": {
+            "type": "string",
+            "example": "classes"
+          },
+          "name": {
+            "type": "string",
+            "example": "name"
+          },
+          "send": {
+            "type": "string",
+            "description": "Where `next` takes the other one",
+            "example": "against"
+          }
+        },
+        "additionalProperties": false
+      },
       "ReviewRequests": {
         "type": "object",
         "description": "The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives.",
@@ -20028,6 +20082,17 @@
               "block"
             ],
             "properties": {
+              "against": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewAgainst",
+                    "description": "With what is chosen now, `next` also needs another of the list"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "ask": {
                 "$ref": "#/components/schemas/ReviewRequests"
               },

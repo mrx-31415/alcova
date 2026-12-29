@@ -125,6 +125,11 @@ struct Exams { /** Every time it learned, and every exam */ list: String, /** Be
 #[serde(deny_unknown_fields)]
 #[schema(as = CompareRequests)]
 struct Compares { /** Chooses the pictures, or gives the comparison that was begun */ start: String, next: String, answer: String, undo: String, result: String }
+/// A choice of a review that needs another of the same list: one that can't be so together with what is asked about, to find what looks like both.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = ReviewAgainst)]
+struct Against { /** What of `next_with` it goes with */ #[schema(example = "order")] by: String, /** And at which value */ #[schema(value_type = String, example = "peers")] is: Value, /** The request for the list, asked with `{}` */ #[schema(example = "classes")] ask: String, #[schema(example = "classes")] list: String, #[schema(example = "class")] id: String, #[schema(example = "name")] name: String, /** Where each has the ids of those it can't be together with */ #[schema(example = "apart")] field: String, /** Where `next` takes the other one */ #[schema(example = "against")] send: String }
 /// How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -157,7 +162,7 @@ enum Block {
     Moments { of: String, #[serde(default)] more: Vec<Action> },
     Scenes { of: String },
     Pick { title: String, of: String },
-    Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String>, /** Choices that only go with `next`, such as an order */ #[serde(default)] next_with: BTreeMap<String, String>, #[serde(default)] start: Option<Start>, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(default)] tally: Option<String> },
+    Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String>, /** Choices that only go with `next`, such as an order */ #[serde(default)] next_with: BTreeMap<String, String>, #[serde(default)] against: Option<Against>, #[serde(default)] start: Option<Start>, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(default)] tally: Option<String> },
     List { title: String, of: String, #[serde(default)] opens: Option<Opens> },
     Exam { ask: Exams, #[serde(default = "choice")] key: String, with: BTreeMap<String, String> },
     Answers { ask: Given, #[serde(default = "choice")] key: String, with: BTreeMap<String, String>, /** Where the answer to `list` has them */ at: String, /** The words to look at, one at a time */ says: Vec<String>, /** Goes with `list` as `order` */ #[serde(default)] order: Option<String> },
@@ -253,7 +258,7 @@ impl Screen {
                     for w in says { line("A word", w, 1, 20)?; }
                     if let Some(o) = order { ensure!(matches!(self.kind(o)?, Kind::Choice { .. }), "{o} isn't a choice"); }
                 }
-                Block::Review { with, next_with, start, .. } => {
+                Block::Review { with, next_with, start, against, .. } => {
                     if let Some(s) = start {
                         let short = |t: &String| !t.trim().is_empty() && t.chars().count() <= 90 && !t.chars().any(char::is_control);
                         ensure!(!s.first.is_empty() && s.names.len() <= 10 && s.names.values().chain(&s.say).all(short), "The start of a review needs names of one short line, and which come first");
@@ -263,6 +268,11 @@ impl Screen {
                     ensure!(self.shape == Shape::Review && self.main.len() == 1, "A review is a page of its own, of the shape review");
                     for v in with.values() { ensure!(matches!(self.kind(v)?, Kind::Listed(_)), "{v} isn't chosen from a list"); }
                     for (k, v) in next_with { ensure!(matches!(self.kind(v)?, Kind::Choice { .. }), "{v} isn't a choice"); ensure!(!with.contains_key(k), "{k} goes with every request already"); }
+                    if let Some(a) = against {
+                        let all = match next_with.get(&a.by).map(|v| self.kind(v)).transpose()? { Some(Kind::Choice { of, .. }) => of, _ => bail!("{} doesn't go with next", a.by) };
+                        ensure!(all.iter().any(|c| c.value == a.is), "{} is none of the choices of {}", a.is, a.by);
+                        ensure!(!with.contains_key(&a.send) && !next_with.contains_key(&a.send) && start.as_ref().and_then(|s| s.tags.as_ref()) != Some(&a.send), "{} goes with next already", a.send);
+                    }
                 }
             }
         }
@@ -336,11 +346,15 @@ impl Screen {
                 }
                 continue
             }
-            let Block::Review { ask, key, with, next_with, start, tally } = b else { continue };
+            let Block::Review { ask, key, with, next_with, start, tally, against } = b else { continue };
             let also: Vec<&str> = with.keys().map(String::as_str).collect();
             let takes = |n: &str, own: &[&str]| has(n, get(n)?.takes(&[own, &also[..]].concat()));
             takes(&ask.next, &[&["count", "waiting"], &next_with.keys().chain(start.iter().filter_map(|s| s.tags.as_ref())).map(String::as_str).collect::<Vec<_>>()[..]].concat())?;
             if let Some(s) = start { has(&ask.next, get(&ask.next)?.may_give(&std::iter::once(&s.mode).chain(&s.tags).map(String::as_str).collect::<Vec<_>>()))?; } has(&ask.next, get(&ask.next)?.gives(&["items[].views[].scene", "items[].views[].at"]))?;
+            if let Some(a) = against {
+                takes(&ask.next, &[&a.send])?; has(&a.ask, get(&a.ask)?.takes(&[]))?;
+                has(&a.ask, get(&a.ask)?.gives(&[&a.id, &a.name].map(|f| format!("{}[].{f}", a.list)).iter().map(String::as_str).collect::<Vec<_>>()))?; has(&a.ask, get(&a.ask)?.may_give(&[&format!("{}[].{}", a.list, a.field)]))?;
+            }
             takes(&ask.choices, &[])?; has(&ask.choices, get(&ask.choices)?.gives(&[&format!("groups[].choices[].{key}"), "groups[].choices[].name", "groups[].name", "sets[].name", "sets[].says"]))?;
             takes(&ask.save, &["request", "scene", "at", "says", "revision"])?;
             if let Some(t) = tally {
@@ -469,7 +483,7 @@ enum ShownBlock {
     /// What someone answered before about one thing, as pictures. The client asks the plugin itself
     Answers { id: String, ask: Given, /** How a choice's id is called */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Where the answer to `list` has them */ #[schema(example = "ratings")] at: String, /** The words to look at, one at a time */ #[schema(example = json!(["yes", "no"]))] says: Vec<String>, #[serde(skip_serializing_if = "Option::is_none")] order: Option<Ordered>, /** Nothing was chosen yet, so there is nothing to show */ waits: bool },
     /// Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`
-    Review { id: String, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(skip_serializing_if = "Option::is_none")] #[schema(example = "tally")] tally: Option<String>, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Goes with `next` only. Another value means other pictures */ #[schema(value_type = Object)] next_with: BTreeMap<String, Value>, /** Something has to be chosen above first */ waits: bool, #[serde(skip_serializing_if = "Option::is_none")] start: Option<Start> },
+    Review { id: String, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(skip_serializing_if = "Option::is_none")] #[schema(example = "tally")] tally: Option<String>, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Goes with `next` only. Another value means other pictures */ #[schema(value_type = Object)] next_with: BTreeMap<String, Value>, /** Something has to be chosen above first */ waits: bool, #[serde(skip_serializing_if = "Option::is_none")] start: Option<Start>, /** With what is chosen now, `next` also needs another of the list */ #[serde(skip_serializing_if = "Option::is_none")] against: Option<Against> },
 }
 /// The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order`
 #[derive(Serialize, ToSchema)]
@@ -659,10 +673,10 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                     Block::Moments { of, more } if draws("scenes") => ShownBlock::Scenes(things(id, of, more)?),
                     Block::Scenes { of } if draws("scenes") => ShownBlock::Scenes(things(id, of, &[])?),
                     Block::Pick { title, of } if draws("pick") => { let Kind::Listed(l) = s.kind(of)? else { bail!("{of} isn't chosen from a list") }; ShownBlock::Pick { id, title: title.clone(), value: of[1..].into(), from: l.clone(), now: c.listed.get(&of[1..]).cloned() } }
-                    Block::Review { ask, key, with, next_with, start, tally } if draws("review") => {
+                    Block::Review { ask, key, with, next_with, start, tally, against } if draws("review") => {
                         let with: BTreeMap<String, Option<String>> = with.iter().map(|(k, v)| (k.clone(), c.listed.get(&v[1..]).cloned())).collect();
-                        let next_with = next_with.iter().map(|(k, v)| Ok((k.clone(), match s.kind(v)? { Kind::Choice { of, .. } => of[c.picks[&v[1..]]].value.clone(), _ => bail!("{v} isn't a choice") }))).collect::<Result<_>>()?;
-                        ShownBlock::Review { id, next_with, tally: tally.clone(), start: start.clone(), ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
+                        let next_with = next_with.iter().map(|(k, v)| Ok((k.clone(), match s.kind(v)? { Kind::Choice { of, .. } => of[c.picks[&v[1..]]].value.clone(), _ => bail!("{v} isn't a choice") }))).collect::<Result<BTreeMap<_, _>>>()?;
+                        ShownBlock::Review { id, against: against.clone().filter(|a| next_with.get(&a.by) == Some(&a.is)), next_with, tally: tally.clone(), start: start.clone(), ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
                     }
                     Block::List { title, of, opens } if draws("list") => { let Kind::Listed(l) = s.kind(of)? else { bail!("{of} isn't chosen from a list") }; ShownBlock::List { id, title: title.clone(), value: of[1..].into(), from: l.clone(), now: c.listed.get(&of[1..]).cloned(), opens: opens.clone() } }
                     Block::Exam { ask, key, with } if draws("exam") => {

@@ -6281,6 +6281,40 @@ export interface components {
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
         };
+        /** @description A choice of a review that needs another of the same list: one that can't be so together with what is asked about, to find what looks like both. */
+        ReviewAgainst: {
+            /**
+             * @description The request for the list, asked with `{}`
+             * @example classes
+             */
+            ask: string;
+            /**
+             * @description What of `next_with` it goes with
+             * @example order
+             */
+            by: string;
+            /**
+             * @description Where each has the ids of those it can't be together with
+             * @example apart
+             */
+            field: string;
+            /** @example class */
+            id: string;
+            /**
+             * @description And at which value
+             * @example peers
+             */
+            is: string;
+            /** @example classes */
+            list: string;
+            /** @example name */
+            name: string;
+            /**
+             * @description Where `next` takes the other one
+             * @example against
+             */
+            send: string;
+        };
         /** @description The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives. */
         ReviewRequests: {
             /** @description What can be said about each */
@@ -6833,6 +6867,7 @@ export interface components {
                 [key: string]: string;
             };
         } | {
+            against?: components["schemas"]["ReviewAgainst"] | null;
             ask: components["schemas"]["ReviewRequests"];
             /** @enum {string} */
             block: "review";

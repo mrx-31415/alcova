@@ -16,6 +16,19 @@
    * was said is sent behind it, and comes back when that fails. */
   let { plugin, block }: { plugin: string; block: Extract<Block, { block: 'review' }> } = $props()
   const ask = <T,>(name: string, input: object) => api.post<T>(`/plugins/${plugin}/api/${name}`, input)
+  // Another of the list that can't be so together with this one, for an order that finds what looks like both. The only one goes without asking.
+  const need = $derived(block.against), needs = $derived(need ? `${plugin} ${need.ask} ${JSON.stringify(block.with)}` : '')
+  let others = $state.raw<{ of: string; all: { id: string; name: string }[]; wrong?: string } | undefined>(), other = $state('')
+  const could = $derived(need && others?.of === needs ? others : undefined), against = $derived(could?.all.find(o => o.id === other) ?? could?.all[0])
+  $effect(() => { const n = needs; if (n) untrack(() => find(n)) })
+  async function find(of: string) {
+    const n = need!, id = block.with[block.key], text = (x: unknown) => String(x ?? '')
+    try {
+      const all = ((await ask<Record<string, unknown>>(n.ask, {}))[n.list] ?? []) as Record<string, unknown>[], mine = (all.find(x => x[n.id] === id)?.[n.field] ?? []) as string[]
+      if (of === needs) others = { of, all: all.filter(x => mine.includes(text(x[n.id]))).map(x => ({ id: text(x[n.id]), name: text(x[n.name]) })) }
+    } catch (e) { if (of === needs) others = { of, all: [], wrong: (e as Error).message } }
+  }
+  const waits = $derived(block.waits || (!!need && !against))
   const more = $derived(JSON.stringify(block.with)), store = $derived(`review/${app.me?.id}/${plugin}/${block.ask.save}`)
   let queue = $state.raw<Item[]>([]), view = $state(0), says = $state.raw<Says>({}), keep = $state(false), group = $state(0)
   let groups = $state.raw<Group[]>([]), packs = $state.raw<Pack[]>([]), wrong = $state(''), stuck = $state(''), seen = $state(''), broken = $state('')
@@ -107,13 +120,13 @@
   $effect(() => { const s = store; untrack(() => { try { jobs = left(localStorage.getItem(s)) } catch { jobs = [] } if (jobs.length) send() }) })
   // What to look at and what can be said, again when something else is chosen above.
   // By its text: a new address with the same in it is not something else.
-  const about = $derived(`${plugin} ${more} ${JSON.stringify(block.next_with ?? {})}`)
+  const about = $derived(`${plugin} ${more} ${JSON.stringify(block.next_with ?? {})} ${need ? (against?.id ?? '-') : ''}`)
   $effect(() => { void about; untrack(begin) })
   async function begin() {
     const was = about; run++
     how = ''; hints = []; own = undefined; picking = better = false
     queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; places = []; tally = undefined; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined
-    if (block.waits) return
+    if (waits) return
     fill()
     try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (was === about) { told(c); groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (was === about) wrong = (e as Error).message }
   }
@@ -121,11 +134,11 @@
   function look(tags: number[]) { run++; own = tags; picking = loading = ended = better = false; queue = []; says = {}; view = 0; wrong = ''; checking = undefined; fill() }
   const AGAIN = 4
   async function fill() {
-    if (loading || block.waits) return
+    if (loading || waits) return
     const mine = run, instead = better, waiting = [...(instead ? queue.slice(0, 1) : queue).map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
     loading = true
     try {
-      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking } & Record<string, unknown>>(block.ask.next, { ...block.with, ...block.next_with, ...(start?.tags && own ? { [start.tags]: own } : {}), count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
+      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking } & Record<string, unknown>>(block.ask.next, { ...block.with, ...block.next_with, ...(need && against ? { [need.send]: against.id } : {}), ...(start?.tags && own ? { [start.tags]: own } : {}), count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
       if (mine !== run) return
       if (start) { how = String(r[start.mode] ?? ''); if (start.tags) hints = (r[start.tags] as number[] | undefined) ?? [] }
       // Better ones take the place of what waited. The one being looked at stays.
@@ -140,7 +153,7 @@
   // The first look can take longer than a plugin may, as when the index was just made larger. What it read by then is kept, so asking again helps.
   let tries = $state(0)
   $effect(() => { if (!unavailable) tries = 0 })
-  $effect(() => { if (!unavailable || !ended || tries >= AGAIN || block.waits) return; const t = setTimeout(() => { tries++; ended = false }, 1500); return () => clearTimeout(t) })
+  $effect(() => { if (!unavailable || !ended || tries >= AGAIN || waits) return; const t = setTimeout(() => { tries++; ended = false }, 1500); return () => clearTimeout(t) })
   // With enough to look at it isn't asked on, and the checking stops by itself.
   $effect(() => { if (ended || !(better || ((checking?.left || soon(how)) && queue.length < 4))) return; const t = setInterval(() => { if (!document.hidden) fill() }, 2000); return () => clearInterval(t) })
   // The next pictures, once the one to look at is there: it goes first.
@@ -210,13 +223,15 @@
 <svelte:window onkeydown={key} ononline={() => { if (jobs.length) send() }} />
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if stuck}<p class="wrong stuck" role="alert"><span>{jobs.length === 1 ? 'One answer isn’t' : `${jobs.length} answers aren’t`} saved yet. {stuck}</span><button class="do" onclick={send}>Try again</button><button class="do" onclick={takeBack}>Take it back</button></p>{/if}
-{#if start && !block.waits && start.names[from]}
+{#if start && !waits && start.names[from]}
   <div class="from1"><p>{#if first(from) && start.say}<b>{start.say}</b>{/if}<span role="status">{start.names[from]}</span></p>
     {#if first(from) && start.tags}<div class="seeds1" role="group" aria-label="Look under these tags first">{#each under as t (t.id)}<button aria-label="Don’t look under {t.name}" onclick={() => look(under.flatMap(u => (u.id === t.id ? [] : [u.id])))}>{t.name}<Icon name="close" /></button>{/each}
       {#if under.length < 20}<button class="adds1" aria-expanded={picking} onclick={() => (picking = !picking)}>{under.length ? 'Another tag' : 'Start from a tag'}</button>{/if}</div>
       {#if picking}<TagPick label="A tag to look under" not={under.map(t => t.id)} pick={t => look([...under.map(u => u.id), t])} />{/if}{/if}</div>
 {/if}
+{#if could && could.all.length > 1}<label class="other1"><span>That look like</span><select value={against?.id} onchange={e => (other = e.currentTarget.value)}>{#each could.all as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>{/if}
 {#if block.waits}<Empty text="Choose something above to begin." />
+{:else if waits}{#if could}<Empty text={could.wrong ?? 'Say first what this can’t be together with. That is on the page with the whole list.'} />{#if could.wrong}<button class="do" onclick={() => find(needs)}>Try again</button>{/if}{/if}
 {:else if item && now}
   <div class="rv">
     <section class="look" aria-label="Picture">
@@ -245,8 +260,8 @@
   </div>
 {:else if loading || !ended || (unavailable && tries < AGAIN)}<div class="rv"><section class="look"><div class="pic"></div></section></div>{#if unavailable}<p class="had" role="status">Getting ready. The first pictures can take a moment.</p>{/if}
 {:else}<Empty text={checking?.note ? checking.note : unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { tries = 0; ended = false; wrong = '' }}>Look again</button>{/if}
-{#if checking?.left && !block.waits}<p class="had so" role="status">Checked {checking.done}, {checking.left} to go{#if checking.note}. {checking.note}{:else if !item}. What fits shows up here{/if}</p>{/if}
-{#if !block.waits}<div class="act" role="group" aria-label="Answer">
+{#if checking?.left && !waits}<p class="had so" role="status">Checked {checking.done}, {checking.left} to go{#if checking.note}. {checking.note}{:else if !item}. What fits shows up here{/if}</p>{/if}
+{#if !waits}<div class="act" role="group" aria-label="Answer">
   {#if !(quick && said.length)}{#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
   <button class="do" disabled={!item} onclick={skip}>Skip</button>{/if}
   {#if quick}{#each packs as p, i (i)}<button class="do quick1" class:main={!!sure && p === sureOf} disabled={!ready} aria-label={called(p)} use:hold={() => besides(p)} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{brief(p)}<kbd aria-hidden="true">{i + 1}</kbd></button>{/each}{/if}
@@ -259,6 +274,7 @@
 {#if framing}<ButtonPicture {...framing} has={wears} give={dress} close={() => (framing = undefined)} />{/if}
 
 <style>
+  .other1 { display: grid; gap: 6px; max-width: 420px; margin-bottom: 14px; font-weight: 600; font-size: 15px; } .other1 select { min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font: inherit; font-size: 16px; }
   .rv { display: grid; gap: 14px; } .look, .say { display: grid; gap: 10px; align-content: start; min-width: 0; }
   .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
   .look > .pic img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .look > .pic.ready img { opacity: 1; } .look > .pic p { grid-area: 1/1; z-index: 1; padding: 16px; text-align: center; }
