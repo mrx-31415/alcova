@@ -1048,13 +1048,13 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   const before = await bg()
   await expect(root).toHaveAttribute('data-theme', 'aurora')
-  await page.getByRole('button', { name: /^Ember/ }).click()
+  await page.getByRole('button', { name: /^Ember Near/ }).click()
   await expect(root).toHaveAttribute('data-theme', 'ember')
   await expect.poll(bg).not.toBe(before)
   await noSideScroll(page)
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'ember')
-  await expect(page.getByRole('button', { name: /^Ember/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /^Ember Near/ })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await expect.poll(bg).toBe(before)
 
@@ -1259,6 +1259,8 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
   await expect(behind).toHaveAttribute('data-kind', 'aurora')
   await page.getByRole('button', { name: /^Midnight/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'moons')
+  await page.getByRole('button', { name: /^High contrast/ }).click()
   await expect(root).toHaveAttribute('data-bg', 'theme')
   await expect(behind).toHaveCount(0)
   await page.getByRole('button', { name: /^Lapis/ }).click()
@@ -1324,6 +1326,8 @@ test('a backdrop is adjusted, and kept', async ({ page }) => {
   const behind = page.locator('.behind:not(.small)'), drawn = () => behind.locator('path').last().getAttribute('d'), panel = page.getByRole('group', { name: 'Adjust the backdrop' })
   // A theme picked before keeps its look.
   await page.getByRole('button', { name: /^Petrol and lilac/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'arcade')
+  await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Arches', exact: true }).click()
   await expect(behind).toHaveAttribute('data-kind', 'arches')
   const ours = await drawn()
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
@@ -1344,7 +1348,7 @@ test('a backdrop is adjusted, and kept', async ({ page }) => {
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Facets' }).click()
   await expect(page.getByRole('button', { name: 'Adjust', exact: true })).toHaveCount(0)
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: "Theme's choice" }).click()
-  await expect(planes).toHaveCount(8)
+  await expect(behind).toHaveAttribute('data-kind', 'arcade')
 })
 
 test('a backdrop is set in a theme of your own, and the page shows it before it is kept', async ({ page }) => {

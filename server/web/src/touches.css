@@ -61,6 +61,35 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
 /* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
 .behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,var(--much,1))}
+/* Colours the theme doesn't have, for the scenes that show something (scenes.ts): lamps, moonlight, mist, stone. Dark first, then light. */
+.behind{--back:color-mix(in oklab,var(--accent) 34%,var(--bg));--front:color-mix(in oklab,var(--bg) 62%,#000);--gleam:color-mix(in oklab,var(--accent) 60%,#fff6d8);--sunlit:#ffe9c9;--pale:#fff6dc;--shade:#0a0720;--rib:color-mix(in oklab,var(--accent) 45%,transparent);
+  --lamp:#ffd98a;--daysun:transparent;--ripple:color-mix(in oklab,var(--accent) 14%,transparent);--town1:color-mix(in oklab,var(--accent) 34%,var(--bg));--town2:color-mix(in oklab,var(--accent) 15%,var(--bg));--town3:color-mix(in oklab,var(--bg) 70%,#000);
+  --rock:#1c1430;--starlit:#ffffff80;--suntop:#ffe27a;--puff:#4b4f7c;--slab:#0c0c0b;--slabfoot:#1a1114;--cast:#000;--glint:#ffd6e4;--plainsky:var(--bg);--plain:var(--bg);
+  --moonlit:#f7f3ee;--moonlow:#8d879c;--moonsea:#6f6b8238;--moonnight:#020204;--starfar:#ffffff4d;--starnear:#ffffffa6;--shine:#ffe3c4;--slot:#0000008c;--near:color-mix(in oklab,var(--accent) 13%,color-mix(in oklab,var(--bg) 60%,#000))}
+[data-mode=light] .behind{--back:color-mix(in oklab,var(--accent) 13%,#fbfbf4);--front:color-mix(in oklab,var(--accent) 52%,var(--bg));--gleam:#fffbe6;--sunlit:#fff6de;--pale:#fffdf0;--shade:#6a55b8;--rib:#ffffffa0;
+  --lamp:#fff3b0;--daysun:#fff4d2;--ripple:#ffffff70;--town1:#f8c3e2;--town2:#dcaeea;--town3:#b795ea;
+  --rock:#eec9f2;--starlit:transparent;--suntop:#ffd65c;--puff:#fff;--slab:#8c7797;--slabfoot:#f3cbdc;--cast:#b58fae;--glint:#fff;--plainsky:#dcf0f4;--plain:#fdf6ee;
+  --moonlit:#fff;--moonlow:#b7a9ea;--moonsea:#7d69c42e;--moonnight:#ebe7f9;--starfar:#7d69c455;--starnear:#7d69c488;--shine:#fffaf2;--slot:#0000003d;--near:color-mix(in oklab,var(--accent) 46%,color-mix(in oklab,var(--bg) 78%,#7d6a60))}
+/* In light mode the accents are dark, to be read as text, and turn grey in a pale picture. So the backdrop has brighter ones, and some dark themes theirs where a yellow would turn olive. */
+[data-theme=alcova][data-mode=light] .behind{--accent:#a98bff;--accent2:#5fd0c0;--accent3:#ffb08f}
+[data-theme=midnight][data-mode=light] .behind{--accent:#b49bff;--accent2:#8fdcf0;--accent3:#ff9fd0}
+[data-theme=onyx][data-mode=light] .behind{--accent:#61afef;--accent2:#c678dd;--accent3:#e5c07b}
+[data-theme=amber][data-mode=light] .behind{--accent:#ffb84d;--accent2:#73c4f0;--accent3:#e8893c}
+[data-theme=ember][data-mode=light] .behind{--accent:#ff7a2e;--accent2:#ff4a3d;--accent3:#ffb52e}
+[data-theme=ultraviolet][data-mode=light] .behind{--accent:#ffcf1f;--accent2:#9a6bff;--accent3:#4fd6e0}
+[data-theme=neon][data-mode=light] .behind{--accent:#ff5cb5;--accent2:#35d6de;--accent3:#ffc84a}
+[data-theme=outrun][data-mode=light] .behind{--accent:#ff7edb;--accent2:#8f7bff;--accent3:#ffb45e}
+[data-theme=hearth][data-mode=light] .behind{--accent:#ff9a4d;--accent2:#ffc27a;--accent3:#ffb07a}
+[data-theme=blossom][data-mode=light] .behind{--accent:#ff8fc0;--accent2:#ffb08a;--accent3:#c9a8ff}
+[data-theme=lapis][data-mode=light] .behind{--accent:#5876ff;--accent2:#8fa8ff;--accent3:#a9d4ff}
+[data-theme=nightfall][data-mode=light] .behind{--accent:#7aa2f7;--accent2:#bb9af7;--accent3:#ffb38a}
+[data-theme=monolith][data-mode=light] .behind{--accent:#ff6a9c;--accent2:#9ddcec;--accent3:#ffb0cb}
+[data-theme=inkwash][data-mode=light] .behind{--accent:#4a4d52;--accent2:#6a7480;--accent3:#b5523f}
+[data-theme=copper][data-mode=light] .behind{--accent:#d9783f;--accent2:#4fae9b;--accent3:#dfa336;--cast:#c39a7d}
+[data-theme=sprout][data-mode=light] .behind{--accent:#4fcf98;--accent2:#a9d8f5;--accent3:#ffd08a}
+[data-mode=dark][data-theme=alcova] .behind:is([data-kind=arcade],[data-kind=threads]){--accent3:#ffa88c}[data-mode=dark][data-theme=amber] .behind{--accent:#ff9f5c;--accent2:#6f9be0;--accent3:#ff7e6b}
+[data-mode=dark][data-theme=outrun] .behind{--accent2:#9a7bff;--accent3:#ff9a76}[data-mode=dark][data-theme=ultraviolet] .behind{--accent2:#b07bff;--accent3:#5fd6ea}
+[data-mode=dark][data-theme=hearth] .behind[data-kind=halftone]{--accent2:#ff9a3d;--accent3:#fabd2f;--deep:34%}[data-mode=light][data-theme=hearth] .behind[data-kind=halftone]{--deep:62%}
 /* Sunrise has a sky of its own: early morning, or in dark mode late dusk, so that what is written on it can be read. */
 .behind[data-kind=sunrise]{--sky-top:#101a33;--sky-high:#262649;--sky-low:#46304f;--sky-foot:#5a3645;--sky-ground:#5c3f37;--sky-sun:#8a4540;--sky-core:#8f4f3a;--cloud1:#8c4654;--cloud2:#6d4668;--cloud3:#4a4470}
 [data-mode=light] .behind[data-kind=sunrise]{--sky-top:#b3cbf1;--sky-high:#d5dcf4;--sky-low:#f7dbe1;--sky-foot:#ffd8bd;--sky-ground:#ffe6c4;--sky-sun:#ffb27d;--sky-core:#fff1cf;--cloud1:#ffa693;--cloud2:#ffd0c4;--cloud3:#fff}
