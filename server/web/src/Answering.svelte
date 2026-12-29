@@ -303,7 +303,7 @@
 <style>
   .round1 { display: grid; gap: 12px; justify-items: start; max-width: 520px; } .round1 h2 { margin: 0; font-size: 20px; } .round1 label { display: grid; gap: 6px; width: 100%; font-weight: 600; font-size: 15px; } .round1 select { min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font: inherit; font-size: 16px; }
   .rv { display: grid; gap: 14px; } .look, .say { display: grid; gap: 10px; align-content: start; min-width: 0; }
-  .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
+  .look > .pic { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
   .look > .pic img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .look > .pic.ready img { opacity: 1; } .look > .pic p { grid-area: 1/1; z-index: 1; padding: 16px; text-align: center; }
   .views { display: flex; gap: 8px; } .views .pic { flex: 0 1 112px; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; border-radius: calc(8px * var(--rs)); background: var(--up); } .views img { width: 100%; height: 100%; object-fit: cover; } .views [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); }
   .from1 { display: grid; gap: 8px; margin-bottom: 12px; } .from1 p { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; } .from1 span { color: var(--dim); font-size: 14px; }
