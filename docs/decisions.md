@@ -392,3 +392,10 @@ Scans that go through everything draw the folders, so one sees where the videos 
 read. Listing every path would be a flicker at thousands a second, and too much for a page. So the server counts per folder,
 five levels deep, and gives the page the largest twelve with seven in each. Quick scans only see what changed, so they leave
 the tree as it is. It is gone after a restart, and the setup then shows its wall of covers instead.
+
+## Pages explain themselves when there is something to show (2026-12-28)
+
+The setup had a practice for uncertain matches, with made-up films. It felt like a lesson in the middle of choices, and came
+long before anyone needed it. Help with a page is now offered on that page, the first time it has something to show, and
+points at one's own things. It never starts by itself, is offered once per person on whichever device, and a **?** starts it
+again.

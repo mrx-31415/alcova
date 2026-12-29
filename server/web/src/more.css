@@ -327,3 +327,4 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 .shbar{position:sticky;bottom:12px;z-index:5;display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:20px;padding:10px 12px 10px 20px;border-radius:calc(22px * var(--rs));background:var(--glass);backdrop-filter:blur(var(--blur));box-shadow:inset 0 0 0 1px var(--line),0 10px 30px #0003}.shbar span{flex:1;min-width:150px}
 @media(max-width:760px){.shbar{bottom:calc(84px + env(safe-area-inset-bottom));padding:8px 10px 8px 16px}.shbar span{flex:1 1 100%}.shbar .do{flex:1}}
 .covnew{margin-top:14px;max-width:760px}.covnew .cmp{aspect-ratio:16/9}
+.help6{width:32px;height:32px;margin-left:auto;border-radius:50%;background:var(--up);color:var(--dim);font-size:17px;font-weight:700;font-stretch:100%;display:inline-grid;place-items:center;vertical-align:middle}.help6:hover{color:var(--ink)}
