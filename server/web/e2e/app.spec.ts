@@ -84,7 +84,8 @@ test('help presses what one would press, and a second press does not wait for it
   // What was typed to find it is gone, and the choice is made.
   await expect(page.locator('#side .picked .chip')).toHaveCount(2); expect(await page.locator('#side details input[type=search]').evaluateAll(l => l.map(x => (x as HTMLInputElement).value).join(''))).toBe('')
   for (const i of [3, 4]) { await next.click(); await expect(tour).toContainText(`${i} of 8`, { timeout: 40_000 }); await arrived(page) }
-  await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Enter'); await expect(tour).toContainText('5 of 8', { timeout: 2500 }); await expect(page.locator('#side .picked .grp')).toBeVisible()
+  // Safari on a Mac doesn't focus what is clicked, so nothing has the focus then.
+  await next.click(); await expect(hand).toBeVisible(); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('Enter'); await expect(tour).toContainText('5 of 8', { timeout: 2500 }); await expect(page.locator('#side .picked .grp')).toBeVisible()
   // Leaving in the middle of it leaves nothing behind.
   await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('#side .picked')).toHaveCount(0)
 })
