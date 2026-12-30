@@ -87,7 +87,7 @@
   {/if}
 {/snippet}
 
-<div class="head"><h1>{shown?.page.name ?? others.find(p => p.id === id)?.name ?? ''}</h1>{#if shown}<a class="headb" href="#/for-you"><Icon name="heart" />{shown.by}</a>{/if}</div>
+<div class="head"><h1>{shown?.page.name ?? others.find(p => p.id === id)?.name ?? ''}</h1>{#if shown}<a class="headb words" href="#/for-you"><Icon name="heart" />{shown.by}</a>{/if}</div>
 {#if others.length > 1}<nav class="tabs2" aria-label="Pages">{#each others as p (p.id)}<a href="#/page/{p.plugin}/{p.id}" aria-current={p.id === id ? 'page' : undefined}>{p.name}</a>{/each}</nav>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if gone}<Empty text="This page isn’t there. It may be on its way again after a change." />{/if}

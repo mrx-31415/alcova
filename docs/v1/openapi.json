@@ -22398,7 +22398,7 @@
             "items": {
               "$ref": "#/components/schemas/SuggestionLane"
             },
-            "description": "The plugin's lists, once it made some. Empty means this is the simple order"
+            "description": "The plugin's lists, once it made some with a scene in them. Empty means this is the simple order"
           },
           "offset": {
             "type": "integer",

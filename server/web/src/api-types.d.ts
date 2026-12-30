@@ -7782,7 +7782,7 @@ export interface components {
             items: components["schemas"]["Suggestion"][];
             /** @description The list these are from */
             lane?: string | null;
-            /** @description The plugin's lists, once it made some. Empty means this is the simple order */
+            /** @description The plugin's lists, once it made some with a scene in them. Empty means this is the simple order */
             lanes: components["schemas"]["SuggestionLane"][];
             offset: number;
             /**
