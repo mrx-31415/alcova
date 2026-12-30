@@ -43,29 +43,117 @@
 :is([data-cards=over],[data-cards=glass]) .person .letter b{translate:0 -18cqh}
 [data-sfw][data-words] .letter b{visibility:hidden}
 
-/* Film grain, for themes that set --grain: a small tile of noise as a mask, so the grain takes the theme's colour. Behind the content, never over pictures. */
-html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--grain);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
-:root{--noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.2 0 0 0 -1.35'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* Film grain, for themes that set --grain: specks of one pixel of the screen as a mask (lib/grain.ts), so the grain takes the theme's colour. Faint, as larger or stronger ones look crude. Behind the content, never over pictures. */
+:root{--noise:linear-gradient(#0000,#0000);--speck:256px}
+html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--grain);opacity:.3;-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 
 /* Backdrops (Settings, Look, Backdrop): large soft shapes in the theme's colours, never far from the page's own colour, so what is written on them stays
    readable; quiet text gets a little stronger. They replace the theme's own glow, grid and grain. The chooser draws a piece of the same. */
-:root{--deep:22%}[data-mode=light]{--deep:27%}html[data-theme=monolith][data-mode=dark]{--deep:12%}
+:root{--deep:22%;--night:#000}[data-mode=light]{--deep:27%;--night:color-mix(in oklab,var(--accent) 62%,#fff)}html[data-theme=monolith][data-mode=dark]{--deep:12%}
 html:not([data-bg=theme],[data-bg=grain])::before,html:not([data-bg=theme],[data-bg=grain]) body::before,html:not([data-bg=theme]) body::after{display:none}
-html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 20%,transparent)}
+html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 34%,transparent)}
 html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]) body{--dim:color-mix(in srgb,var(--quiet) 35%,var(--ink))}
-.behind{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
+/* As high as the screen without the browser's bars: when those slide away nothing is laid out anew, which would make it jump. */
+.behind{position:fixed;inset:0 0 auto;height:100vh;height:100lvh;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
 .behind path{stroke-width:1.2}
+/* The ones with depth (planes.ts): a drawing for each plane, moved by Backdrop.svelte, and a little grain so that the fades show no steps. */
+.behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
+.behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
+/* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
+.behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,var(--much,1))}
+/* Colours the theme doesn't have, for the scenes that show something (scenes.ts): lamps, moonlight, mist, stone. Dark first, then light. */
+.behind{--leaf:10%;--under:color-mix(in oklab,var(--bg) 76%,#000);--fog:27%;--sunny:color-mix(in oklab,var(--accent) 80%,#fff2b0);--back:color-mix(in oklab,var(--accent) 34%,var(--bg));--front:color-mix(in oklab,var(--bg) 62%,#000);--gleam:color-mix(in oklab,var(--accent) 60%,#fff6d8);--sunlit:#ffe9c9;--pale:#fff6dc;--shade:#0a0720;--rib:color-mix(in oklab,var(--accent) 45%,transparent);
+  --lamp:#ffd98a;--daysun:transparent;--ripple:color-mix(in oklab,var(--accent) 14%,transparent);--town1:color-mix(in oklab,var(--accent) 34%,var(--bg));--town2:color-mix(in oklab,var(--accent) 15%,var(--bg));--town3:color-mix(in oklab,var(--bg) 70%,#000);
+  --rock:#1c1430;--starlit:#ffffff80;--suntop:#ffe27a;--puff:#4b4f7c;--slab:#0c0c0b;--slabfoot:#1a1114;--cast:#000;--glint:#ffd6e4;--plainsky:var(--bg);--plain:var(--bg);
+  --moonlit:#f7f3ee;--moonlow:#8d879c;--moonsea:#6f6b8238;--moonnight:#020204;--starfar:#ffffff4d;--starnear:#ffffffa6;--shine:#ffe3c4;--slot:#0000008c;--near:color-mix(in oklab,var(--accent) 13%,color-mix(in oklab,var(--bg) 60%,#000))}
+[data-mode=light] .behind{--leaf:54%;--under:color-mix(in oklab,var(--bg) 92%,#35506a);--fog:13%;--sunny:#fffbe0;--back:color-mix(in oklab,var(--accent) 13%,#fbfbf4);--front:color-mix(in oklab,var(--accent) 52%,var(--bg));--gleam:#fffbe6;--sunlit:#fff6de;--pale:#fffdf0;--shade:#6a55b8;--rib:#ffffffa0;
+  --lamp:#fff3b0;--daysun:#fff4d2;--ripple:#ffffff70;--town1:#f8c3e2;--town2:#dcaeea;--town3:#b795ea;
+  --rock:#eec9f2;--starlit:transparent;--suntop:#ffd65c;--puff:#fff;--slab:#8c7797;--slabfoot:#f3cbdc;--cast:#b58fae;--glint:#fff;--plainsky:#dcf0f4;--plain:#fdf6ee;
+  --moonlit:#fff;--moonlow:#b7a9ea;--moonsea:#7d69c42e;--moonnight:#ebe7f9;--starfar:#7d69c455;--starnear:#7d69c488;--shine:#fffaf2;--slot:#0000003d;--near:color-mix(in oklab,var(--accent) 46%,color-mix(in oklab,var(--bg) 78%,#7d6a60))}
+/* In light mode the accents are dark, to be read as text, and turn grey in a pale picture. So the backdrop has brighter ones, and some dark themes theirs where a yellow would turn olive. */
+[data-theme=alcova][data-mode=light] .behind{--accent:#a98bff;--accent2:#5fd0c0;--accent3:#ffb08f}
+[data-theme=midnight][data-mode=light] .behind{--accent:#b49bff;--accent2:#8fdcf0;--accent3:#ff9fd0}
+[data-theme=onyx][data-mode=light] .behind{--accent:#61afef;--accent2:#c678dd;--accent3:#e5c07b}
+[data-theme=amber][data-mode=light] .behind{--accent:#ffb84d;--accent2:#73c4f0;--accent3:#e8893c}
+[data-theme=ember][data-mode=light] .behind{--accent:#ff7a2e;--accent2:#ff4a3d;--accent3:#ffb52e}
+[data-theme=ultraviolet][data-mode=light] .behind{--accent:#ffcf1f;--accent2:#9a6bff;--accent3:#4fd6e0}
+[data-theme=neon][data-mode=light] .behind{--accent:#ff5cb5;--accent2:#35d6de;--accent3:#ffc84a}
+[data-theme=outrun][data-mode=light] .behind{--accent:#ff7edb;--accent2:#8f7bff;--accent3:#ffb45e}
+[data-theme=hearth][data-mode=light] .behind{--accent:#ff9a4d;--accent2:#ffc27a;--accent3:#ffb07a}
+[data-theme=blossom][data-mode=light] .behind{--accent:#ff8fc0;--accent2:#ffb08a;--accent3:#c9a8ff}
+[data-theme=lapis][data-mode=light] .behind{--accent:#5876ff;--accent2:#8fa8ff;--accent3:#a9d4ff}
+[data-theme=nightfall][data-mode=light] .behind{--accent:#7aa2f7;--accent2:#bb9af7;--accent3:#ffb38a}
+[data-theme=monolith][data-mode=light] .behind{--accent:#ff6a9c;--accent2:#9ddcec;--accent3:#ffb0cb}
+[data-theme=inkwash][data-mode=light] .behind{--accent:#4a4d52;--accent2:#6a7480;--accent3:#b5523f}
+[data-theme=copper][data-mode=light] .behind{--accent:#d9783f;--accent2:#4fae9b;--accent3:#dfa336;--cast:#c39a7d}
+[data-theme=sprout][data-mode=light] .behind{--accent:#4fcf98;--accent2:#a9d8f5;--accent3:#ffd08a}
+[data-mode=dark][data-theme=alcova] .behind:is([data-kind=arcade],[data-kind=threads]){--accent3:#ffa88c}[data-mode=dark][data-theme=amber] .behind{--accent:#ff9f5c;--accent2:#6f9be0;--accent3:#ff7e6b}
+[data-mode=dark][data-theme=outrun] .behind{--accent2:#9a7bff;--accent3:#ff9a76}[data-mode=dark][data-theme=ultraviolet] .behind{--accent2:#b07bff;--accent3:#5fd6ea}
+[data-mode=dark][data-theme=hearth] .behind[data-kind=halftone]{--accent2:#ff9a3d;--accent3:#fabd2f;--deep:34%}[data-mode=light][data-theme=hearth] .behind[data-kind=halftone]{--deep:62%}
+/* Sunrise has a sky of its own: early morning, or in dark mode late dusk, so that what is written on it can be read. */
+.behind[data-kind=sunrise]{--sky-top:#101a33;--sky-high:#262649;--sky-low:#46304f;--sky-foot:#5a3645;--sky-ground:#5c3f37;--sky-sun:#8a4540;--sky-core:#8f4f3a;--cloud1:#8c4654;--cloud2:#6d4668;--cloud3:#4a4470}
+[data-mode=light] .behind[data-kind=sunrise]{--sky-top:#b3cbf1;--sky-high:#d5dcf4;--sky-low:#f7dbe1;--sky-foot:#ffd8bd;--sky-ground:#ffe6c4;--sky-sun:#ffb27d;--sky-core:#fff1cf;--cloud1:#ffa693;--cloud2:#ffd0c4;--cloud3:#fff}
+.behind[data-kind=sunrise] canvas{opacity:min(1,calc(.7 * var(--much,1)))}[data-mode=light] .behind[data-kind=sunrise] canvas{opacity:min(1,calc(.82 * var(--much,1)))}
+/* The drawn ones of lands.ts have a sky of their own. */
+.behind[data-kind=pyramid]{--sand1:#1b2036;--sand2:#33303f;--sand3:#57453f;--sand4:#e2a566;--sand5:#a07a55;--sand6:#2b2530;--sand7:#191513}
+[data-mode=light] .behind[data-kind=pyramid]{--sand1:#cfe5e4;--sand2:#e6ecdf;--sand3:#f8ecd0;--sand4:#fff6da;--sand5:#eccf9d;--sand6:#cfae82;--sand7:#e3c594}
+[data-theme=hearth] .behind[data-kind=flame]{--accent3:#ffb649}[data-theme=hearth][data-mode=light] .behind[data-kind=flame]{--accent3:#ffe08a}
+.behind[data-kind=redsun]{--tone1:#1a2233;--tone2:#2a3447;--tone3:#46505f;--tone4:#c9c2b4;--tone5:#333d49;--tone6:#0c1018;--tone7:#cf4a2c}
+[data-mode=light] .behind[data-kind=redsun]{--tone1:#d3dce6;--tone2:#e5e7e8;--tone3:#f5f0e6;--tone4:#ffffff;--tone5:#b9c3bd;--tone6:#7d8a90;--tone7:#ec7a5a}
+.behind[data-kind=fan]{--tone1:#0a100e;--tone2:#10201b;--tone3:#17342b;--tone4:#c9a050;--tone5:#1d3a31;--tone6:#080b0a;--tone7:#3fa27e}
+[data-mode=light] .behind[data-kind=fan]{--tone1:#e4efe4;--tone2:#eef0df;--tone3:#f8efd2;--tone4:#dfb95e;--tone5:#cfdccb;--tone6:#8fb3a1;--tone7:#5fae90}
+/* Paintings (paintings.ts) lie a little into the page's colour, more so at the top and the left, where text is right on them, and less when set stronger.
+   As a tint over them: letting the page through instead takes a quarter longer to draw. */
+.behind.painted:not(.small){opacity:min(1,var(--much,1))}.behind .plane>i,.behind .whole{position:absolute;background:var(--dark) 0 0/100% 100%}[data-mode=light] .behind :is(.plane>i,.whole){background-image:var(--light)}.behind .whole{inset:0;background-size:cover;background-position:50% 60%}
+.behind.painted:not(.small)::before{content:'';position:absolute;inset:0;z-index:1;background-color:color-mix(in srgb,var(--bg) max(0%,calc(30% - 20% * var(--much,1))),transparent);background-image:linear-gradient(to right,color-mix(in srgb,var(--bg) var(--veil),transparent),transparent 34%),linear-gradient(color-mix(in srgb,var(--bg) var(--veil),transparent),transparent 26%)}.behind.painted.mirrored::before{scale:-1 1}.behind.painted{--veil:34%}.behind.painted:is([data-kind=onyx],[data-kind=thicket],[data-kind=cherry],[data-kind=synthwave],[data-kind=slab],[data-kind=volcano],[data-kind=sands],[data-kind=woods]){--veil:64%}
+.behind[data-kind=daybreak]{--cloud1:#5a4468;--cloud2:#3f4478;--cloud3:#2c3c74}[data-mode=light] .behind[data-kind=daybreak]{--cloud1:#ffcdb8;--cloud2:#ffe6da;--cloud3:#fff}.behind[data-kind=daybreak] canvas{opacity:.8}
+.behind[data-kind=cloudsea]{--star:color-mix(in srgb,var(--accent) 72%,#fff0);--join:color-mix(in srgb,var(--accent) 40%,transparent)}[data-mode=light] .behind[data-kind=cloudsea]{--star:#6f7fc4;--join:#6f7fc466}
+/* Firelight: slow, uneven, never off. Only how much is seen changes. Backdrop.svelte moves these on, so they are paused here. */
+.behind .flickers{opacity:.4}.behind.moves:not(.held) .flickers{animation:flicker 9s ease-in-out infinite paused}.behind.moves:not(.held) .flickers.slow{animation:glow 26s ease-in-out infinite paused}html.slow .behind .flickers{animation:none!important}
+@keyframes flicker{0%,100%{opacity:.4}7%{opacity:.62}13%{opacity:.46}22%{opacity:.78}31%{opacity:.52}38%{opacity:.66}47%{opacity:.3}58%{opacity:.6}64%{opacity:.5}73%{opacity:.85}84%{opacity:.44}92%{opacity:.58}}
+@keyframes glow{0%,100%{opacity:.1}50%{opacity:.9}}
+/* Sparks: a few glowing points that rise from a fire or are adrift among the trees. */
+.behind .sparks b{position:absolute;width:var(--size);height:var(--size);border-radius:50%;background:var(--spark);box-shadow:0 0 calc(var(--size) * 2.5) var(--spark);opacity:0}.behind .sparks{--spark:#ffb765}[data-mode=light] .behind .sparks{--spark:#e88a35}
+.behind[data-kind=woods] .sparks{--spark:#ffd98a}[data-mode=light] .behind[data-kind=woods] .sparks{--spark:#d9a53c}
+.behind.moves .rise b{animation:rise linear infinite paused}.behind.moves .drift b{animation:drift ease-in-out infinite paused}html.slow .behind .sparks{display:none}
+@keyframes rise{0%{opacity:0;transform:none}12%{opacity:var(--see)}40%{transform:translate(calc(var(--dx) * .2),calc(var(--dy) * .45))}55%{opacity:calc(var(--see) * .7)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.4)}}
+@keyframes drift{0%,100%{opacity:0;transform:none}25%{opacity:var(--see);transform:translate(calc(var(--dx) * .5),calc(var(--dy) * .2))}50%{opacity:calc(var(--see) * .35)}75%{opacity:var(--see);transform:translate(calc(var(--dx) * .6),calc(var(--dy) * .8))}}
+/* Over a backdrop, panels are glass: some of it shows through, a little blurred, so that no star lies between the letters. Not the tiles, of which there can be hundreds, nor on a
+   device that is slow with it (.slow, set by Backdrop.svelte).
+   A blurred panel holds what opens from it, so the one in use lies over the next. Text that has no panel gets a small edge in the page's own colour over the lights,
+   which change behind it: only there, as blurred edges on all text halve how fast a page is drawn without a graphics card. The wash of a scene's own picture comes
+   on top of them, so both are fainter together. */
+:root{--pane:var(--bg2)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]){--pane:color-mix(in srgb,var(--bg2) 70%,transparent)}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]):not(.tv,.slow) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox,.tabs,.snav div){-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox):focus-within{position:relative;z-index:2}
+@media(min-width:761px){html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]):not(.tv,.slow) .snav{-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .snav div{-webkit-backdrop-filter:none;backdrop-filter:none}}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox){box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent)}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .tabs{padding:0 4px;border:0;border-radius:calc(14px * var(--rs));background:var(--pane)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) #side .whobox{background:var(--pane)}
+@media(min-width:761px){html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .snav{padding:12px 8px;margin:-12px -8px 0;border-radius:calc(16px * var(--rs));background:var(--pane)}}
+html[data-mode=dark]:is([data-bg=aurora],[data-bg=fells]){:is(main,#side){text-shadow:0 1px 4px var(--bg)}:is(main,#side) button:not([aria-pressed=true],.do,.go){text-shadow:inherit}
+  :is(.card,.person,.tile,.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.tabs,.snav,.whobox,.stars5,.stars5 *,.do,.chip,.seg,.gbar,em,#count,.newn){text-shadow:none}
+  /* Many turn light under the pointer, with dark text. */
+  :is(main,#side) :is(a,button):hover{text-shadow:none}}
+html[data-mode=dark][data-bg=aurora]:has(.wash) .behind canvas{opacity:calc(var(--lit) * .95)}html[data-mode=dark]:is([data-bg=aurora],[data-bg=fells]) .wash.in{opacity:.2}
+/* On a light page there are no stars. */
+[data-mode=light] .behind[data-kind=aurora] svg:nth-of-type(2){display:none}
+.behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
+.behind .sunk{filter:drop-shadow(-5px -3px 22px #0000004d)}[data-mode=light] .behind .sunk{filter:drop-shadow(-5px -3px 20px color-mix(in srgb,var(--ink) 10%,transparent))}.behind.small .sunk{filter:none}
 .behind[data-kind=bokeh] svg{filter:blur(7px)}.behind.small[data-kind=bokeh] svg{filter:blur(1.5px)}
 .behind[data-kind=gradient]{background:
   radial-gradient(75% 85% at 0 0,color-mix(in oklab,var(--accent) calc(var(--deep) * 1.35),#0000),#0000 75%),
   radial-gradient(70% 90% at 100% 15%,color-mix(in oklab,var(--accent2) calc(var(--deep) * 1.2),#0000),#0000 72%),
   radial-gradient(80% 75% at 70% 110%,color-mix(in oklab,var(--accent3) calc(var(--deep) * 1.1),#0000),#0000 75%),
   radial-gradient(60% 60% at 15% 105%,color-mix(in oklab,var(--info) var(--deep),#0000),#0000 75%)}
+.behind[data-kind=soft]{background:
+  radial-gradient(70% 80% at 88% -8%,color-mix(in oklab,var(--accent) calc(var(--deep) * .78),#0000),#0000 72%),
+  radial-gradient(60% 70% at -5% 45%,color-mix(in oklab,var(--accent2) calc(var(--deep) * .46),#0000),#0000 72%),
+  radial-gradient(80% 60% at 60% 112%,color-mix(in oklab,var(--accent3) calc(var(--deep) * .5),#0000),#0000 74%)}
+.behind[data-kind=soft]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 5.5%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 /* A little grain keeps a wide gradient from showing steps. */
-.behind[data-kind=gradient]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3.5%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+.behind[data-kind=gradient]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3.5%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 .behind[data-kind=stars]{background:radial-gradient(90% 80% at 85% 0,color-mix(in oklab,var(--accent2) calc(var(--deep) * .9),#0000),#0000 75%),radial-gradient(80% 80% at 0 100%,color-mix(in oklab,var(--accent) calc(var(--deep) * .8),#0000),#0000 75%)}
 .behind[data-kind=stars] .ray{stroke:color-mix(in srgb,var(--accent) 34%,transparent);stroke-width:1.1}.behind circle{fill:color-mix(in srgb,var(--accent) 60%,transparent)}
 .behind.small{--deep:46%;position:relative;inset:auto;z-index:auto;width:100%;height:52px;border-radius:min(calc(8px * var(--rs)),11px);background-color:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
 .behind.small[data-kind=stars] .ray{stroke:color-mix(in srgb,var(--accent) 80%,transparent);stroke-width:2.4}
 .behind.small[data-kind=theme]{background:linear-gradient(135deg,var(--accent),var(--accent2) 60%,var(--accent3))}
-.behind.small[data-kind=grain]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 50%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+.behind.small[data-kind=grain]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 50%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}

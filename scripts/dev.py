@@ -48,7 +48,7 @@ def build():
 def start():
     # A copy of the program, as the next build replaces it while this one runs.
     program = dev / 'alcova-dev'; program.unlink(missing_ok=True); shutil.copy(root / 'target/debug/alcova', program)
-    return subprocess.Popen([program, '--data', dev, 'serve', '--listen', inner])
+    return subprocess.Popen([program, '--data', dev, 'serve', '--listen', inner, '--timings'])
 
 signal.signal(signal.SIGTERM, lambda *_: sys.exit())
 try:

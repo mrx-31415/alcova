@@ -4,7 +4,7 @@
   import { api, type Schemas } from './lib/api'
   import { ask, known, mostOften, scenesOf } from './lib/pages'
   import { num } from './lib/format'
-  import { app } from './lib/state.svelte'
+  import { app, device } from './lib/state.svelte'
   import { steady } from './lib/steady'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
@@ -12,6 +12,7 @@
   import ScanMany from './ScanMany.svelte'
   import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
+  import TableHead from './TableHead.svelte'
   /** One studio: where it is among the others, who and what it is known for, and its scenes. */
   let { id }: { id: number } = $props()
   type Card = Schemas['Card']
@@ -80,7 +81,7 @@
     <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button>
     {#if scanner && total}<button class="do" onclick={() => (scanning = true)}>Run {scanner}</button>{/if}</div>
   <Scanning turn={scans} />
-  <div class="grid" {@attach steady}>{#each scenes as x (x.id)}<SceneCard scene={x} />{/each}</div>
+  <div class="grid" {@attach steady}>{#if device.cards === 'table'}<TableHead />{/if}{#each scenes as x (x.id)}<SceneCard scene={x} />{/each}</div>
   <div class="end" bind:this={end}>{#if counted && !total}<Empty text="No scenes yet." />{/if}</div>
 {/if}
 {#if scanning && s}<ScanMany n={total} what={{ query: query() }} close={() => (scanning = false)} started={() => { scanning = false; scans++ }} />{/if}

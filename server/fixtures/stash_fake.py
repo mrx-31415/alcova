@@ -1,9 +1,8 @@
 """A made-up Stash for tests: python3 stash_fake.py PORT STASH_DATABASE [BLOBS_FOLDER] [KEY] [BACKUP]
 It answers the questions Alcova asks Stash's web API from a Stash database file, such as the one library.py makes,
 so a copy through the API can be compared with the move from the file. Port 0 picks a free one; the port is printed.
-Without a key it asks for none. BACKUP is how it backs up its database for download: `zip` with the blobs folder, as
-Stash does since 0.31 (the default), `sqlite` for the database alone, as an older Stash, or `none`. A download can be
-fetched once, as from Stash. Every name in its databases is invented.
+Without a key it asks for none. BACKUP is how it backs up its database for download: `sqlite` (the default), `slow` for
+one that takes as long as a large Stash, or `none`. A download can be fetched once, as from Stash. Every name in its databases is invented.
 
 It can also be written to, as Alcova does when it sends changes back: it reads one item by id and makes the changes
 Stash's `tagUpdate`, `studioUpdate`, `performerUpdate`, `sceneUpdate`, `sceneMarkerUpdate`, `sceneAddPlay` and
@@ -11,17 +10,22 @@ Stash's `tagUpdate`, `studioUpdate`, `performerUpdate`, `sceneUpdate`, `sceneMar
 answers too late, `timeout_before` answers too late without making it, `refuse` refuses it, `{"fault": "fail_after",
 "n": 1}` fails every write after n more with 500, `{"key": "other"}` changes the key, `{"clear": true}` ends all
 that. `GET /_control` says how many writes were made."""
-import json, os, secrets, sqlite3, sys, tempfile, threading, time, zipfile
+import json, os, secrets, sqlite3, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port, database = int(sys.argv[1]), sys.argv[2]
 blobs = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None
 key = sys.argv[4] if len(sys.argv) > 4 else ''
-backup_kind = sys.argv[5] if len(sys.argv) > 5 else 'zip'
+backup_kind = sys.argv[5] if len(sys.argv) > 5 else 'sqlite'
 downloads, lock = {}, threading.Lock()
 control = {'fault': None, 'n': 0, 'writes': 0, 'failing': False}
 LATE = float(os.environ.get('STASH_FAKE_LATE', '3'))
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+
+# What it was told to skip, on the paths it knows.
+# One that the browser tests run, and one that is gone.
+BOXES = [dict(name='Made-up database', endpoint='http://127.0.0.1:8651/graphql', api_key='made-up-key'), dict(name='Gone database', endpoint='http://127.0.0.1:1/graphql', api_key='old-key')]
+EXCLUDES = [r'~Orig.(?:mp4|mkv)$', r'^/data/private/', r'^/stash/private/', r'(?!no)thing']
 
 def db():
     c = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
@@ -95,18 +99,12 @@ def filters(c):
 def backup(v, base):
     given = v.get('input') or {}
     if backup_kind == 'none': raise ValueError('could not back up the database')
-    if 'includeBlobs' in given and backup_kind == 'sqlite': raise ValueError('Field "includeBlobs" is not defined by type "BackupDatabaseInput".')
+    if 'includeBlobs' in given: raise ValueError('Packing all pictures takes a large Stash very long, so Alcova does not ask for it')
+    if backup_kind == 'slow': time.sleep(60)
     version = db().execute('select max(version) from schema_migrations').fetchone()[0]
     name = f'{os.path.basename(database)}.{version}.20260101_000000'
     fd, path = tempfile.mkstemp(suffix='.sqlite'); os.close(fd)
     with sqlite3.connect(f'file:{database}?mode=ro', uri=True) as a, sqlite3.connect(path) as b: a.backup(b)
-    if given.get('includeBlobs') and blobs:
-        fd, out = tempfile.mkstemp(suffix='.zip'); os.close(fd)
-        with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-            z.write(path, os.path.basename(database))
-            for d, _, files in os.walk(blobs):
-                for f in files: z.write(os.path.join(d, f), 'blobs/' + os.path.relpath(os.path.join(d, f), blobs).replace(os.sep, '/'))
-        os.remove(path); path, name = out, name + '.zip'
     h = secrets.token_hex(2)
     with lock: downloads[h] = path
     # Stash answers with its own address, which needn't be the one Alcova knows.
@@ -211,7 +209,14 @@ def answer(q, base):
     if 'AlcovaLook' in t:
         roots = [r[0] for r in c.execute('select path from folders where parent_folder_id is null and zip_file_id is null order by path')]
         return {'stats': dict(scene_count=count('scenes'), performer_count=count('performers'), studio_count=count('studios'), tag_count=count('tags'), image_count=0, gallery_count=0, group_count=count('groups')),
-                'findSavedFilters': [dict(name=f['name'], mode=f['mode']) for f in filters(c)], 'configuration': {'general': {'stashes': [dict(path=r, excludeVideo=False) for r in roots]}}}
+                'findSavedFilters': [dict(name=f['name'], mode=f['mode']) for f in filters(c)], 'configuration': {'general': {'excludes': EXCLUDES, 'stashes': [dict(path=r, excludeVideo=False) for r in roots]}}}
+    if 'AlcovaServices' in t: return {'configuration': {'general': {'stashBoxes': control.get('boxes', BOXES)}}}
+    if 'AlcovaSkips' in t: return {'configuration': {'general': {'excludes': EXCLUDES}}}
+    if 'AlcovaMade' in t: return {'configuration': {'general': {'generatedPath': '/generated'}}, 'findScenes': scenes(c, base, {'page': 1, 'per': 24})}
+    if 'AlcovaPictures' in t: return {'configuration': {'general': dict(blobsStorage='FILESYSTEM' if blobs else 'DATABASE', blobsPath='/blobs')}}
+    if 'AlcovaFaces' in t:
+        kind, some = next((k, f) for k, f in (('performers', performers), ('studios', studios), ('tags', tags)) if 'find' + k.title() in t)
+        return {'find' + kind.title(): some(c, base, {'per': -1})}
     if 'AlcovaScenes' in t: return {'findScenes': scenes(c, base, v)}
     if 'AlcovaSome' in t: return {'findScenes': scenes(c, base, {'page': 1, 'per': 200})}
     if 'AlcovaPerformers' in t: return {'findPerformers': performers(c, base, v)}
@@ -272,6 +277,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/_control':
             with lock:
                 if q.get('clear'): control.update(fault=None, n=0, failing=False)
+                if 'boxes' in q: control['boxes'] = q['boxes']
                 if 'fault' in q: control.update(fault=q['fault'], n=q.get('n', 0))
                 if 'key' in q: key = q['key']
             return self.send(200, b'{}', 'application/json')

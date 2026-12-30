@@ -116,6 +116,20 @@ async fn lists_are_only_made_for_who_asks_and_from_what_they_see() {
 }
 
 #[tokio::test]
+async fn empty_lists_leave_the_simple_order() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path());
+    let one = Client::signed_in(&a, "One").await;
+    let before = ids(&get(&one, "").await);
+    assert!(!before.is_empty());
+    says(&one, "good", json!({"lanes": [{"id": "best", "name": "Best bets", "scenes": []}, {"id": "again", "name": "Again", "scenes": []}]})).await;
+    want(&one, true).await; run(&a);
+    let v = get(&one, "").await;
+    assert_eq!((ids(&v), v["lanes"].as_array().unwrap().len(), v["by"]["state"].as_str()), (before, 0, Some("ready")), "{v}");
+    assert_eq!(one.ask("GET", "/me/for-you?lane=best", None).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn new_lists_wait_for_quiet_and_a_failure_keeps_the_old_ones() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path());
