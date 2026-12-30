@@ -58,7 +58,7 @@
   const word = (r: Reason) => (r.why.startsWith('favorite') ? 'Favourite' : r.why.startsWith('rated') ? 'Rated high' : r.why.startsWith('like_') ? 'Like' : '')
   const open1 = $derived(lanes.find(l => l.id === shown))
 </script>
-<div class="head"><h1>{app.forYou}</h1>{#each mine as p (p.id)}<a class="headb" href="#/page/{p.plugin}/{p.id}"><Icon name="chart" />{p.name}</a>{/each}</div>
+<div class="head"><h1>{app.forYou}</h1>{#each mine as p (p.id)}<a class="headb words" href="#/page/{p.plugin}/{p.id}"><Icon name="chart" />{p.name}</a>{/each}</div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if by && by.state !== 'ready'}
   <section class="ask1" aria-label={by.name}>
@@ -79,19 +79,19 @@
 {/if}
 {#if items}
   {#if lanes.length}<p class="hint2">{open1?.about}</p>{/if}
-  {#if items.length}{#if !lanes.length}<p class="hint2">Scenes you haven't watched, by your favourites and ratings. Only you see this list.</p>{/if}
+  {#if items.length}{#if !lanes.length}<p class="hint2">Scenes you haven't watched, by your favourites and ratings. Only you see this list.{#if by?.state === 'ready'} {by.name} has nothing to go by yet: its lists come once you have watched or rated a few.{/if}</p>{/if}
     <div class="grid" {@attach steady}>{#each items as p (p.scene.id)}<div class="pick"><SceneCard scene={p.scene} />
       <p class="why1">{#if p.reasons.length}{#each p.reasons as r, i (r.why + r.item.id)}{i ? ', ' : ''}{#if r.why === 'liked_before'}You liked it before{:else}{#if word(r) === 'Like'}{i ? 'like' : 'Like'}{:else if word(r)}<span title={word(r)}>{word(r) === 'Favourite' ? '♥' : '★'}</span>{/if} <a href="#/{kind(r)}/{r.item.id}" aria-label={word(r) ? `${word(r)}: ${r.item.name}` : r.item.name}>{r.item.name}</a>{/if}{/each}{:else if !lanes.length}New to you{/if}</p></div>{/each}</div>
     <div bind:this={end}></div>
   {:else if lanes.length}<Empty text="Nothing in this list right now." />
   {:else}<Empty text="You have watched everything here. New scenes show up as they are added." />{/if}
 {/if}
-{#if by?.state === 'ready'}<p class="made1">Made by {by.name} {ago(by.at!)}{by.done != null ? '. Newer lists are on their way' : ''}.{#if by.error} The last try didn't work: {by.error}.{/if} <button class="link1" disabled={asking} onclick={() => (sure ? want(false) : (sure = true))}>{sure ? 'Delete my lists and what it knows about me' : 'Turn off'}</button></p>{/if}
+{#if by?.state === 'ready'}<p class="made1">{lanes.length ? `Made by ${by.name}` : `${by.name} last looked`} {ago(by.at!)}{by.done != null ? '. Newer lists are on their way' : ''}.{#if by.error} The last try didn't work: {by.error}.{/if} <button class="link1" disabled={asking} onclick={() => (sure ? want(false) : (sure = true))}>{sure ? 'Delete my lists and what it knows about me' : 'Turn off'}</button></p>{/if}
 <style>
-  .ask1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--bg2); }
+  .ask1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--pane); }
   .ask1 > div:first-child { flex: 1 1 280px; min-width: 0; } .ask1 h2 { margin: 0 0 4px; font-size: 17px; } .ask1 p { margin: 0; color: var(--dim); overflow-wrap: anywhere; } .two1 { display: flex; gap: 8px; }
   .lanes1 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .lanes1 a { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--bg2); color: inherit; text-decoration: none; } .lanes1 small { color: var(--dim); }
+  .lanes1 a { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--pane); color: inherit; text-decoration: none; } .lanes1 small { color: var(--dim); }
   .lanes1 a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
   .made1 { margin-top: 26px; color: var(--dim); font-size: 13px; } .link1 { padding: 4px; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
   .hint2 { margin-bottom: 14px; }

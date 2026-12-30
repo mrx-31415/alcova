@@ -9,7 +9,7 @@ You can also type what you're after in **Search everything**, also the name of a
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
 - For everyone: [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [undo a change](#undo-a-change)
-- For the administrator: [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
+- For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
 ## Before you start
 
@@ -45,8 +45,10 @@ Start at **Scenes**, and press **Filter** if the filters aren't at the side alre
 Press **Tags**, **Performers** or another line to open it. A number on it says how much is chosen there.
 
 1. Press a tag, performer or studio to see only scenes with it. The minus beside it leaves those scenes out instead.
-2. Choose more. Everything has to fit, and the numbers show how many scenes each choice would leave.
-3. To say "or", press **Or something else…** and choose again: a scene now has to fit the first choices or the second.
+2. Choose more. Everything has to fit, which the word "and" between them says, and the numbers show how many scenes each choice would leave.
+3. When one of several is enough, press the word "and" between two choices: it becomes "or". Press it again to turn it back.
+   To add one, press the choice with **or…** after it, choose the other, and press **Done**. The rest still has to fit.
+   To start over beside what you have, press **Or a second filter…**: a scene now has to fit the first filter or the second.
 4. To find anything by name, such as the codec of the file or a tag, type it in **Find a filter** at the top.
 
 What you chose is shown above the list. Press one to change it. If nothing is left, **See why** shows which choice keeps the most away.
@@ -108,7 +110,7 @@ The pen on a moment changes it later.
 
 *Needs someone who may edit, and a key that an administrator [has added](#let-alcova-look-up-details). This asks other sites.*
 
-**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**.
+**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**. The first time, Alcova offers to show how it works, with your own file. The **?** beside **Is this it?** shows it again.
 
 1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
 2. If a name could be someone you already have, say so first. The button waits for your answer.
@@ -117,10 +119,12 @@ The pen on a moment changes it later.
 
 You should see the scene under **Filled in**, with **Undo** beside it.
 
-**Alcova filled in the wrong scene.** First [undo it](#undo-a-change). Then open the scene, press **Edit**, type better words or paste a
-link, press **Find details**, and **Use this** at the right one. Check what it says, then press **Save**.
+**Alcova filled in the wrong scene, or something is missing.** If it was the wrong one, first [undo it](#undo-a-change). Then open the
+scene and press **Find details**. Type better words or paste a link if you need to. You see what differs, yours beside theirs. What you
+have empty is ticked, and what you filled in is not. Tick what you want, and press **Take changes**. Performers have the same button.
+If the database has several pictures, you see them all, and can take one.
 
-You should see the new details on the scene's page. What you typed yourself is never replaced.
+You should see the new details on the page, with **Undo** beside them.
 
 **Undo:** **Undo** where it says so, or later under **Changes**.
 
@@ -128,9 +132,12 @@ You should see the new details on the scene's page. What you typed yourself is n
 
 *Needs someone who may edit.*
 
+On a tag's page, press **Find details** to compare its name, other names, description and category with a database, then choose which changes to take.
+
 1. Go to **Tags**, and press **Tidy up**. **Library** in the menu, under **Health**, brings you there too, and lists other things that may need work.
 2. Every heading is one kind of untidiness, such as tags that look alike or are used only once.
-3. Choose some, and press what should happen, such as **Merge** or **Delete**. A window says what that means before it is done, unless
+3. Where tags look like one, the marked one stays. Press another to keep that one instead.
+4. Choose some, and press what should happen, such as **Merge** or **Delete**. A window says what that means before it is done, unless
    you merge several pairs at once.
 
 You should see a line that says what was done, with **See what changed** and **Undo**.
@@ -150,14 +157,59 @@ You should see **Undone** where it said **Changed**. What someone changed again 
 
 An undo can't be undone itself.
 
+## Set up a new server
+
+*For whoever opens the link the server printed when it started.*
+
+1. Type a name and password, and press **Get started**.
+2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
+3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos, and draws your folders as a tree while it goes through them: the thicker a branch, the more videos are in it. Folders that couldn't be read, or have no videos in them, are named.
+4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Without a key, press **Skip for now**.
+5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
+6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.
+7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.
+8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** under **Help** in the menu shows it again.
+
+Some pages can explain themselves, with what you have there. Press their **?**, or see all of them under **Help** in the menu,
+in **How pages work**. **Next** shows what to press on the way. Press it again if you don't want to wait for that.
+
+Help also has this guide, and **Open GitHub**, where you can report a problem or ask for something.
+
+You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
+
+You can close the page in between: the same address goes on where you were.
+
+**Undo:** press **Back**, or change it later in Settings. A folder you take out leaves the files where they are.
+
+### Start with your Stash library
+
+1. Choose **In Stash**. If Alcova finds a Stash nearby, choose it there. Otherwise press **Look on my network**, or type its address. Fill in its API key if it has one, and press **Connect**.
+2. Check **Found your library**. Press **Show where it is** at a folder Alcova couldn't find on this computer.
+3. Under **Covers and photos**, see whether Alcova found Stash's folder with pictures, which Stash calls `blobs`. If not, press **Choose the folder**, or let Alcova get the pictures from Stash after the copy. In a container, share that folder with Alcova, read-only.
+4. Under **Previews and timelines**, see whether Alcova found what Stash made already, in the folder it calls `generated`. Alcova uses that and only makes what is missing. If it wasn't found, press **Choose their folder**.
+5. Press **Copy my library**. Meanwhile, choose what happens afterwards: **Keep Alcova up to date**, **Sync both ways** or **Move over for good**, and press **Continue**.
+6. At **Fill in the details**, press **Use them** to use the keys your Stash has for StashDB and others. Alcova tries each one and never shows it.
+
+You should see **Copying from Stash** while you go on with the setup. The library comes first. Covers and photos are shown straight from Stash's folder, or come in the background.
+What Stash was told to skip, Alcova skips too.
+Turn on **Keep copies in Alcova** if Stash or its disk is often off.
+
+**If your Stash doesn't run any more**, press **My Stash doesn't run any more** in step 1. Choose its database from the list, or press **Choose another file**. Stash calls it `stash-go.sqlite`.
+The rest goes the same way, with two differences: Stash's keys and what it was told to skip aren't in that file, so you fill those in yourself.
+In a container, share Stash's folder with Alcova first, read-only.
+
+What came over and what stayed in Stash shows on the last page of the setup, and is kept under Settings → **Connect to Stash**. Background work links to it when a copy or a move is done.
+
+**Undo:** press **Back** to that step and **Cancel the copy**. Once it is done, undo it under **Changes**. Copying changes nothing in Stash.
+
 ## Add videos and look for new ones
 
 *Needs an administrator.*
 
 1. Go to Settings → **Folders and files**, and press **Add folder**.
 2. Open the folders until you see the right one, and press **Use this folder**.
-3. Choose how often to **Look for new files**, or press **Look now**.
-4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**.
+3. Choose how often to **Look for new files**, or press **Look now**. The setup of a new server tries how long that takes with your videos before it asks.
+4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**. What Stash was told to skip came along with the copy, so it is there already. Take a name out to have those files after all. Rules about folders that a name can't say are listed below it, each with a **Stop** button.
 
 You should see the number of scenes grow while the files are read. Pictures come a little later; **Background work** in Settings shows how
 far that is.
@@ -166,6 +218,21 @@ A file that is gone keeps its scene and details, in case its disk was off.
 
 **Undo:** press **Remove** beside the folder. Read what it says first: its scenes go **with their ratings and history**, and that can't be
 undone. The files stay where they are.
+
+**Some files can't be read.** Open **Library** in the menu, then **Health**, and press **Files that can’t be read**. It says what is wrong
+with each: empty, cut off, damaged, not a video, or no permission. When you have repaired one, press **Try again**. It leaves the list
+once it can be read. You need to be someone who may edit for this.
+
+An administrator who turned on the **Trash folder** in Settings can also press **Move to the trash**. Alcova tries the file once more, and
+moves it only if it still can't be read. Its scene stays, without a video. **Undo** puts the file back.
+
+## Get a plugin going that can't start
+
+1. Open **Background work** in Settings. It says which plugin can't start, on which computer, and the last thing the plugin said.
+2. Press **Its settings** and put right what is missing. You can also choose another place for it under **Where it runs**.
+3. Press **Try now**.
+
+You should see its work go on. Nothing is lost while it waits, and Alcova also tries again by itself.
 
 ## Keep Alcova's files on another disk
 
@@ -181,7 +248,7 @@ Small pictures are what lists show, so they are quickest on a disk in the comput
 *Needs an administrator. This asks other sites:* they get fingerprints of your new files, and words from a file's name if the file isn't known.
 
 1. Go to Settings → **Metadata**. Beside a database press **Add key**, paste the key from your account page there, and press **Save key**.
-2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**.
+2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**. Scenes only get tags your library has already, unless you turn on **Add tags you don't have yet**.
 3. For scenes you have already, go to **Scenes**, press **Select several**, choose some, and press **Find details**, then **Start**.
 
 You should see how far it is above the list, and then what was found.
@@ -191,15 +258,15 @@ You should see how far it is above the list, and then what was found.
 ## Move for good from Stash
 
 *Needs an administrator, and a Stash that is copied under Settings → **Connect to Stash**.* Do this when you no longer use Stash.
-If you moved from Stash's database file instead, only steps 3 to 5 are for you.
+If you moved from Stash's database file on the command line instead, only steps 3 to 5 are for you.
 
 1. Go to Settings → **Connect to Stash**, and press **Sync now** if you used Stash since the last sync.
 2. Under **Needs your choice**, choose for each. What you leave there stays as Alcova has it.
-3. Under **Move for good**, press **See what it does**. It lists what isn't in Stash, and how much Alcova shows from Stash's own folder of previews.
-4. Keep the box to copy the files with previews and pictures ticked if you are going to delete that folder. For clips of moments, choose
+3. Under **Move for good**, press **See what it does**. It lists what isn't in Stash, and how much Alcova shows from Stash's own folders. Covers and photos are always copied.
+4. Keep the box to copy the files with previews and pictures ticked, so Alcova doesn't need that folder any more. For clips of moments, choose
    **Make new ones**, as if Stash was never there, or **Copy Stash’s**. New ones are made in the background after the move, which can take days for a large library.
 5. Press **Move for good**. You can leave the page while the files are copied, and **Stop** keeps you connected.
 
-You should see **Alcova is the only home now**. Your videos stay where they are, so don't delete those with Stash.
+You should see **Alcova is the only home now**. Your videos stay where they are, and Stash keeps working beside it.
 
 **Undo:** press **Connect again** and give the same address and key. Then turn on **Keep in sync**.

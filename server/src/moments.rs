@@ -17,14 +17,14 @@ use std::sync::atomic::Ordering::Relaxed;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(folders)).routes(routes!(add)).routes(routes!(one, change, remove)).routes(routes!(look_at_clips, remake_clips)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(folders)).routes(routes!(filter_lists)).routes(routes!(add)).routes(routes!(one, change, remove)).routes(routes!(look_at_clips, remake_clips)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)).routes(routes!(clip)) }
 
 /// Stash names them by the scene's hash and the whole second.
 fn stash_file(a: &App, hash: &str, second: i64, end: &str) -> Option<PathBuf> {
     let name = format!("{hash}/{second}.{end}");
-    let p = a.config.stash_generated.as_ref()?.join("markers").join(&name);
-    let known = a.made.get().is_some_and(|m| m.contains_key(&format!("markers/{name}")));
+    let p = a.generated()?.join("markers").join(&name);
+    let known = a.made().contains_key(&format!("markers/{name}"));
     (known || crate::scenes::usable(&p)).then_some(p)
 }
 pub(crate) fn own_file(a: &App, hash: &str, seconds: f64, end: &str) -> PathBuf {
@@ -32,18 +32,26 @@ pub(crate) fn own_file(a: &App, hash: &str, seconds: f64, end: &str) -> PathBuf 
     work::made_file(a, "moments", &format!("{hash}-{:016x}", seconds.to_bits()), end)
 }
 /// A moment's picture and clip, Alcova's own or else Stash's.
-pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) {
+#[cfg(test)]
+pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) { files_at(a, hash, seconds, || false) }
+/// The same for a moment of this scene. Stash's name says the whole second only, so for a start in between, its files are
+/// used if the moment came from Stash and no other starts within that second: then they were made for this one.
+pub fn files_of(a: &App, c: &Connection, scene: i64, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) {
+    files_at(a, hash, seconds, || c.prepare_cached("SELECT count(DISTINCT m.seconds)=1 AND max(m.seconds=?3 AND EXISTS(SELECT 1 FROM stash_links l WHERE l.kind='moment' AND l.item=m.id)) FROM markers m WHERE m.scene_id=?1 AND m.seconds>=?2 AND m.seconds<?2+1")
+        .and_then(|mut q| q.query_row(rusqlite::params![scene, seconds.floor(), seconds], |r| r.get(0))).unwrap_or(false))
+}
+fn files_at(a: &App, hash: &str, seconds: f64, for_this: impl Fn() -> bool) -> (Option<PathBuf>, Option<PathBuf>) {
     if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return (None, None); }
     let find = |end| {
         let p = own_file(a, hash, seconds, end);
-        if p.is_file() { Some(p) } else if seconds.fract() == 0.0 { stash_file(a, hash, seconds as i64, end) } else { None }
+        if p.is_file() { Some(p) } else if seconds.fract() == 0.0 || for_this() { stash_file(a, hash, seconds as i64, end) } else { None }
     };
     (find("jpg"), find("mp4"))
 }
 /// The pictures of a scene's moments that still lack the widths cards ask for.
 pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<PathBuf>> {
     let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(all.into_iter().filter_map(|t| files(a, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
+    Ok(all.into_iter().filter_map(|t| files_of(a, c, scene, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
 }
 /// Where a scene's moments start, and how long the clip there is. Moments that start together share the longest.
 fn clips(c: &Connection, s: &work::Settings, scene: i64) -> Result<Vec<(f64, f64)>> {
@@ -62,7 +70,7 @@ pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<Mo
     let s = a.work.settings();
     let mut out = vec![];
     for (t, seconds) in clips(c, &s, scene)? {
-        let (p, k) = files(a, hash, t);
+        let (p, k) = files_of(a, c, scene, hash, t);
         let place = |end| own_file(a, hash, t, end);
         let want = MomentWanted { at: t, seconds, picture: p.is_none().then(|| place("jpg")), clip: (s.previews && k.is_none()).then(|| place("mp4")) };
         if want.picture.is_some() || want.clip.is_some() { out.push(want); }
@@ -87,7 +95,7 @@ pub fn to_remake(a: &App, c: &Connection, scene: i64, hash: &str, duration: Opti
     if !a.work.settings().previews { return Ok(vec![]); }
     Ok(lengths(a, c, scene, duration)?.into_iter().filter_map(|(at, seconds)| {
         let own = own_file(a, hash, at, "mp4");
-        let wanted = if own.is_file() { wrong_length(&own, seconds).is_some() } else { stash && files(a, hash, at).1.is_some() };
+        let wanted = if own.is_file() { wrong_length(&own, seconds).is_some() } else { stash && files_of(a, c, scene, hash, at).1.is_some() };
         wanted.then_some(MomentWanted { at, seconds, picture: None, clip: Some(own) })
     }).collect())
 }
@@ -267,11 +275,17 @@ async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Face
 #[utoipa::path(post, path = "/moments/folders", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Vec<crate::index::FolderCount>)))]
 async fn folders(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Vec<crate::index::FolderCount>>> { blocking(move || scenes::folders(&a, &who, &q, true)).await.map(Json) }
 
+/// Start of the lists to filter moments by, with how many moments each thing in them is on
+#[utoipa::path(post, path = "/moments/filter-lists", tag = "Moments", request_body = scenes::ListQuery, responses((status = 200, description = "One for each list asked for, in that order", body = Vec<crate::index::FilterList>)))]
+async fn filter_lists(State(a): S, who: Who, Json(q): Json<scenes::ListQuery>) -> R<Json<Vec<crate::index::FilterList>>> { blocking(move || scenes::lists(&a, &who, &q, true)).await.map(Json) }
+
 fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
     let scene = a.index.moment_scene(&who.viewer, id).ok_or_else(Problem::not_found)?;
-    let (hash, seconds) = a.db.read(|c| Ok((scenes::oshash(c, scene)?, c.query_row("SELECT seconds FROM markers WHERE id=?1", [id], |r| r.get::<_, f64>(0)).optional()?)))?;
-    let (Some(hash), Some(seconds)) = (hash, seconds) else { return Err(Problem::not_found().into()) };
-    let (p, k) = files(a, &hash, seconds);
+    let found = a.db.read(|c| {
+        let (hash, seconds) = (scenes::oshash(c, scene)?, c.query_row("SELECT seconds FROM markers WHERE id=?1", [id], |r| r.get::<_, f64>(0)).optional()?);
+        Ok(hash.zip(seconds).map(|(h, t)| files_of(a, c, scene, &h, t)))
+    })?;
+    let Some((p, k)) = found else { return Err(Problem::not_found().into()) };
     Ok(if clip { k } else { p }.ok_or_else(Problem::not_found)?)
 }
 /// A picture of the moment, if one was made
@@ -282,9 +296,12 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<cra
         return crate::api::send(p, Some("image/jpeg"), req, "private, max-age=86400").await;
     };
     if !crate::pictures::WIDTHS.contains(&w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
+    let b = a.clone();
+    let (f, ready) = blocking(move || { let f = file_of(&b, &who, id, false)?; let r = crate::pictures::sized_ready(&b, &f, w)?; Ok((f, r)) }).await?;
+    if let Some(p) = ready { return crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await; }
     // Made small one at a time, like covers. Scrolled past, the request is dropped while it waits.
-    let turn = a.drawing.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
-    let p = blocking(move || { let _turn = turn; let f = file_of(&a, &who, id, false)?; crate::pictures::sized(&a, &f, w) }).await?;
+    let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;
+    let p = blocking(move || { let _turn = turn; crate::pictures::sized(&a, &f, w) }).await?;
     crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await
 }
 /// A few silent seconds from the moment, if they were made

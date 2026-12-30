@@ -8,9 +8,9 @@ use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use utoipa::ToSchema;
@@ -34,6 +34,8 @@ pub struct Settings {
     pub check: Check,
     /// ByName of files and folders to leave out, separated by commas. `*` stands for anything
     #[schema(example = "*.part, sample*")] pub skip: String,
+    /// Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows
+    #[schema(example = json!(["-sample\\.mp4$"]))] pub skip_patterns: Vec<String>,
     /// Make previews, which play under the mouse
     pub previews: bool,
     /// Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. For clips made from now on
@@ -54,6 +56,8 @@ pub struct Settings {
     pub names: ByName,
     /// People of these genders are left out of scenes, and not filled in, also when they are in the library already
     pub leave_out: Vec<Gender>,
+    /// Tags of a scene that aren't in the library yet are added when its details are filled in
+    pub new_tags: bool,
     /// Load the icons of sites that scenes link to. The server asks each site once
     pub link_icons: bool,
     /// Files that can go may be moved to a trash folder. While it is off, no video file is ever touched
@@ -74,11 +78,13 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), skip_patterns: vec![], previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], new_tags: false, link_icons: true, trash: false } } }
 impl Settings {
     /// What a type alone can't say, for the file and for Alcova's own pages.
     pub fn check(&self) -> Result<()> {
         ensure!(self.skip.len() < 2000, "that is too much to skip");
+        ensure!(self.skip_patterns.iter().map(String::len).sum::<usize>() < 10_000, "that is too much to skip");
+        for p in &self.skip_patterns { ensure!(scan::pattern(p).is_some(), "skip_patterns: {p} isn't a regular expression Alcova can use"); }
         ensure!((2..=300).contains(&self.moment_seconds), "moment_seconds has to be from 2 to 300");
         Ok(())
     }
@@ -99,6 +105,8 @@ pub fn read(file: i64) -> NewJob { NewJob { kind: "read", item: file, options: j
 pub fn pictures(scene: i64, priority: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({}), priority, delay_s: 0 } }
 /// Only the moment pictures made small for cards: quick, and never sets off heavier work.
 fn moment_cards(scene: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({"only": "cards"}), priority: 5, delay_s: 0 } }
+/// Covers and photos made small ahead, all in one piece of work. It makes way for any other work on pictures.
+fn covers() -> NewJob { NewJob { kind: "pictures", item: 0, options: json!({"only": "covers"}), priority: 2, delay_s: 0 } }
 #[derive(Serialize, Deserialize)]
 pub struct Scan { pub mode: Mode, #[serde(default)] pub path: Option<PathBuf>, #[serde(default)] pub force: bool }
 pub fn scan(s: &Scan, delay_s: i64) -> Result<NewJob> { Ok(NewJob { kind: "scan", item: 0, options: serde_json::to_value(s)?, priority: if s.path.is_some() || s.force { 80 } else { 50 }, delay_s }) }
@@ -157,13 +165,14 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
+pub struct Work { /** Where the last looks found the videos */ pub trees: crate::tree::Trees, wake: (Mutex<u64>, Condvar), /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, /** Nor what to do with details for new files */ pub asks_nobody: AtomicBool, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
+            INSERT OR IGNORE INTO unreadable SELECT f.id,'other',j.error,unixepoch() FROM jobs j JOIN files f ON f.id=j.item WHERE j.kind='read' AND j.state='failed';
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { wake: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
+        Ok(Self { trees: Default::default(), wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), asks_nobody: AtomicBool::new(db.read(crate::guide::asks_nobody)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -182,18 +191,20 @@ fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%
 pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.here') IS NULL AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
 /// With ?3: a job that goes through a whole video for later isn't begun while someone plays one, or waits for answers.
 const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
+/// With ?4: a job of a plugin that can't start on this server now.
+const HELD: &str = "kind='plugin' AND json_extract(options,'$.plugin') IN (SELECT value FROM json_each(?4))";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
-    if s.paused || kind == "pictures" && !a.folders.can_make() { return Ok(None); }
-    let busy = playing(a) || a.vision.busy();
+    if s.paused || kind == "pictures" && (!a.folders.can_make() || a.work.choosing.load(Relaxed)) || kind == "lookup" && a.work.asks_nobody.load(Relaxed) { return Ok(None); }
+    let (busy, cant) = (playing(a) || a.vision.busy(), if kind == "plugin" { a.plugins.holds.on(None) } else { "[]".into() });
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
-    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS})"))?.exists(params![kind, now(), busy])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
+    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD})"))?.exists(params![kind, now(), busy, cant])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
     if !some { return Ok(None); }
-    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
-        .query_row(params![kind, now(), busy], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
+    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
+        .query_row(params![kind, now(), busy, cant], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
 }
 /// Does one piece of work of this kind, if there is one.
-fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
+pub(crate) fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
     let only = part_of(kind, &j.options);
     a.work.now.lock().unwrap().insert(j.id, Now::new(kind, only.clone(), j.item));
@@ -214,7 +225,24 @@ pub fn close_taken(a: &App, t: Taken, seconds: f64, done: Result<()>) -> Result<
     close(a, &Job { id: t.id, kind: "plugin", item: t.item, options: t.options, attempts: t.attempts }, seconds, only, done)
 }
 
+/// The plugin's program couldn't start, which says nothing about the job: it waits again as if it was never taken, and the
+/// plugin gets no more work there for a while.
+fn put_back(a: &App, j: &Job, e: &crate::holds::CantStart) -> Result<()> {
+    // First, so the job isn't taken again at once.
+    a.plugins.holds.note(&crate::plugins::kind_plugin(&j.options), e);
+    a.db.write(|c| {
+        // Stopped meanwhile, or the same was asked for again: then it isn't needed.
+        let stopped = a.work.stops.lock().unwrap().remove(&j.id);
+        if stopped || c.execute("UPDATE OR IGNORE jobs SET state='waiting',attempts=max(attempts-1,0),error=NULL WHERE id=?1", [j.id])? == 0 { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
+        Ok(())
+    })?;
+    a.work.now.lock().unwrap().remove(&j.id);
+    let _ = a.work.events.send(Event::Work);
+    Ok(())
+}
+
 fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>) -> Result<()> {
+    if let Err(e) = &done && let Some(e) = e.downcast_ref() { return put_back(a, j, e) }
     let kind = j.kind;
     let mut n = a.work.now.lock().unwrap().remove(&j.id).unwrap_or_else(|| Now::new(kind, only.clone(), j.item));
     n.end_step();
@@ -224,7 +252,9 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     let asked = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::vision::KIND;
     // Before the job goes, or whoever waits asks for it again at once.
     if asked { let stopped = a.work.stops.lock().unwrap().contains(&j.id); a.vision.ended(j.item, &j.options, done.is_err() || stopped); }
+    let unread = match &done { Err(e) if kind == "read" && j.attempts >= TRIES => { let said = format!("{e:#}"); crate::unreadable::look(a, j.item, &said)?.map(|r| (r, said)) } _ => None };
     a.db.write(|c| {
+        if let Some((reason, said)) = &unread { crate::unreadable::note(c, j.item, *reason, said)?; }
         // While nothing else is written: the next job may get this one's number.
         a.work.stops.lock().unwrap().remove(&j.id);
         match &done {
@@ -244,7 +274,7 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     })?;
     // Counted towards its batch, which ends when none of it is left.
     let left = a.db.read(|c| Ok(c.prepare_cached("SELECT EXISTS(SELECT 1 FROM jobs WHERE kind=?1 AND options=?2 AND state IN ('waiting','running'))")?.query_row(params![kind, j.options.to_string()], |r| r.get::<_, bool>(0))?))?;
-    { let mut b = a.work.batches.lock().unwrap(); let k = (kind.to_string(), only); if left { *b.entry(k).or_default() += 1; } else { b.remove(&k); } }
+    { let mut b = a.work.batches.lock().unwrap(); let k = (kind.to_string(), only); if left && k.1.as_deref() == Some("covers") { /* It made way, and is the same piece of work later */ } else if left { *b.entry(k).or_default() += 1; } else { b.remove(&k); } }
     let _ = a.work.events.send(Event::Work);
     // Its pictures have a fingerprint now, or never will.
     if j.kind == "pictures" { lookup::pictures_done(a, j.item)?; }
@@ -318,6 +348,8 @@ pub fn start(a: &Arc<App>) {
         a.plugins.rest_after(crate::worker::REST);
         a.serving.rest_after(crate::worker::REST);
         if let Err(e) = crate::vision::tidy(&a, round % 120 == 0) { tracing::error!("vision: {e:#}"); }
+        // Covers change in many ways too. At start this waits until Stash's files are known.
+        if round % 120 == 119 && let Err(e) = make_covers(&a) { tracing::error!("covers: {e:#}"); }
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
         else if let Err(e) = crate::recommend::passes(&a) { tracing::error!("recommendations: {e:#}"); }
@@ -350,13 +382,16 @@ fn look_for_files(a: &App) -> Result<()> {
 
 fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
     let s: Scan = serde_json::from_value(j.options.clone())?;
-    let o = scan::Options { mode: s.mode, skip: scan::skips(&a.work.settings().skip), force: s.force, settle_s: if s.path.is_some() { 0 } else { 30 }, path: s.path };
+    let set = a.work.settings();
+    // Stash's folders may be called something else here, and its patterns are about its own names.
+    let named = if set.skip_patterns.is_empty() { vec![] } else { a.db.setting::<crate::stash_live::Saved>("stash")?.map(|s| s.map().into_iter().map(|(stash, here)| (here, stash)).collect()).unwrap_or_default() };
+    let o = scan::Options { mode: s.mode, skip: scan::skips(&set.skip), patterns: scan::Patterns { all: set.skip_patterns.iter().filter_map(|p| scan::pattern(p)).collect(), named }, force: s.force, settle_s: if s.path.is_some() { 0 } else { 30 }, path: s.path };
     let (began, at) = (now(), Instant::now());
     // When the numbers were last brought up to date, and when clients were last told.
     let last = Mutex::new((Instant::now(), Instant::now()));
     let known: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM folders", [], |r| r.get(0))?))?;
     let checked = std::sync::atomic::AtomicUsize::new(0);
-    let found = scan::run(&a.db, &o, &|n, files| {
+    let found = scan::run_shown(&a.db, &o, &|n, files| {
         checked.fetch_max(files, std::sync::atomic::Ordering::Relaxed);
         let Ok(mut l) = last.try_lock() else { return };
         if l.0.elapsed() < Duration::from_millis(40) { return; }
@@ -365,7 +400,7 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
         if l.1.elapsed() < Duration::from_millis(500) { return; }
         l.1 = Instant::now();
         let _ = a.work.events.send(Event::Work);
-    });
+    }, Some(&a.work.trees));
     a.db.write(|c| {
         c.execute("INSERT INTO scans(mode,started_at,took_ms,found,error) VALUES(?1,?2,?3,?4,?5)", params![serde_json::to_value(o.mode)?.as_str(), began, at.elapsed().as_millis() as i64, serde_json::to_string(&found.as_ref().map(|f| f.0.clone()).unwrap_or_default())?, found.as_ref().err().map(|e| format!("{e:#}"))])?;
         c.execute("DELETE FROM scans WHERE id<=(SELECT max(id) FROM scans)-500 AND id NOT IN (SELECT max(id) FROM scans GROUP BY mode)", [])?;
@@ -374,6 +409,7 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
         Ok(())
     })?;
     let (f, changed) = found?;
+    crate::unreadable::back(a)?;
     let files = checked.load(std::sync::atomic::Ordering::Relaxed);
     step(a, j.id, "files", None, Some(&format!("{files} checked, {} new, {} changed, {} moved, {} gone", f.added, f.changed, f.moved, f.missing)));
     if f.added + f.changed > 0 { a.work.changed(); }
@@ -393,6 +429,7 @@ fn do_read(a: &Arc<App>, j: &Job) -> Result<()> {
         // It may have been taken out of the library meanwhile.
         let n = c.execute("UPDATE files SET duration=?2,container=?3,video_codec=?4,audio_codec=?5,width=?6,height=?7,frame_rate=?8,bit_rate=?9 WHERE id=?1", params![j.item, x.duration, x.container, x.video, x.audio, x.width, x.height, x.frame_rate, x.bit_rate])?;
         if n == 0 { return Ok(None); }
+        crate::unreadable::reads(c, j.item)?;
         c.execute("DELETE FROM fingerprints WHERE file_id=?1", [j.item])?;
         if let Some(h) = &x.oshash { c.execute("INSERT INTO fingerprints VALUES(?1,'oshash',?2)", params![j.item, h])?; }
         // The same file twice in one library is one scene. In another library it isn't, as other people may see that one.
@@ -416,6 +453,7 @@ pub fn made_file(a: &App, what: &str, hash: &str, end: &str) -> PathBuf { a.fold
 
 /// What a scene still lacks: fingerprint, cover, timeline pictures and preview, whichever are wanted.
 fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
+    if j.options["only"] == "covers" { return do_covers(a, j); }
     type Row = (String, i64, Option<f64>, Option<String>, bool, bool);
     let Some((path, file, duration, hash, phash, cover)): Option<Row> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {},f.id,f.duration,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash'),s.cover IS NOT NULL {} AND f.missing_since IS NULL", scenes::PATH, scenes::FILE))?
         .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))? else { return Ok(()) };
@@ -441,7 +479,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let w = Wanted { moments, path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
     // What isn't made says why, so the log shows where a preview came from.
     let had = |on: bool, own: Option<PathBuf>, name: &str| {
-        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| a.config.stash_generated.as_ref().is_some_and(|g| p.starts_with(g))) { "from Stash" } else if own.is_some() { "made before" } else { return };
+        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| a.generated().is_some_and(|g| p.starts_with(g))) { "from Stash" } else if own.is_some() { "made before" } else { return };
         step(a, j.id, name, None, Some(why));
     };
     if !only_clips {
@@ -489,6 +527,76 @@ fn card_sizes(a: &Arc<App>, j: &Job, hash: &str) -> Result<()> {
     step(a, j.id, "moment cards", Some(start.elapsed().as_secs_f64()), Some(&format!("{made} of {}", todo.len())));
     Ok(())
 }
+/// What `make_covers` asked for. The first look at a cover otherwise makes it small while someone waits.
+fn do_covers(a: &Arc<App>, j: &Job) -> Result<()> {
+    let todo = covers_to_make(a)?;
+    let (all, start) = (todo.1, Instant::now());
+    let todo = todo.0;
+    let ready = all - todo.len();
+    let (next, tried, made, over) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicBool::new(false));
+    // One that fails is one thing. Several in a row mean a disk is away, and that is no fault of theirs.
+    let (failed, told) = (Mutex::new(vec![]), Mutex::new(None::<Instant>));
+    let skip = |f: &mut Vec<(String, anyhow::Error)>| for (h, e) in f.drain(..) { tracing::warn!("making a cover small: {e:#}"); a.work.skipped.lock().unwrap().insert(h); };
+    let tell = || {
+        let mut t = told.lock().unwrap();
+        if t.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) { return; }
+        *t = Some(Instant::now());
+        let n = ready + tried.load(Relaxed);
+        if let Some(x) = a.work.now.lock().unwrap().get_mut(&j.id) { x.done = Some(n as f64 / all.max(1) as f64); }
+        let _ = a.work.events.send(Event::Work);
+        // Something else may want to be done first, or nothing may be done now. What is left is asked for again.
+        if gives_way(a, j).unwrap_or(true) { over.store(true, Relaxed); }
+    };
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let turn = |i: usize| {
+        crate::system::thread_steps_back();
+        while !over.load(Relaxed) {
+            // One is enough while someone watches something.
+            if i > 0 && playing(a) { std::thread::sleep(Duration::from_secs(1)); if next.load(Relaxed) >= todo.len() { return } continue }
+            let Some(h) = todo.get(next.fetch_add(1, Relaxed)) else { return };
+            match crate::pictures::make_cover_sizes(a, h) {
+                Ok(yes) => {
+                    if yes { made.fetch_add(1, Relaxed); } else { a.work.skipped.lock().unwrap().insert(h.clone()); }
+                    skip(&mut failed.lock().unwrap());
+                }
+                Err(e) => { let mut f = failed.lock().unwrap(); f.push((h.clone(), e)); if f.len() >= 10 { over.store(true, Relaxed); } }
+            }
+            tried.fetch_add(1, Relaxed);
+            tell();
+        }
+    };
+    tell();
+    let threads = if a.work.settings().power == Power::Low { cores / 4 } else { cores / 2 }.max(1);
+    std::thread::scope(|s| { for i in 0..threads { let turn = &turn; s.spawn(move || turn(i)); } });
+    step(a, j.id, "covers", Some(start.elapsed().as_secs_f64()), Some(&format!("{} made small", made.load(Relaxed))));
+    let mut failed = failed.into_inner().unwrap();
+    if failed.len() >= 10 && let Some((_, e)) = failed.pop() { return Err(e); }
+    skip(&mut failed);
+    if next.load(Relaxed) < todo.len() && !a.work.stops.lock().unwrap().contains(&j.id) { a.db.write(|c| add(c, &covers()).map(drop))?; }
+    Ok(())
+}
+/// Those that lack a small one and could have it, and how many there are in all.
+fn covers_to_make(a: &App) -> Result<(Vec<String>, usize)> {
+    let (mut l, n) = crate::pictures::covers_without(a)?;
+    let skipped = a.work.skipped.lock().unwrap().clone();
+    // Those with a size were there already. A disk with thousands of them isn't asked about each.
+    let known: HashSet<String> = a.db.read(|c| Ok(c.prepare("SELECT hash FROM pictures WHERE bytes>0")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    l.retain(|h| !skipped.contains(h) && (known.contains(h) || crate::pictures::original(a, h).is_some()));
+    Ok((l, n))
+}
+/// Whether a long piece of work on pictures should stop for now.
+fn gives_way(a: &App, j: &Job) -> Result<bool> {
+    let s = a.work.settings();
+    if s.paused || !a.folders.can_make() || a.work.choosing.load(Relaxed) || a.work.stops.lock().unwrap().contains(&j.id) { return Ok(true); }
+    a.db.read(|c| Ok(s.night_only && !(1..7).contains(&hour(c)?) || c.prepare_cached("SELECT 1 FROM jobs WHERE state='waiting' AND kind='pictures' AND run_after<=?1 AND id<>?2")?.exists([now(), j.id])?))
+}
+/// Has covers and photos made small ahead, if any lack it.
+pub fn make_covers(a: &App) -> Result<usize> {
+    if !a.folders.can_make() || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE kind='pictures' AND item=0 AND state<>'failed'")?.exists([])?))? { return Ok(0); }
+    let n = covers_to_make(a)?.0.len();
+    if n > 0 { a.db.write(|c| add(c, &covers()).map(drop))?; a.work.changed(); }
+    Ok(n)
+}
 fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
     let k = crate::pictures::Kept::new(a, &std::fs::read(from)?)?;
     a.db.write(|c| {
@@ -496,27 +604,44 @@ fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
         // Someone may have chosen one while this was being made.
         if c.execute("UPDATE scenes SET cover=?2 WHERE id=?1 AND cover IS NULL", params![scene, k.hash])? > 0 { c.execute("INSERT OR REPLACE INTO sources VALUES('scene',?1,'cover','file',?2)", [scene, now()])?; }
         Ok(())
-    })
+    })?;
+    // Its first look shouldn't wait. Without a small one it is only slower.
+    if let Err(e) = crate::pictures::make_cover_sizes(a, &k.hash) { tracing::warn!("making a cover small: {e:#}"); }
+    Ok(())
 }
 
 /// Makes what is missing for scenes that were here before Alcova could, after everything newer.
-pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false) }
+pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false, None) }
 /// At start, moment pictures get the sizes cards ask for, after everything else. Only that: what else is missing
 /// waits until it is asked for, so starting never sets off heavier work.
-pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true) }
-fn queue_lacking(a: &App, only_cards: bool) -> Result<usize> {
+pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true, None) }
+/// Queues what these new scenes lack, and nothing for those that have it all: what Stash made counts. How many get anything
+/// but their moment pictures made small, which is quick work of its own.
+pub fn make_for(a: &App, scenes: &HashSet<i64>) -> Result<usize> {
+    if scenes.is_empty() { return Ok(0); }
+    let made = queue_lacking(a, false, Some(scenes))?;
+    // Looking which small ones there are asks the disk about every moment, and new scenes have none yet.
+    let mut with: Vec<i64> = a.db.read(|c| Ok(c.prepare("SELECT DISTINCT scene_id FROM markers m WHERE NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind='pictures' AND j.item=m.scene_id) ORDER BY 1 DESC")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    with.retain(|i| scenes.contains(i));
+    a.db.write(|c| with.iter().try_for_each(|i| add(c, &moment_cards(*i)).map(drop)))?;
+    a.work.changed();
+    Ok(made)
+}
+fn queue_lacking(a: &App, only_cards: bool, of: Option<&HashSet<i64>>) -> Result<usize> {
     // On a disk that is off everything would seem to be missing.
     if !a.folders.can_make() { return Ok(0); }
     let s = a.work.settings();
     let all: Vec<(i64, Option<String>, bool)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash') FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.id DESC")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    let lacks: Vec<i64> = all.into_iter().filter(|(i, h, rest)| h.as_ref().is_some_and(|h| {
+    let mut lacks: Vec<i64> = all.into_iter().filter(|x| of.is_none_or(|o| o.contains(&x.0))).filter(|(i, h, rest)| h.as_ref().map_or(of.is_some(), |h| {
         let other = || !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none()
             || a.db.read(|c| crate::moments::lacking(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
         let cards = || a.db.read(|c| crate::moments::without_card_sizes(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
-        if only_cards { cards() } else { other() || cards() }
+        if only_cards { cards() } else { other() || of.is_none() && cards() }
     })).map(|x| x.0).collect();
     if lacks.is_empty() { return Ok(0); }
+    // The newest first.
+    lacks.sort_by(|a, b| b.cmp(a));
     a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &if only_cards { moment_cards(*i) } else { pictures(*i, 10) }).map(drop)))?;
     a.work.changed();
     Ok(lacks.len())
