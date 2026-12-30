@@ -251,7 +251,7 @@ pub fn mine(a: &App, found: &[(String, Result<Manifest, String>)], on: &[String]
 #[schema(as = SceneTime)]
 pub struct Time { pub scene: i64, #[schema(example = 453.5)] pub at: f64, #[serde(default, skip_serializing_if = "Option::is_none")] pub to: Option<f64> }
 impl Time {
-    fn fits(&self) -> bool { self.at.is_finite() && self.at >= 0.0 && self.to.is_none_or(|t| t.is_finite() && t >= self.at) }
+    pub fn fits(&self) -> bool { self.at.is_finite() && self.at >= 0.0 && self.to.is_none_or(|t| t.is_finite() && t >= self.at) }
 }
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]

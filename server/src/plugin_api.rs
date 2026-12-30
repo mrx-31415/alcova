@@ -32,6 +32,10 @@ const DEEPEST: usize = 8;
 const AT_ONCE: usize = 8;
 /// An answer that takes longer is no use to a page.
 const LONGEST: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+/// How long after its answer a program may go on asking for that person, such as to learn from what they said.
+const AFTER: Duration = Duration::from_secs(30);
+/// Its questions to Alcova at once.
+const ASKS: usize = 4;
 const READY: Duration = Duration::from_secs(10);
 /// Copies of what a plugin keeps, and how old the last may be before the next.
 const COPIES: usize = 5;
@@ -195,10 +199,13 @@ fn fit(s: &Value, v: &mut Value, at: &str, leave: bool, sees: Sees) -> Result<()
 
 enum Said { Answer(Value), Refused(String), Missing }
 type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Said>>>>>;
-struct Program { child: Mutex<Child>, to: Mutex<Option<mpsc::Sender<String>>>, /** None once it is gone */ waiting: Waiting, heard: Arc<Mutex<Instant>>, used: Mutex<Instant>, said: Arc<Mutex<VecDeque<String>>> }
+type To = Arc<Mutex<Option<mpsc::Sender<String>>>>;
+/// For whom it may ask Alcova: by request, the person, and until when once that is answered.
+type Persons = Arc<Mutex<HashMap<u64, (i64, Option<Instant>)>>>;
+struct Program { child: Mutex<Child>, to: To, asks: Persons, /** None once it is gone */ waiting: Waiting, heard: Arc<Mutex<Instant>>, used: Mutex<Instant>, said: Arc<Mutex<VecDeque<String>>> }
 impl Program {
     /// `dir` is the plugin's folder. The program gets no environment, and hears where its store is.
-    fn start(dir: &std::path::Path, m: &Manifest, settings: &Map<String, Value>) -> Result<Program, String> {
+    fn start(app: &Arc<App>, dir: &std::path::Path, m: &Manifest, settings: &Map<String, Value>) -> Result<Program, String> {
         let (program, args) = command(dir, m.serve.as_deref().unwrap_or_default()).map_err(|e| format!("{e:#}"))?;
         let store = dir.join("store");
         std::fs::create_dir_all(&store).map_err(|e| e.to_string())?;
@@ -219,9 +226,12 @@ impl Program {
         let waiting: Waiting = Arc::new(Mutex::new(Some(HashMap::new())));
         let (heard, said) = (Arc::new(Mutex::new(Instant::now())), Arc::new(Mutex::new(VecDeque::new())));
         let (ready, is) = mpsc::channel::<Result<(), String>>();
-        { let (waiting, heard, id) = (waiting.clone(), heard.clone(), m.id.clone()); std::thread::spawn(move || { let why = listen(out, &waiting, &heard, ready); waiting.lock().unwrap().take(); if let Some(w) = why { tracing::warn!("the plugin {id} broke the rules: {w}"); } }); }
+        let (to, asks): (To, Persons) = (Arc::new(Mutex::new(Some(tx))), Persons::default());
+        // Not the app itself, which would then never end.
+        let host = Host { app: Arc::downgrade(app), plugin: m.id.clone(), to: to.clone(), asks: asks.clone(), turn: Arc::new(Semaphore::new(ASKS)), on: tokio::runtime::Handle::current() };
+        { let (waiting, heard, id) = (waiting.clone(), heard.clone(), m.id.clone()); std::thread::spawn(move || { let why = listen(out, &waiting, &heard, ready, &host); waiting.lock().unwrap().take(); if let Some(w) = why { tracing::warn!("the plugin {id} broke the rules: {w}"); } }); }
         { let said = said.clone(); std::thread::spawn(move || for l in std::io::BufReader::new(err).split(b'\n').map_while(Result::ok) { let mut s = said.lock().unwrap(); if s.len() >= 20 { s.pop_front(); } s.push_back(String::from_utf8_lossy(&l).chars().take(300).collect::<String>()); }); }
-        let p = Program { child: Mutex::new(child), to: Mutex::new(Some(tx)), waiting, heard, used: Mutex::new(Instant::now()), said };
+        let p = Program { child: Mutex::new(child), to, asks, waiting, heard, used: Mutex::new(Instant::now()), said };
         match is.recv_timeout(READY) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => { p.stop("it started wrongly"); return Err(e) }
@@ -231,7 +241,8 @@ impl Program {
         p.say(json!({"type": "serve", "store": store, "settings": settings}));
         Ok(p)
     }
-    fn say(&self, v: Value) -> bool { self.to.lock().unwrap().as_ref().is_some_and(|t| t.send(v.to_string()).is_ok()) }
+    fn say(&self, v: Value) -> bool { tell(&self.to, v) }
+    fn answered(&self, n: u64) { let mut l = self.asks.lock().unwrap(); l.retain(|_, x| x.1.is_none_or(|t| t > Instant::now())); if let Some(x) = l.get_mut(&n) { x.1 = Some(Instant::now() + AFTER); } }
     fn alive(&self) -> bool { self.waiting.lock().unwrap().is_some() && matches!(self.child.lock().unwrap().try_wait(), Ok(None)) }
     fn idle(&self) -> Option<Duration> { self.waiting.lock().unwrap().as_ref().is_none_or(HashMap::is_empty).then(|| self.used.lock().unwrap().elapsed()) }
     /// Its input ends, so it can finish what it writes. One that stays after that is killed, with what it started.
@@ -251,11 +262,36 @@ impl Program {
 }
 impl Drop for Program { fn drop(&mut self) { if self.to.lock().unwrap().is_some() { self.stop("the server is going"); } } }
 
+fn tell(to: &To, v: Value) -> bool { to.lock().unwrap().as_ref().is_some_and(|t| t.send(v.to_string()).is_ok()) }
+/// What a program may ask Alcova while it answers someone, and shortly after: only as that person, and as they are then.
+struct Host { app: std::sync::Weak<App>, plugin: String, to: To, asks: Persons, turn: Arc<Semaphore>, on: tokio::runtime::Handle }
+impl Host {
+    fn ask(&self, id: String, by: &str, of: String, input: Value) {
+        let person = number(by).and_then(|n| self.asks.lock().unwrap().get(&n).filter(|x| x.1.is_none_or(|t| t > Instant::now())).map(|x| x.0));
+        let (app, plugin, to, turn) = (self.app.clone(), self.plugin.clone(), self.to.clone(), self.turn.clone());
+        self.on.spawn(async move {
+            let Some(app) = app.upgrade() else { return };
+            let one = async {
+                let Some(person) = person else { return Err(Problem::new(StatusCode::CONFLICT, "too_late", "That request is over")) };
+                let _turn = turn.try_acquire().map_err(|_| Problem::new(StatusCode::SERVICE_UNAVAILABLE, "busy", format!("At most {ASKS} questions at once")))?;
+                let (b, p) = (app.clone(), plugin.clone());
+                let who = blocking(move || {
+                    if !plugins::may_read(&b, &p, crate::visual_api::READ)? { return Err(Problem::forbidden("The plugin may not ask that").into()) }
+                    b.db.read(|c| crate::auth::person(c, person, Scope::Read, None))?.ok_or_else(|| Problem::not_found().into())
+                }).await?;
+                crate::visual_api::asked(&app, who, &of, input).await
+            }.await;
+            tell(&to, match one { Ok(v) => json!({"type": "told", "id": id, "output": v}), Err(e) => json!({"type": "told", "id": id, "error": {"code": e.code, "message": e.message}}) });
+        });
+    }
+}
+fn number(id: &str) -> Option<u64> { id.strip_prefix("r-")?.parse().ok() }
+
 /// Hands each answer to whoever waits for it, until the program ends or says something that isn't one.
-fn listen(out: impl Read, waiting: &Waiting, heard: &Mutex<Instant>, ready: mpsc::Sender<Result<(), String>>) -> Option<String> {
+fn listen(out: impl Read, waiting: &Waiting, heard: &Mutex<Instant>, ready: mpsc::Sender<Result<(), String>>, host: &Host) -> Option<String> {
     #[derive(Deserialize)]
     #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
-    enum Line { Ready { protocol: u32 }, Answer { id: String, #[serde(default)] output: Map<String, Value> }, Refused { id: String, message: String }, Missing { id: String } }
+    enum Line { Ready { protocol: u32 }, Answer { id: String, #[serde(default)] output: Map<String, Value> }, Refused { id: String, message: String }, Missing { id: String }, Ask { id: String, r#for: String, of: String, #[serde(default)] input: Map<String, Value> } }
     let (mut from, mut first) = (std::io::BufReader::new(out), true);
     loop {
         let mut l = vec![];
@@ -277,9 +313,10 @@ fn listen(out: impl Read, waiting: &Waiting, heard: &Mutex<Instant>, ready: mpsc
             Line::Answer { id, output } => (id, Said::Answer(Value::Object(output))),
             Line::Refused { id, message } => (id, Said::Refused(message.chars().filter(|c| !c.is_control()).take(200).collect())),
             Line::Missing { id } => (id, Said::Missing),
+            Line::Ask { id, r#for, of, input } => { if id.len() > 64 { return Some("a question with too long an id".into()) } host.ask(id, &r#for, of, Value::Object(input)); continue }
         };
         // Nobody waits any more for one that comes late.
-        let to = id.strip_prefix("r-").and_then(|n| n.parse().ok()).and_then(|n: u64| waiting.lock().unwrap().as_mut()?.remove(&n));
+        let to = number(&id).and_then(|n| waiting.lock().unwrap().as_mut()?.remove(&n));
         if let Some(to) = to { let _ = to.send(said); }
     }
 }
@@ -318,7 +355,7 @@ impl Serving {
 }
 
 /// The program, started if it isn't running.
-fn program(a: &App, m: &Manifest) -> Result<Arc<Program>, String> {
+fn program(a: &Arc<App>, m: &Manifest) -> Result<Arc<Program>, String> {
     let slot = a.serving.slot(&m.id);
     let mut p = slot.program.lock().unwrap();
     if let Some(p) = p.as_ref().filter(|p| p.alive()) { return Ok(p.clone()) }
@@ -332,7 +369,7 @@ fn program(a: &App, m: &Manifest) -> Result<Arc<Program>, String> {
     // It isn't running, so what it keeps is whole.
     if let Err(e) = copy(a, &m.id, &m.version, false) { tracing::warn!("what the plugin {} keeps couldn't be copied: {e:#}", m.id); }
     let settings = plugins::settings(a, m).map_err(|e| format!("{e:#}"))?;
-    let new = Arc::new(Program::start(&plugins::folder(a, &m.id), m, &settings)?);
+    let new = Arc::new(Program::start(a, &plugins::folder(a, &m.id), m, &settings)?);
     *p = Some(new.clone());
     Ok(new)
 }
@@ -426,10 +463,12 @@ async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Js
     let (tx, rx) = oneshot::channel();
     let gone = || failed(&id, "It stopped");
     program.waiting.lock().unwrap().as_mut().ok_or_else(gone)?.insert(n, tx);
+    program.asks.lock().unwrap().insert(n, (who.id, None));
     let began = Instant::now();
     *program.used.lock().unwrap() = began;
     if !program.say(json!({"type": "request", "id": format!("r-{n}"), "name": name, "person": person, "input": input})) { return Err(gone()) }
     let said = tokio::time::timeout(LONGEST, rx).await;
+    program.answered(n);
     *program.used.lock().unwrap() = Instant::now();
     let mut output = match said {
         Ok(Ok(Said::Answer(v))) => v,

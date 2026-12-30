@@ -87,12 +87,28 @@ Besides
 The person reads the first, and the second is a 404. A program that says anything else is stopped. After four starts in a
 minute it rests until the minute is over.
 
-**Asking Alcova, not built yet.** With a list in the manifest such as `asks = ["visual.search"]`, the program may ask back
-while it answers, and gets what this person would get:
+**Asking Alcova.** With `reads = ["visual.frames"]` the program may ask about the frames in the
+[visual index](visual-index.md) while it answers someone. It gets what that person would get:
 
 ```json
-{"type":"ask","id":"r-41","of":"visual.search","input":{"profile":1,"queries":[{"name":"a","vector":[]}]}}
+{"type":"ask","id":"a-1","for":"r-41","of":"visual.search","input":{"profile":1,"queries":[{"name":"a","vector":[]}]}}
+{"type":"told","id":"a-1","output":{"compared":812,"exact":true,"results":[]}}
+{"type":"told","id":"a-2","error":{"code":"too_late","message":"That request is over"}}
 ```
+
+| `of` | Takes | Gives |
+|---|---|---|
+| `visual.now` | | `profile`, the model to use, or `null` while nothing is indexed. `scope`, a word that changes when this person gets to see other libraries |
+| `visual.search` | As `POST /visual/search` | As that |
+| `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5 | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds` |
+| `visual.at` | `profile`, and up to 1,000 `times` with `scene` and `at` | `frames`, in that order: `id`, `seconds` and `vector` in base64 of the frame nearest to each time, or `null` |
+
+- `id` is the program's own, and `for` is the request it answers. Until 30 seconds after its answer it may still ask, such as to
+  learn from what was said. After that, or for a request there wasn't, it is `too_late`.
+- `visual.at` gives the nearest frame, however far. There can be a cut between, so compare `seconds` with the time.
+- What this person may see is looked up at each question, not when the request came in. A profile they see nothing of is a
+  `not_found` in a search, and empty in a sample.
+- At most 4 questions at once. One more is `busy`. The time they take counts for the answer's ten seconds.
 
 **What takes long, not built yet.** An answer has ten seconds. For more, such as training or a model on another computer,
 the program starts a job of the plugin and answers at once with its number. `GET /plugins/{plugin}/jobs/{job}` tells how far

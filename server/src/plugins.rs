@@ -25,7 +25,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 4] = ["performer.photo", better::READS, found::VIDEO, recommend::LIBRARY];
+const READS: [&str; 5] = ["performer.photo", better::READS, found::VIDEO, recommend::LIBRARY, crate::visual_api::READ];
 pub const PORTRAIT: &str = "portrait-clip";
 const ADDS: [&str; 8] = [PORTRAIT, better::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
 /// What needs no jobs, and so no command.
@@ -154,6 +154,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
     if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
     if let Some(p) = &m.profile { p.check()?; }
+    if permissions.reads.iter().any(|r| r == crate::visual_api::READ) && !permissions.adds.iter().any(|k| k == plugin_api::KIND) { return Err(format!("Only a plugin that adds an api can read {}", crate::visual_api::READ)) }
     screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
     plugin_api::named(m.api.as_deref(), m.serve.as_deref(), permissions.adds.iter().any(|k| k == plugin_api::KIND))?;
     Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
@@ -792,6 +793,10 @@ pub fn called(a: &App, id: &str) -> String {
 /// Whether a plugin is on and was granted this.
 pub fn adds(a: &App, id: &str, kind: &str) -> Result<bool> {
     a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugins WHERE id=?1 AND state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.adds') WHERE value=?2)")?.exists([id, kind])?))
+}
+/// Whether a plugin is on and may read this.
+pub fn may_read(a: &App, id: &str, what: &str) -> Result<bool> {
+    a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugins WHERE id=?1 AND state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.reads') WHERE value=?2)")?.exists([id, what])?))
 }
 /// What plugins that are on make, and their interactive pages.
 pub fn makers(a: &App) -> Result<(Vec<Maker>, Vec<screens::MyScreen>)> {
