@@ -169,3 +169,14 @@ test('two fingers on a touchpad slide through a video, and a mouse turns through
   const still = await video.evaluate((v: HTMLVideoElement) => v.paused); await page.mouse.move(x, y); await page.mouse.down(); for (let i = 0; i <= 5; i++) await page.mouse.move(x + 25 * Math.cos(i * Math.PI / 10), y + 25 * Math.sin(i * Math.PI / 10)); await expect(hud).toContainText('Fine'); await page.mouse.up(); await expect(hud).toBeHidden()
   expect(await at() - was).toBeCloseTo(2.5, 0); expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(still)
 })
+
+test('a slow server never shows the sign-in to someone who is in', async ({ page }) => {
+  await page.addInitScript(() => { const w = window as any; w.doors = 0; new MutationObserver(() => { if (document.querySelector('.door')) w.doors++ }).observe(document, { childList: true, subtree: true }) })
+  await page.route('**/api/v1/me', async r => { await new Promise(done => setTimeout(done, 1500)); await r.continue() })
+  await open(page)
+  expect(await page.evaluate(() => (window as any).doors)).toBe(0)
+  // Someone who has to sign in still sees where.
+  await page.route('**/api/v1/status', async r => { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...(await answer.json()), sign_in: true, signed_in: false } }) })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+})
