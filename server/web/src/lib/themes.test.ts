@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error The web app has no Node types; the tests run in Node.
 import { readFileSync } from 'node:fs'
 import { PAINTED } from './paintings'
-import { BACKDROPS, THEMES, backdrop, cards, theme } from './themes'
+import { BACKDROPS, CARDS, GROUPS, THEMES, backdrop, cards, theme } from './themes'
 
 describe('themes', () => {
   it('keeps a known theme and falls back to the first one for anything else', () => {
@@ -13,13 +13,15 @@ describe('themes', () => {
     expect(theme('custom', true)).toBe('custom')
     expect(theme('custom', false)).toBe('aurora')
   })
-  it('lays out cards as picked, or as the theme suggests', () => {
-    expect(cards('list', 'alcova')).toBe('list')
-    expect(cards('theme', 'onyx')).toBe('list')
-    expect(cards(undefined, 'alcova')).toBe('over')
-    expect(cards('from-a-newer-version', 'neon')).toBe('glass')
-    expect(cards('theme', 'alcova', 'big')).toBe('big')
-    expect(cards('over', 'alcova', 'big')).toBe('over')
+  it('lays out cards as picked, or as they were while a theme decided it', () => {
+    expect(cards('list', 'glass')).toBe('list')
+    expect(cards('theme', 'glass')).toBe('glass')
+    expect(cards(undefined, 'below')).toBe('below')
+    expect(cards()).toBe('over')
+    expect(cards('from-a-newer-version', 'also-new')).toBe(CARDS[0].id)
+  })
+  it('lists the themes by group, each group in one piece', () => {
+    expect(THEMES.map(t => t.group)).toEqual(GROUPS.flatMap(g => THEMES.filter(t => t.group === g).map(t => t.group)))
   })
   it('gives a painting another name than any theme, as both are picked on one page', () => {
     const names: string[] = THEMES.map(t => t.name)
@@ -42,7 +44,7 @@ describe('themes', () => {
       const v = Object.fromEntries([...css.split(`[data-theme=${t.id}][data-mode=light]{`)[1].split('}')[0].matchAll(/--(\w+):(#[0-9a-f]+)/g)].map(m => [m[1], parts(m[2])]))
       for (const k of ['ink', 'dim', 'accent', 'accent2', 'accent3', 'good', 'warn', 'bad', 'info']) expect(contrast(v[k], v.bg), `${t.id} ${k}`).toBeGreaterThanOrEqual(4.45)
       expect(contrast(v.dim, v.up), `${t.id} dim on a button`).toBeGreaterThanOrEqual(4.45)
-      if (t.cards === 'glass') expect(contrast(v.accent, v.glass.slice(0, 3).map(x => x * v.glass[3])), `${t.id} label`).toBeGreaterThanOrEqual(4.45)
+      expect(contrast(v.accent, v.glass.slice(0, 3).map(x => x * v.glass[3])), `${t.id} label`).toBeGreaterThanOrEqual(4.45)
     }
   })
   it('has colours for every theme, in dark and in light', () => {

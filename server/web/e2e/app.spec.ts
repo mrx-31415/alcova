@@ -1392,14 +1392,13 @@ test('a card lifts and says what it holds, and a scene page takes a wash from it
   await page.keyboard.press('Alt+s')
 })
 
-test('cards follow the theme until a layout is picked, in every list, and fit', async ({ page }) => {
+test('cards are laid out as picked whatever the theme, in every list, and fit', async ({ page }) => {
   await open(page)
   const root = page.locator('html')
   await page.goto('/#/settings/look')
   await expect(root).toHaveAttribute('data-cards', 'over')
   await page.getByRole('button', { name: /^Onyx/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  await expect(root).toHaveAttribute('data-theme', 'onyx'); await expect(root).toHaveAttribute('data-cards', 'over')
   // Focus (or the mouse) shows a layout in the preview before it is picked.
   await page.getByRole('button', { name: 'Glass label', exact: true }).focus()
   await expect(root).toHaveAttribute('data-cards', 'glass')
@@ -1408,16 +1407,9 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
     await page.getByRole('button', { name: 'Big first', exact: true }).hover()
     await expect(root).toHaveAttribute('data-cards', 'big')
   }
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).focus()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
-  // Your own theme can name a layout for Theme's choice.
-  await page.getByRole('button', { name: 'Make your own' }).click()
-  await page.getByLabel('Card layout').selectOption('big')
-  await page.getByRole('button', { name: 'Save and use' }).click()
-  await expect(root).toHaveAttribute('data-cards', 'big')
-  await page.getByRole('button', { name: 'Remove' }).click()
-  await page.getByRole('button', { name: /^Onyx/ }).click()
+  await page.getByRole('button', { name: 'On the picture', exact: true }).focus()
+  await expect(root).toHaveAttribute('data-cards', 'over')
+  await expect(page.getByRole('button', { name: 'On the picture', exact: true })).toHaveAttribute('aria-pressed', 'true')
   for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['List', 'list']]) {
     await page.goto('/#/settings/look')
     await page.getByRole('button', { name, exact: true }).click()
@@ -1434,10 +1426,12 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   }
   await page.reload()
   await expect(root).toHaveAttribute('data-cards', 'list')
+  // Who left it to the theme, as one could in 0.4, keeps what they had.
+  await page.evaluate(() => { localStorage.cards = 'theme'; localStorage.cardsNow = 'below' })
+  await page.reload()
+  await expect(root).toHaveAttribute('data-cards', 'below')
   await page.goto('/#/settings/look')
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
-  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'over')
+  await expect(page.getByRole('button', { name: 'Text below', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('cards come in three sizes, and performer and studio lists follow the layout', async ({ page }) => {
@@ -1472,7 +1466,7 @@ test('cards come in three sizes, and performer and studio lists follow the layou
     expect(name!.x).toBeGreaterThan(pic!.x + pic!.width - 1)
   }
   await page.goto('/#/settings/look')
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
+  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: 'On the picture' }).click()
   await page.goto('/#/performers')
   const one = page.locator('#main .person').first(), [pic, name] = [await one.locator('.photo').boundingBox(), await one.locator('.name').boundingBox()]
   expect(name!.y + name!.height).toBeLessThanOrEqual(pic!.y + pic!.height + 1)

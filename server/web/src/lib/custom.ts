@@ -2,7 +2,7 @@
  *  colours are plain hex values, everything else is a number in a range or a word from a short list,
  *  so a file can neither load anything from another site nor carry CSS of its own. */
 import { setting, type Tune } from './tune'
-import { BACKDROPS, CARDS, THEMES, type Cards, type Texture, type Theme } from './themes'
+import { BACKDROPS, THEMES, type Texture, type Theme } from './themes'
 
 export const VERSION = 1
 /** The colours a file may set, with the words the editor uses for them. */
@@ -17,7 +17,7 @@ export type Palette = Record<Colour, string>
 export type Mode = 'dark' | 'light'
 export const HEADINGS = { normal: '100%', condensed: '74%', narrow: '62%' } as const
 export const FONTS = { archivo: 'Archivo,system-ui,sans-serif', serif: "ui-serif,'Iowan Old Style',Charter,Georgia,serif", mono: "ui-monospace,'SF Mono',Menlo,Consolas,monospace" } as const
-export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean, cards?: Exclude<Cards, 'theme'>, backdrop?: Texture }
+export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean, backdrop?: Texture }
 export interface Custom { name: string, by?: string, base: Theme, dark: Partial<Palette>, light: Partial<Palette>, shape: Shape, /** How its backdrop is set. */ tune?: Tune }
 /** `skipped` is what a newer version's file has that this one doesn't know: left out and said, so the rest still works. */
 type Result = { ok: true, theme: Custom, skipped: string[] } | { ok: false, problems: string[] }
@@ -76,7 +76,7 @@ export function parse(text: string): Result {
     } else if (k === 'headings') shape.headings = known('[shape] headings', x, Object.keys(HEADINGS) as (keyof typeof HEADINGS)[])
     else if (k === 'font') shape.font = known('[shape] font', x, Object.keys(FONTS) as (keyof typeof FONTS)[])
     else if (k === 'backdrop') shape.backdrop = known('[shape] backdrop', x, BACKDROPS.map(b => b.id).filter((b): b is Texture => b !== 'theme'))
-    else if (k === 'cards') shape.cards = known('[shape] cards', x, CARDS.map(c => c.id).filter((c): c is Exclude<Cards, 'theme'> => c !== 'theme'))
+    else if (k === 'cards') continue // Up to 0.4 a theme could name a layout. Files that do still open.
     else if (k === 'capitals') { if (typeof x === 'boolean') shape.capitals = x; else problems.push('[shape] capitals is true or false') }
     else skipped.push(`[shape] ${k}`)
   }
