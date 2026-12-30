@@ -37,6 +37,33 @@
    }
   }
  },
+ "add-kind": {
+  "summary": "Add something to sort by",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "name"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
  "next": {
   "summary": "What to look at next",
   "for": "editors",
