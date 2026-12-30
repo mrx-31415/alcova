@@ -12,7 +12,8 @@ use std::sync::Arc;
 pub(crate) fn plays(input: &Value, settings: &Value) -> Result<Value, String> {
     let names: Vec<&str> = input["pictures"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
     let keys: Vec<&String> = input.as_object().unwrap().keys().filter(|k| !names.contains(&k.as_str())).collect();
-    if keys != ["kind", "out", "pictures", "question", "store"] { return Err(format!("unexpected input {keys:?}")) }
+    let sure = input["scores"] == true;
+    if keys != ["kind", "out", "pictures", "question", "scores", "store"].iter().filter(|k| sure || **k != "scores").collect::<Vec<_>>() { return Err(format!("unexpected input {keys:?}")) }
     let mut answers = vec![];
     for n in names {
         let p = image::open(input[n].as_str().unwrap()).map_err(|e| e.to_string())?.to_rgb8();
@@ -20,7 +21,7 @@ pub(crate) fn plays(input: &Value, settings: &Value) -> Result<Value, String> {
         let is = match c { [true, false, false] => "red", [false, true, false] => "lime", [false, false, true] => "blue", [true, true, false] => "yellow", _ => "other" };
         let says = if settings["mode"] == "doubts" { "unsure" } else if input["question"] == is { "yes" } else { "no" };
         answers.push(json!({"picture": n, "says": says}));
-        if says == "yes" { break }
+        if sure && settings["mode"] != "old" { answers.last_mut().unwrap()["score"] = json!(if says == "yes" { 3.5 } else { -2.0 }); } else if says == "yes" { break }
     }
     match settings["mode"].as_str().unwrap_or_default() {
         "fails" => return Err("no memory left".into()),
@@ -128,6 +129,27 @@ async fn what_a_model_gets_wrong_is_said_and_not_tried_again_at_once() {
     on(&one, json!({"settings": {"mode": ""}})).await;
     ask(&a, 1, "blue", &[1]); run(&a);
     assert_eq!(states(&ask(&a, 1, "blue", &[1])), ["yes"]);
+}
+
+/// Whoever wants to draw the line somewhere else hears how sure it was, also of what comes after a yes.
+#[tokio::test]
+async fn how_sure_it_is_comes_along_when_that_is_asked() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    on(&one, json!({"on": true})).await;
+    let sure = |question: &str| asks(&a, 1, json!({"question": question, "scores": true, "scenes": [{"scene": 1, "at": [5, 15, 25]}]})).unwrap()["scenes"][0].clone();
+    assert_eq!(sure("red"), json!({"scene": 1, "state": "waiting"}));
+    run(&a);
+    assert_eq!(sure("red"), json!({"scene": 1, "state": "yes", "at": 5.0, "scores": [3.5, -2.0, -2.0]}));
+    sure("yellow"); run(&a);
+    assert_eq!(sure("yellow"), json!({"scene": 1, "state": "no", "scores": [-2.0, -2.0, -2.0]}));
+    // Without asking for it nothing is different.
+    assert_eq!(ask(&a, 1, "red", &[1])["scenes"][0], json!({"scene": 1, "state": "yes", "at": 5.0}));
+    // One that knows nothing of it stops at the first yes, and that is an answer too.
+    on(&one, json!({"settings": {"mode": "old"}})).await;
+    sure("lime"); run(&a);
+    assert_eq!(sure("lime"), json!({"scene": 1, "state": "yes", "at": 15.0, "scores": [null, null, null]}));
 }
 
 /// A worker machine gets the pictures and never the video, and before any work that can wait.
