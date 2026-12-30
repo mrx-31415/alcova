@@ -231,6 +231,12 @@ release.
   The whole scene that goes is kept with the change, so undoing it brings back every row. Only scenes in one library and of
   the same length can be merged. In a connected Stash both stay: the one that went is no longer in step with it.
   Files that a merged scene has too many are listed under "Can go", for a person to delete.
+- **Performers there twice** (Library, Duplicates) are found by an entry at a database that both are tied to, or by a name they share
+  and the same full birthday. A shared full name with one birthday unknown is listed last. The one that stays keeps what it
+  says itself, as with scenes, and undoing brings the other back whole. In a connected Stash both stay, and both are the one
+  performer here, so a sync neither changes their scenes nor brings anyone back.
+- **A database can have one person twice**, so another entry with the same name and full birthday is asked about, not added.
+  A run over many scenes has nobody to ask, so it takes the one who is here.
 - **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
 - **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
 - **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.

@@ -919,6 +919,34 @@ test('duplicates become one scene, what is too many can go, and it is undone', a
   await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(group.getByRole('article')).toHaveCount(2)
 })
 
+test('two performers who are one are made one, or left alone, and it is undone', async ({ page }) => {
+  // The others look at the same performers meanwhile, so here nothing is really merged. The server's own tests do that.
+  let gone = false, left = 0; const calls: unknown[] = []
+  await page.route('**/api/v1/performers/doubles?*', async r => {
+    const { items } = await (await page.request.get('/api/v1/performers?limit=4&sort=name')).json() as { items: { id: number; picture: string | null }[] }
+    const one = (i: number, more: object) => ({ id: items[i].id, picture: items[i].picture, birthdate: '1990-05-10', aliases: [], scenes: 3, services: [], ...more })
+    const pairs = [
+      { why: 'birthday', into: items[0].id, together: 2, people: [one(0, { name: 'Ada Example', scenes: 12, aliases: ['A. Example', 'Ada', 'Adele', 'Addie', 'Birdie'], services: [{ name: 'One Box', page: 'https://box.example/performers/1' }] }), one(1, { name: 'Ada Example', scenes: 1 })] },
+      { why: 'name', into: items[2].id, together: 0, people: [one(2, { name: 'Nora Example-With-A-Long-Name' }), one(3, { name: 'Nora Example-With-A-Long-Name', birthdate: null, services: [{ name: 'Two Box', page: null }] })] },
+    ].filter((_, i) => !(gone && i === 0) && i >= left)
+    await r.fulfill({ json: { pairs: r.request().url().includes('limit=0') ? [] : pairs, total: pairs.length, left } })
+  })
+  await page.route('**/api/v1/performers/merge', async r => { calls.push(r.request().postDataJSON()); gone = true; await r.fulfill({ json: { run: 7 } }) })
+  await page.route('**/api/v1/runs/7/undo', async r => { calls.push('undo'); gone = false; await r.fulfill({ json: { scenes: 0 } }) })
+  await page.route('**/api/v1/performers/doubles/leave', async r => { const b = r.request().postDataJSON(); calls.push(b); left = b.leave ? 1 : 0; await r.fulfill({ status: 204 }) })
+  await open(page); await page.goto('/#/health'); await page.getByRole('button', { name: /Performers there twice/ }).click(); await expect(page).toHaveURL(/health\/duplicates\/performers$/)
+  const of = page.getByRole('group', { name: 'Duplicates of what' }), pairs = page.locator('.du-pair'), first = pairs.first(), said = page.locator('.du-said'), stays = first.locator('.stays')
+  await expect(pairs).toHaveCount(2); await expect(of.getByRole('button', { name: /^Performers/ })).toHaveText('Performers2'); await expect(first).toContainText('The same name and birthday'); await expect(first).toContainText('together in 2 scenes'); await expect(first).toContainText('Also A. Example, Ada, Adele, Addie and 1 more'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/doubles-${test.info().project.name}.png`, fullPage: true })
+  // The suggestion is only that: the other one can stay instead.
+  await expect(stays).toContainText('12 scenes'); await first.getByRole('button', { name: 'Keep this one' }).click(); await expect(stays).toHaveCount(1); await expect(stays).toContainText('1 scene')
+  const [x, y] = (await (await page.request.get('/api/v1/performers?limit=4&sort=name')).json()).items.map((p: { id: number }) => p.id)
+  await first.getByRole('button', { name: 'Make one performer' }).click(); await expect(said).toContainText('“Ada Example” is one performer now'); await expect(pairs).toHaveCount(1); await expect(first).toContainText('Birthday not known'); await noSideScroll(page)
+  await said.getByRole('button', { name: 'Undo' }).click(); await expect(pairs).toHaveCount(2); await expect(said).toHaveCount(0); expect(calls).toEqual([{ into: y, performers: [x] }, 'undo'])
+  await first.getByRole('button', { name: 'Not the same person' }).click(); await expect(said).toContainText('stay two performers'); await expect(pairs).toHaveCount(1); expect(calls.at(-1)).toEqual({ performers: [x, y], leave: true })
+  await page.getByRole('button', { name: 'Show it again' }).click(); await expect(pairs).toHaveCount(2); expect(calls.at(-1)).toEqual({ leave: false })
+  await of.getByRole('button', { name: 'Videos' }).click(); await expect(page).toHaveURL(/duplicates\/same$/); await expect(page.getByRole('group', { name: 'Which duplicates' })).toBeVisible(); await expect(pairs).toHaveCount(0); await noSideScroll(page)
+})
+
 test('a file that one scene has too many goes to the trash from where the scenes were merged', async ({ page }) => {
   const sent: unknown[] = []; let one = false, bin = false
   await page.route('**/api/v1/scenes/merge', async r => { one = true; await r.fulfill({ json: { run: 7 } }) })

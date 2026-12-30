@@ -10,6 +10,7 @@ mod db;
 mod duplicates;
 mod edit;
 mod log;
+mod doubles;
 mod performers;
 mod pages;
 mod people_find;

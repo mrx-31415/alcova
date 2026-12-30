@@ -5,6 +5,7 @@
   import { ago, bytes, day, inTrash, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { REASONS } from './lib/unreadable'
+  import DoublePeople from './DoublePeople.svelte'
   import Help from './Help.svelte'
   import { demo } from './lib/demo.svelte'
   import { startHelp, tried } from './lib/tour.svelte'
@@ -23,6 +24,9 @@
   const HOW: [How, string, string][] = [['all', 'All', ''], ['strict', 'Strict', 'Only the same pictures.'], ['normal', 'Normal', 'Only those with small differences, such as another quality.'], ['loose', 'Loose', 'Only the least certain ones. Some will be different videos.']], PAGE = 20
   const AMOUNT: Record<How, string> = { all: 'differ=8', strict: 'differ=0', normal: 'differ=4&over=0', loose: 'differ=8&over=4' }
   const sure = (g: Schemas['Group']) => (g.needs === 0 ? 'strict' : g.needs <= 4 ? 'normal' : 'loose')
+  /** Performers have a page of their own here. Help is about videos. */
+  const people = $derived(!demo.duplicates && app.path[2] === 'performers')
+  let pairs = $state<number | null>(null)
   const at = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
   // Help shows an example in place of what is there.
   const kind = $derived<Page>(demo.duplicates?.at ?? at)
@@ -78,7 +82,8 @@
   const list = $derived(extra?.files.every(f => f.path) ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(extra.files.map(f => f.path + '\n').join('')) : '')
   /** What is shown once more, as many as there were, so that the page stays where it is. */
   async function again() { const n = Math.min(100, Math.max(PAGE, real?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { real = r; spare = x; binned = t } }
-  $effect(() => { at; how; untrack(() => { real = real && { ...real, groups: [] }; read() }) })
+  $effect(() => { if (people) return; at; how; untrack(() => { real = real && { ...real, groups: [] }; read() }) })
+  $effect(() => untrack(() => { if (!people) api.get<Schemas['Doubles']>('/performers/doubles?limit=0').then(r => (pairs = r.total), () => {}) }))
   const about = $derived(KINDS.find(k => k[0] === kind)!)
   /** How a file compares with the one the others are held against. */
   function compared(g: Schemas['Group'], f: Schemas['DuplicateFile']) {
@@ -91,7 +96,9 @@
   const facts = (f: Schemas['DuplicateFile']) => [lines(f.height), time(f.duration), bytes(f.size), f.video_codec && word(f.video_codec), f.bit_rate ? `${(f.bit_rate / 1e6).toFixed(1)} Mbit/s` : null].filter(Boolean) as string[]
 </script>
 <div class="head"><a class="back" href="#/health"><Icon name="back" />Health</a></div>
-<div class="head"><h1>Duplicates</h1><button class="help6" aria-label="Help with duplicates" title="Help with duplicates" onclick={() => startHelp('duplicates')}>?</button></div>
+<div class="head"><h1>Duplicates</h1>{#if !people}<button class="help6" aria-label="Help with duplicates" title="Help with duplicates" onclick={() => startHelp('duplicates')}>?</button>{/if}</div>
+<div class="seg dp-of" role="group" aria-label="Duplicates of what"><button aria-pressed={!people} class:on={!people} onclick={() => { if (people) location.hash = '#/health/duplicates/same' }}>Videos</button><button aria-pressed={people} class:on={people} onclick={() => { if (!demo.duplicates) location.hash = '#/health/duplicates/performers' }}>Performers{#if pairs !== null}<small>{num(pairs)}</small>{/if}</button></div>
+{#if people}<DoublePeople bind:total={pairs} />{:else}
 <p class="mock dp-lead">Videos you have more than once, and which one to keep. You can make one scene of them. {trash?.on ? 'No video is deleted before you empty the trash.' : 'Your video files are never changed or deleted.'}</p>
 {#if got?.groups.length && !plain}<Help of="duplicates" title="You have some videos more than once" says="Want a quick look at how to sort them out?" />{/if}
 <div class="dp-pick">
@@ -131,7 +138,11 @@
   </section>{/if}
 {#if got?.groups.length && kind !== 'extra' && kind !== 'trash' && got.groups.length < got[kind]}<button class="every" disabled={busy} onclick={() => read(true)}>Show more</button>{/if}
 {#if got?.left}<p class="mock dp-left">{num(got.left)} {got.left === 1 ? 'pair is' : 'pairs are'} left alone. <button class="lnk" disabled={busy} onclick={() => leave(null, false)}>Bring {got.left === 1 ? 'it' : 'them'} back</button></p>{/if}
+{/if}
 <style>
+  .dp-of { max-width: 340px; margin-bottom: 16px; }
+  .dp-of small { margin-left: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .dp-of .on small { color: inherit; }
   .dp-group .do { background: var(--bg2); }
   .dp-one { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
   .dp-one small { flex: 1 1 240px; color: var(--dim); }
