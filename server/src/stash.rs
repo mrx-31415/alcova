@@ -17,6 +17,10 @@ pub struct Options {
     pub database: PathBuf,
     /// Stash's `blobs` folder, unless it keeps pictures in its database.
     pub pictures: Option<PathBuf>,
+    /// Whether they are copied.
+    pub keep: Keep,
+    /// Pictures that are known to be there, with their size. 0 for one Stash turned out not to have.
+    pub known: std::collections::HashMap<String, i64>,
     /// Where folders are called something else here than in Stash, as when one of them runs in a container.
     pub map: Vec<(String, String)>,
     /// Tags whose description contains one of these are left behind.
@@ -24,6 +28,10 @@ pub struct Options {
     /// Who gets the ratings, favourites, history and filters.
     pub owner: String,
 }
+
+/// What happens to pictures that Stash keeps in a folder. Those in its database are always copied.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Keep { #[default] Copy, /** They stay in Stash's folder and are shown from there */ There, /** The same, but only a few are looked for now. The rest have no size yet, and get one from `stash_pictures::bring` */ Trust, /** They come later, from Stash's web address */ Later }
 
 #[derive(Serialize, Debug, Default)]
 pub struct Look {
@@ -61,6 +69,16 @@ pub fn here(map: &[(String, String)], path: &str) -> String {
 }
 const ROOTS: &str = "SELECT path FROM folders WHERE parent_folder_id IS NULL AND zip_file_id IS NULL ORDER BY path";
 
+/// Stash's own folders, each with a few files from all over it: their paths there and their sizes.
+pub fn some_files(c: &Connection) -> Result<Vec<(String, Vec<(String, i64)>)>> {
+    list(c, ROOTS)?.into_iter().map(|root| {
+        let some = c.prepare("SELECT d.path||'/'||f.basename,f.size FROM files f JOIN video_files v ON v.file_id=f.id JOIN folders d ON d.id=f.parent_folder_id
+            WHERE f.zip_file_id IS NULL AND (d.path=?1 OR substr(d.path,1,length(?1)+1)=?1||'/') ORDER BY (f.id*7919)%10007 LIMIT 100")?
+            .query_map([&root], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok((root, some))
+    }).collect()
+}
+
 /// What is there and what would go wrong. Changes nothing.
 pub fn look(o: &Options) -> Result<Look> {
     let c = db::read_only(&o.database)?;
@@ -73,12 +91,9 @@ pub fn look(o: &Options) -> Result<Look> {
     for (what, sql) in [("scenes", "scenes"), ("performers", "performers"), ("studios", "studios"), ("tags", "tags"), ("markers", "scene_markers"), ("files", "video_files"), ("pictures", "blobs"), ("saved filters", "saved_filters"), ("plays", "scenes_view_dates")] {
         l.counts.insert(what, one(&c, &format!("SELECT count(*) FROM {sql}"))?);
     }
-    for root in list(&c, ROOTS)? {
+    // A few files from all over a folder tell whether it is the right one.
+    for (root, some) in some_files(&c)? {
         let to = here(&o.map, &root);
-        // A few files from all over the folder tell whether it is the right one.
-        let some: Vec<(String, i64)> = c.prepare("SELECT d.path||'/'||f.basename,f.size FROM files f JOIN video_files v ON v.file_id=f.id JOIN folders d ON d.id=f.parent_folder_id
-            WHERE f.zip_file_id IS NULL AND (d.path=?1 OR substr(d.path,1,length(?1)+1)=?1||'/') ORDER BY (f.id*7919)%10007 LIMIT 100")?
-            .query_map([&root], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let found = some.iter().filter(|(p, size)| std::fs::metadata(here(&o.map, p)).is_ok_and(|m| m.len() as i64 == *size)).count();
         if found * 10 < some.len() * 9 {
             l.warnings.push(format!("Only {found} of {} files tried are in {to}. If the folder has another name here, say so with --map {root}=/its/name/here", some.len()));
@@ -347,6 +362,12 @@ fn pictures(o: &Options, c: &Connection, to: &Path, say: &(dyn Fn(String) + Sync
     let inside: HashSet<String> = list(c, "SELECT checksum FROM s.blobs WHERE blob IS NOT NULL")?.into_iter().collect();
     for a in 0..256 { std::fs::create_dir_all(to.join(format!("{a:02x}")))?; }
     let (next, bytes, done) = (AtomicUsize::new(0), AtomicU64::new(0), AtomicUsize::new(0));
+    if o.keep == Keep::Trust && let Some(p) = &o.pictures {
+        // Asking a network disk about every one can take a minute. A few say whether this is the right folder.
+        let some: Vec<&String> = hashes.iter().filter(|h| !inside.contains(*h)).step_by((hashes.len() / 64).max(1)).collect();
+        let there = some.iter().filter(|h| crate::stash_pictures::in_blobs(p, h).is_file()).count();
+        ensure!(there * 2 >= some.len() || hashes.len() < 20, "{} of {} pictures tried aren't there: is it the right folder?", some.len() - there, some.len());
+    }
     let put = |h: &str, b: &[u8]| -> Result<()> {
         let sum: String = Md5::digest(b).iter().map(|x| format!("{x:02x}")).collect();
         ensure!(sum == h, "the picture {h} is damaged");
@@ -357,26 +378,35 @@ fn pictures(o: &Options, c: &Connection, to: &Path, say: &(dyn Fn(String) + Sync
     for h in &inside {
         put(h, &c.query_row("SELECT blob FROM s.blobs WHERE checksum=?1", [h], |r| r.get::<_, Vec<u8>>(0))?)?;
     }
-    type Found = (Vec<(String, i64)>, Vec<String>);
+    type Found = (Vec<(String, Option<i64>)>, Vec<String>);
     let work = || -> Result<Found> {
         let (mut have, mut lost) = (vec![], vec![]);
         while let Some(h) = hashes.get(next.fetch_add(1, Relaxed)) {
+            match o.known.get(h) {
+                Some(0) if o.keep == Keep::Later => { lost.push(h.clone()); continue; }
+                Some(n) if *n > 0 => { have.push((h.clone(), Some(*n))); continue; }
+                _ => {}
+            }
             let file = picture(to, h);
             let size = match std::fs::metadata(&file) {
                 Ok(m) => Some(m.len()),
+                Err(_) if o.keep == Keep::There => o.pictures.as_ref().and_then(|p| std::fs::metadata(crate::stash_pictures::in_blobs(p, h)).ok()).map(|m| m.len()),
+                Err(_) if o.keep == Keep::Trust => None,
                 Err(_) => match o.pictures.as_ref().map(|p| std::fs::read(p.join(&h[..2]).join(&h[2..4]).join(h))) {
                     Some(Ok(b)) => { put(h, &b)?; Some(b.len() as u64) }
                     Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("reading the picture {h}")),
                     _ => None,
                 },
             };
-            match size { Some(n) => { bytes.fetch_add(n, Relaxed); have.push((h.clone(), n as i64)); } None => lost.push(h.clone()) }
+            match size { Some(n) => { bytes.fetch_add(n, Relaxed); have.push((h.clone(), Some(n as i64))); } None if matches!(o.keep, Keep::Later | Keep::Trust) => have.push((h.clone(), None)), None => lost.push(h.clone()) }
             let n = done.fetch_add(1, Relaxed) + 1;
             if n % 5000 == 0 { say(format!("Copying pictures: {n} of {}, {} MB", hashes.len(), bytes.load(Relaxed) >> 20)); }
         }
         Ok((have, lost))
     };
-    let all: Vec<Found> = std::thread::scope(|s| (0..8).map(|_| s.spawn(work)).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect::<Result<_>>())?;
+    // Asking a network disk whether something is there is mostly waiting. Reading and writing them all isn't.
+    let at_once = if o.keep == Keep::There { 32 } else { 8 };
+    let all: Vec<Found> = std::thread::scope(|s| (0..at_once).map(|_| s.spawn(work)).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect::<Result<_>>())?;
     let mut lost = vec![];
     let mut add = c.prepare("INSERT INTO main.pictures(hash,bytes) VALUES(?1,?2)")?;
     for (have, l) in all {
@@ -429,7 +459,7 @@ pub(crate) mod tests {
         }
         std::fs::create_dir_all(dir.join("videos/a")).unwrap();
         std::fs::write(dir.join("videos/a/one.mp4"), "123").unwrap();
-        Options { database: dir.join("stash.sqlite"), pictures: None, map: vec![("/data".into(), format!("{}/videos", dir.display()))], leave: vec!["managed by: some".into()], owner: "Me".into() }
+        Options { database: dir.join("stash.sqlite"), pictures: None, map: vec![("/data".into(), format!("{}/videos", dir.display()))], keep: Keep::Copy, known: Default::default(), leave: vec!["managed by: some".into()], owner: "Me".into() }
     }
     /// Three pictures: in the folder, in the database, and lost.
     pub(crate) fn with_pictures(dir: &Path, o: &mut Options) {
