@@ -16,6 +16,8 @@
   let base = $state<number | null>(null)
   /** Where the light is on the screen, for what may be pressed through the shield. */
   let open = $state.raw({ x: 0, y: 0 })
+  /** Something is being pressed. All stays where it is until it is let go: a button that moves away from under the finger does nothing. */
+  let held = false
   /** What is about to be pressed, and where the finger is. */
   let aim: HTMLElement | null = null, hand = $state.raw<{ x: number; y: number; down: boolean } | null>(null)
   const stop = $derived(stops[tour.at - 1]), last = $derived(tour.at === stops.length), COUNT = ['', '', '', 'Three', 'Four', 'Five']
@@ -81,6 +83,7 @@
     let settled = 0
     const follow = () => {
       frame = requestAnimationFrame(follow)
+      if (held) return
       raise()
       if (!s) { if (hole) hole = null; return }
       let el = s.id !== 'card' && !tour.busy ? seen(s.at) : null
@@ -190,7 +193,7 @@
   }
   const shut = $derived(hole && stop?.live && !tour.busy ? `path(evenodd,"M0 0H9999V9999H0ZM${open.x} ${open.y}h${hole.w}v${hole.h}h${-hole.w}z")` : 'none')
 </script>
-<svelte:window onkeydowncapture={keys} />
+<svelte:window onkeydowncapture={keys} onpointerdowncapture={() => (held = true)} onpointerupcapture={() => (held = false)} onpointercancelcapture={() => (held = false)} onblur={() => (held = false)} />
 <div class="tour" class:page={base != null} class:busy={tour.busy} style:top={base == null ? null : base + 'px'} popover="manual" bind:this={root}>
   {#if stops.length}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div class="shield" class:dark={!stop && !tour.busy || loose} style:clip-path={shut} onclick={() => { if (tour.busy) hurry = true }}></div>
