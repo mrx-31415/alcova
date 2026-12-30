@@ -62,12 +62,24 @@ pub fn one_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool { use std:
 #[cfg(windows)]
 pub fn one_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool { false }
 
+/// Whether nobody wrote to a file or put another in its place between these two looks.
+pub fn untouched(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    { use std::os::unix::fs::MetadataExt; if (a.dev(), a.ino(), a.ctime(), a.ctime_nsec()) != (b.dev(), b.ino(), b.ctime(), b.ctime_nsec()) { return false; } }
+    a.len() == b.len() && a.modified().ok() == b.modified().ok()
+}
+
 /// Lets everything else on this computer go first. For helper processes.
 #[cfg(unix)]
 pub fn step_back() {
     unsafe extern "C" { fn nice(by: std::ffi::c_int) -> std::ffi::c_int; }
     unsafe { nice(10); }
 }
+/// The same for one thread of the server, where a system can do that: on others it would be the whole server.
+pub fn thread_steps_back() { #[cfg(target_os = "linux")] step_back(); }
+/// Large pieces of memory, such as pictures being made small, go back to the system as soon as they are done with. By
+/// itself glibc begins to keep them, for every thread apart: hundreds of megabytes after making many covers.
+pub fn give_memory_back() { #[cfg(all(target_os = "linux", target_env = "gnu"))] unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20); } }
 #[cfg(windows)]
 pub fn step_back() {
     const BELOW_NORMAL: u32 = 0x4000;

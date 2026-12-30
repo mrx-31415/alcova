@@ -36,7 +36,7 @@ impl T {
         fn go(p: &Path, t: SystemTime) { for e in fs::read_dir(p).unwrap().flatten() { if e.file_type().unwrap().is_dir() { go(&e.path(), t) } } let _ = fs::File::open(p).unwrap().set_modified(t); }
         go(&self.lib, SystemTime::now() - Duration::from_secs(secs));
     }
-    fn options(&self, mode: Mode) -> scan::Options { scan::Options { mode, path: None, skip: scan::skips("*~Orig.*, unwanted*"), force: false, settle_s: 30 } }
+    fn options(&self, mode: Mode) -> scan::Options { scan::Options { mode, path: None, skip: scan::skips("*~Orig.*, unwanted*"), patterns: Default::default(), force: false, settle_s: 30 } }
     fn scan(&self, mode: Mode) -> Found { self.with(self.options(mode)).unwrap() }
     fn with(&self, o: scan::Options) -> anyhow::Result<Found> { let (f, s) = scan::run(&self.a.db, &o, &|_, _| {})?; self.a.library_changed(&s)?; Ok(f) }
     fn n(&self, sql: &str) -> i64 { self.a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap() }
@@ -46,6 +46,20 @@ impl T {
 }
 fn counts(f: &Found) -> [usize; 5] { [f.added, f.changed, f.moved, f.missing, f.returned] }
 
+#[test]
+fn looks_at_everything_are_drawn_and_quick_ones_are_not() {
+    let t = setup();
+    t.put("a.mp4", 1);
+    let trees = crate::tree::Trees::default();
+    let look = |mode| { scan::run_shown(&t.a.db, &t.options(mode), &|_, _| {}, Some(&trees)).unwrap(); crate::tree::show(&trees).into_iter().map(|t| (t.done, t.tree.videos)).collect::<Vec<_>>() };
+    // The first one is quick by name, but nothing is known yet.
+    let first = look(Mode::Quick);
+    assert_eq!(first, [(true, 1)]);
+    t.put("later/x.mp4", 2);
+    t.put("later/on/y.mp4", 3);
+    assert_eq!(look(Mode::Quick), first, "what is drawn stays");
+    assert_eq!(look(Mode::Full), [(true, 3)]);
+}
 #[test]
 fn an_unchanged_library_costs_next_to_nothing() {
     let t = setup();
@@ -258,6 +272,10 @@ async fn a_new_library_from_its_folder() {
     for _ in 0..3 { finish().await; }
     assert_eq!(me.ask("DELETE", "/jobs/failed", None).await.status, 204);
     assert_eq!(me.ask("GET", "/jobs", None).await.json()["failed_total"], 0);
+    // Forgetting the work doesn't make them whole.
+    let u = me.ask("GET", "/files/unreadable", None).await.json();
+    let mut why: Vec<(&str, &str)> = u["files"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap(), f["reason"].as_str().unwrap())).collect(); why.sort();
+    assert_eq!((&u["total"], why), (&json!(2), vec![("broken.mp4", "unknown"), ("song.mp4", "no_video")]), "{u}");
 
     // The one that is played goes; the same file elsewhere takes over. Then that goes too.
     for (gone, missing) in [(two[0], false), (two[1], true)] {
@@ -419,4 +437,154 @@ async fn clips_are_made_again_when_their_length_is_set_to_another() {
     set(json!({"moment_seconds": 3, "previews": false})).await;
     let l = look("").await;
     assert_eq!((&l["previews"], &l["clips"]), (&json!(false), &json!(0)));
+}
+
+/// Every reason a file can't be read, what counts as one, who sees it, and that a file which reads again leaves the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_cant_be_read_say_why_until_they_read_again() {
+    let t = setup();
+    let me = Client::new(&t.a);
+    let good = t.lib.join("good.mp4");
+    video(&good, "320x180", 6, &X264);
+    let whole = fs::read(&good).unwrap();
+    for (n, b) in [("cut.mp4", &whole[..whole.len() * 2 / 3]), ("empty.mp4", &[][..]), ("notes.mp4", b"Milk, eggs and a lighthouse.")] { fs::write(t.lib.join(n), b).unwrap(); }
+    fs::write(t.lib.join("shut.mp4"), &whole[..whole.len() - 1]).unwrap();
+    // Someone who may do everything opens it all the same, as in a container.
+    #[cfg(unix)] let shut = { use std::os::unix::fs::PermissionsExt; fs::set_permissions(t.lib.join("shut.mp4"), fs::Permissions::from_mode(0)).unwrap(); fs::File::open(t.lib.join("shut.mp4")).is_err() };
+    #[cfg(not(unix))] let shut = false;
+    let finish = async || for _ in 0..4 { t.a.db.write(|c| Ok(c.execute("UPDATE jobs SET run_after=0", [])?)).unwrap(); let a = t.a.clone(); tokio::task::spawn_blocking(move || work::finish(&a)).await.unwrap(); };
+    let post = async |p: &str, b: Value| me.ask("POST", p, Some(b)).await.status.as_u16();
+    let list = async |c: &Client<'_>| c.ask("GET", "/files/unreadable", None).await.json();
+    let reasons = |u: &Value| { let mut l: Vec<(String, String)> = u["files"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap().into(), f["reason"].as_str().unwrap().into())).filter(|(n, _): &(String, String)| n != "shut.mp4").collect(); l.sort(); l };
+    let own = |l: &[(&str, &str)]| l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+    assert_eq!(post("/scans", json!({"path": t.lib})).await, 202);
+    finish().await;
+    let u = list(&me).await;
+    assert_eq!(reasons(&u), own(&[("cut.mp4", "cut_off"), ("empty.mp4", "empty"), ("notes.mp4", "unknown")]), "{u}");
+    if shut { assert!(u["files"].as_array().unwrap().iter().any(|f| f["name"] == "shut.mp4" && f["reason"] == "not_allowed"), "{u}"); }
+    assert!(!u.to_string().contains(t.lib.to_str().unwrap()), "no addresses");
+    let id = |n: &str| t.n(&format!("SELECT id FROM files WHERE name='{n}'"));
+
+    // A plugin or a picture that failed says nothing about the file.
+    t.a.db.write(|c| Ok(c.execute("INSERT INTO jobs(kind,item,options,state,error,created_at) SELECT value,?1,'{}','failed','no',0 FROM json_each('[\"plugin\",\"pictures\"]')", [id("good.mp4")])?)).unwrap();
+    assert_eq!(list(&me).await["total"], u["total"]);
+
+    // Trying again keeps it in the list meanwhile, and one that was repaired leaves it.
+    assert_eq!((post("/files/unreadable/retry", json!({"files": [id("empty.mp4"), 999_999]})).await, post("/files/unreadable/retry", json!({"files": [id("good.mp4")]})).await), (404, 404));
+    video(&t.lib.join("cut.mp4"), "320x180", 3, &X264);
+    assert_eq!(post("/files/unreadable/retry", json!({"files": [id("cut.mp4")]})).await, 204);
+    let trying = list(&me).await;
+    assert!(trying["files"].as_array().unwrap().iter().all(|f| f["trying"] == json!(f["name"] == "cut.mp4")), "{trying}");
+    finish().await;
+    assert_eq!(reasons(&list(&me).await), own(&[("empty.mp4", "empty"), ("notes.mp4", "unknown")]));
+    // One that may be opened now is found by a scan, though nothing about it changed.
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; fs::set_permissions(t.lib.join("shut.mp4"), fs::Permissions::from_mode(0o644)).unwrap(); }
+    assert_eq!(post("/scans", json!({"path": t.lib})).await, 202);
+    finish().await;
+    assert!(!list(&me).await.to_string().contains("not_allowed"));
+    let left = list(&me).await["total"].clone();
+    assert_eq!(post("/files/unreadable/retry", json!({})).await, 204);
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='read' AND state='waiting'"), left.as_i64().unwrap());
+    finish().await;
+    assert_eq!(list(&me).await["total"], left);
+
+    // Someone who doesn't see the library hears of none, and can't have them tried.
+    let two = { let k = "alc_admin2"; t.a.db.write(|c| { c.execute("INSERT INTO people(id,name,role,created_at) VALUES(2,'Two','admin',0)", [])?; c.execute("INSERT INTO api_keys(person_id,name,hash,scope,created_at) VALUES(2,'k',?1,'admin',0)", [crate::auth::hash(k)])?; Ok(c.execute("UPDATE libraries SET everyone=0", [])?) }).unwrap(); Client { key: Some(k.into()), ..Client::new(&t.a) } };
+    assert_eq!(list(&two).await, json!({"total": 0, "files": [], "away": []}));
+    assert_eq!(two.ask("POST", "/files/unreadable/retry", Some(json!({"files": [id("empty.mp4")]}))).await.status, 404);
+
+    // A disk that is off is one line, whichever way it is off.
+    t.a.db.write(|c| Ok(c.execute("UPDATE libraries SET everyone=1", [])?)).unwrap();
+    let kept = t.lib.with_extension("off");
+    fs::rename(&t.lib, &kept).unwrap();
+    for _ in 0..2 {
+        let u = list(&me).await;
+        assert_eq!((&u["total"], &u["files"], u["away"].as_array().unwrap().len(), &u["away"][0]["files"]), (&json!(0), &json!([]), 1, &left), "{u}");
+        let _ = fs::create_dir(&t.lib);
+    }
+    // Tried while it was off, and again by itself once it is back.
+    assert_eq!(post("/files/unreadable/retry", json!({"files": [id("empty.mp4")]})).await, 204);
+    finish().await;
+    fs::remove_dir(&t.lib).unwrap(); fs::rename(&kept, &t.lib).unwrap();
+    assert!(reasons(&list(&me).await).contains(&("empty.mp4".into(), "gone".into())));
+    assert_eq!(post("/scans", json!({"path": t.lib})).await, 202);
+    finish().await;
+    assert!(reasons(&list(&me).await).contains(&("empty.mp4".into(), "empty".into())));
+}
+
+/// Files that can't be read may go to the trash, but each is tried again first, and nothing goes that Alcova can't tell about.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_files_that_still_cant_be_read_go_to_the_trash() {
+    let t = setup();
+    let me = Client::new(&t.a);
+    let finish = async || for _ in 0..4 { t.a.db.write(|c| Ok(c.execute("UPDATE jobs SET run_after=0", [])?)).unwrap(); let a = t.a.clone(); tokio::task::spawn_blocking(move || work::finish(&a)).await.unwrap(); };
+    let post = async |p: &str, files: &[i64]| me.ask("POST", p, Some(json!({"files": files}))).await;
+    let why = |r: &Value| r["failed"][0]["why"].as_str().unwrap_or_default().to_string();
+    let (film, notes) = (t.lib.join("film.mp4"), t.lib.join("notes.mp4"));
+    video(&film, "320x180", 6, &X264);
+    let whole = fs::read(&film).unwrap();
+    fs::write(&notes, b"Milk, eggs and a lighthouse.").unwrap();
+    let scan = async || { assert_eq!(me.ask("POST", "/scans", Some(json!({"path": t.lib}))).await.status, 202); finish().await; };
+    scan().await;
+    // A film that was fine until something cut it off is the only file of its scene.
+    fs::write(&film, &whole[..whole.len() / 2]).unwrap();
+    scan().await;
+    let id = |n: &str| t.n(&format!("SELECT id FROM files WHERE name='{n}'"));
+    let (f, n) = (id("film.mp4"), id("notes.mp4"));
+    let list = async || me.ask("GET", "/files/unreadable", None).await.json();
+    assert_eq!(list().await["total"], 2);
+
+    assert_eq!(post("/trash/unreadable", &[f]).await.status, 400, "the trash is off");
+    assert_eq!(me.ask("PATCH", "/settings", Some(json!({"trash": true}))).await.status, 200);
+    // The way for duplicates doesn't take them, and this one takes nothing else.
+    assert_eq!(post("/trash", &[f]).await.json()["files"], json!([]));
+    video(&t.lib.join("good.mp4"), "320x180", 5, &X264);
+    scan().await;
+    let r = post("/trash/unreadable", &[id("good.mp4"), 12345]).await.json();
+    assert_eq!((&r["files"], r["failed"].as_array().unwrap().len()), (&json!([]), 2), "{r}");
+
+    // Repaired behind Alcova's back: it stays, and is read again.
+    fs::write(&film, &whole).unwrap();
+    let r = post("/trash/unreadable", &[f]).await.json();
+    assert!(why(&r).contains("can be read after all") && film.exists(), "{r}");
+    finish().await;
+    assert_eq!(list().await["total"], 1);
+    fs::write(&film, &whole[..whole.len() / 2]).unwrap();
+    scan().await;
+
+    // Without permission, or without its disk, nothing can be said about it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let may = |m: u32| fs::set_permissions(&notes, fs::Permissions::from_mode(m)).unwrap();
+        may(0);
+        if fs::File::open(&notes).is_err() { let r = post("/trash/unreadable", &[n]).await.json(); assert!(why(&r).contains("may not open it") && notes.exists(), "{r}"); }
+        may(0o644);
+    }
+    let off = t.lib.with_extension("off");
+    fs::rename(&t.lib, &off).unwrap(); fs::create_dir(&t.lib).unwrap();
+    let r = post("/trash/unreadable", &[n]).await.json();
+    assert!(why(&r).contains("can’t be reached"), "{r}");
+    fs::remove_dir(&t.lib).unwrap(); fs::rename(&off, &t.lib).unwrap();
+
+    // Both go, with the reason. The scene stays without a video, and comes back with it.
+    let r = post("/trash/unreadable", &[f, n]).await.json();
+    assert_eq!((r["files"].as_array().unwrap().len(), film.exists(), notes.exists()), (2, false, false), "{r}");
+    let trash = me.ask("GET", "/trash", None).await.json();
+    let of = |i: i64| trash["files"].as_array().unwrap().iter().find(|x| x["id"] == i).unwrap().clone();
+    assert_eq!((&of(f)["reason"], &of(f)["last"], &of(n)["reason"], &of(n)["last"], &of(n)["scene"]), (&json!("cut_off"), &json!(true), &json!("unknown"), &json!(false), &Value::Null), "{trash}");
+    let scene = of(f)["scene"].as_i64().unwrap();
+    assert_eq!((list().await["total"].clone(), me.ask("GET", &format!("/scenes/{scene}"), None).await.status.as_u16()), (json!(0), 200));
+    assert_eq!(post("/trash/restore", &[f, n]).await.json()["files"].as_array().unwrap().len(), 2);
+    assert_eq!((fs::read(&film).unwrap().len(), notes.exists(), list().await["total"].clone()), (whole.len() / 2, true, json!(2)));
+
+    // For good. What was known about the film stays, ready for when it comes back.
+    post("/trash/unreadable", &[f, n]).await;
+    assert_eq!(post("/trash/empty", &[f, n]).await.json()["files"].as_array().unwrap().len(), 2);
+    assert!(!film.exists() && !notes.exists());
+    assert_eq!(me.ask("GET", "/trash", None).await.json()["files"], json!([]));
+    assert_eq!((me.ask("GET", &format!("/scenes/{scene}"), None).await.status.as_u16(), t.n(&format!("SELECT count(*) FROM files WHERE id={f} AND missing_since IS NOT NULL")), t.n(&format!("SELECT count(*) FROM files WHERE id={n}"))), (200, 1, 0));
+    fs::write(&film, &whole).unwrap();
+    scan().await;
+    assert_eq!((t.n("SELECT count(*) FROM scenes"), t.n(&format!("SELECT file_id FROM scenes WHERE id={scene}"))), (2, f));
 }

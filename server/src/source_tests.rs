@@ -171,6 +171,30 @@ async fn what_a_source_says_is_checked_and_old_lists_stay() {
 }
 
 #[tokio::test]
+async fn of_a_package_for_each_system_the_one_for_this_system_is_installed() {
+    let t = tempfile::tempdir().unwrap();
+    let a: Arc<App> = library(t.path(), 5);
+    let c = Client::signed_in(&a, "One").await;
+    let s = Shop::new(&a);
+    let z = zipped(&[("plugin.toml", &manifest("1.0.0", "")), ("fake", "for this system")]);
+    std::fs::write(s.0.path().join("here.zip"), &z).unwrap();
+    let here = format!("systems = [\"{}-{}\"]", std::env::consts::OS, std::env::consts::ARCH);
+    let away = entry("1.0.0", &"0".repeat(64), "systems = [\"plan9-mips\"]");
+    let ours = entry("1.0.0", &sha(&z), &here).replace("fake-1.0.0.zip", "here.zip");
+    for list in [[&away, &ours, &away].map(String::as_str).concat(), [&ours, &away].map(|x| x.as_str()).concat()] {
+        s.list(&list);
+        let l = look(&c).await;
+        assert_eq!((l["sources"][0]["plugins"].as_array().unwrap().len(), l["sources"][0]["plugins"][0]["offer"].as_str()), (1, Some("install")), "{l}");
+    }
+    let (status, said) = get(&c, &s, "1.0.0", true).await;
+    assert_eq!((status, live(&a, "fake").as_deref()), (200, Some("for this system")), "{said}");
+    // None for this system: it is still listed, once, and says why it can't be installed.
+    s.list(&[&away, &away].map(|x| x.as_str()).concat());
+    let l = look(&c).await;
+    assert!(l["sources"][0]["plugins"].as_array().unwrap().len() == 1 && l["sources"][0]["plugins"][0]["cant"].as_str().unwrap().contains("made for this system"), "{l}");
+}
+
+#[tokio::test]
 async fn a_source_on_the_web_is_read_over_https_only_and_cannot_name_files_here() {
     let t = tempfile::tempdir().unwrap();
     let a: Arc<App> = library(t.path(), 5);

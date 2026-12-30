@@ -18,12 +18,14 @@ KINDS=[('plain.mp4','h264','aac','mp4'),('sound.mkv','h264','ac3','matroska'),('
 ff('-i',out+'/plain.mp4','-an','-t','4','-vf','scale=320:-2',out+'/preview.mp4'); ff('-i',out+'/plain.mp4','-vf','fps=81/24,scale=160:90,tile=9x9','-frames:v','1',out+'/sprite.jpg')
 def picture(n,w,h):
     f=f'{out}/p.jpg'; ff('-f','lavfi','-i',f'gradients=size={w}x{h}:seed={n}:nb_colors=3:duration=1','-frames:v','1','-q:v','3',f); b=open(f,'rb').read(); m=hashlib.md5(b).hexdigest(); os.makedirs(f'{out}/blobs/{m[:2]}/{m[2:4]}',exist_ok=True); shutil.move(f,f'{out}/blobs/{m[:2]}/{m[2:4]}/{m}'); return m
-covers=[picture(i,1600,900) for i in range(12)]; photos=[picture(100+i,600,800) for i in range(6)]
+covers=[picture(i,1920 if i%2 else 1280,720) for i in range(12)]
+small_cover=picture(12,480,270)
+photos=[picture(100+i,360 if i==0 else 720,480 if i==0 else 1280 if i%2 else 1920) for i in range(6)]
 c=sqlite3.connect(out+'/stash.sqlite'); c.executescript(open(here+'/stash.sql').read()); c.execute('insert into schema_migrations values(86)')
 def add(t,**v): c.execute(f'insert into {t}({",".join(chr(34)+k+chr(34) for k in v)}) values({",".join("?"*len(v))})',list(v.values()))
 T='2024-01-01T00:00:00Z'
 STAMP=int(datetime.datetime.fromisoformat(T.replace('Z','+00:00')).timestamp())
-for h in covers+photos: add('blobs',checksum=h)
+for h in covers+[small_cover]+photos: add('blobs',checksum=h)
 add('folders',id=1,path='/stash'); add('folders',id=2,path='/stash/new',parent_folder_id=1)
 TAGS=['Place','Beach','Forest','City','Mood','Calm','Lively','Rainy','Boat','Bicycle','Picnic','Sunset','Morning','Lighthouse','Red door']
 for i,n in enumerate(TAGS,1): add('tags',id=i,name=n,created_at=T,updated_at=T,favorite=0)
@@ -49,7 +51,7 @@ for i in range(1,151):
     if i==8: # captions beside its file
         for k,w in (('en','Hello from the harbour'),('de.forced','Hallo vom Hafen')): open(f'{out}/videos/new/{os.path.splitext(name)[0]}.{k}.srt','w').write(f'1\n00:00:00,000 --> 00:00:20,000\n{w}\n')
     if i==4: os.makedirs(f'{out}/generated/markers/{h}'); os.link(out+'/sprite.jpg',f'{out}/generated/markers/{h}/10.jpg') # one moment with Stash's picture
-    add('scenes',id=i,title=None if i==7 else f'{A[i%10]} {B[i//10%10]} {i}',details='A made-up story about a day that went on for longer than anyone had planned. '*(9 if i==1 else 1),date=None if i==9 else f'20{10+i%14:02}-{i%12+1:02}-{i%27+1:02}',rating=80 if i%10==0 else None,studio_id=None if i==9 else i%4+1,organized=0,created_at=f'2024-{i%12+1:02}-01T00:00:00Z',updated_at=T,resume_time=0,play_duration=0,cover_blob=covers[i%12],date_precision=0)
+    add('scenes',id=i,title=None if i==7 else f'{A[i%10]} {B[i//10%10]} {i}',details='A made-up story about a day that went on for longer than anyone had planned. '*(9 if i==1 else 1),date=None if i==9 else f'20{10+i%14:02}-{i%12+1:02}-{i%27+1:02}',rating=80 if i%10==0 else None,studio_id=None if i==9 else i%4+1,organized=0,created_at=f'2024-{i%12+1:02}-01T00:00:00Z',updated_at=T,resume_time=0,play_duration=0,cover_blob=small_cover if i==3 else covers[i%12],date_precision=0)
     add('scenes_files',scene_id=i,file_id=i,primary=1)
     for t in sorted({i%15+1,i*7%15+1,2 if i%5==0 else 9}): add('scenes_tags',scene_id=i,tag_id=t)
     for p in sorted({i%5+1,*([6] if i%4==0 else [])}): add('performers_scenes',scene_id=i,performer_id=p)
