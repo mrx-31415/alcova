@@ -58,6 +58,21 @@ test('the help for filters builds an example, draws it, and puts your own filter
   await next(); await next(); await next()
   await expect(page.locator('.tour')).toHaveCount(0); await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet']); await expect(side.locator('.why')).toHaveCount(0)
 })
+test('help with editing a scene can be opened while editing, and what was changed is still there after it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const sent: string[] = []; page.on('request', r => { if (r.method() === 'PATCH' && /\/scenes\/\d+$/.test(r.url())) sent.push(r.url()) })
+  const ed = page.getByRole('dialog', { name: 'Edit scene' }), tour = page.locator('.tour'), why = ed.getByRole('button', { name: 'Help with editing a scene' })
+  await page.goto('/#/scene/4'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); const was = await ed.getByLabel('Title', { exact: true }).inputValue()
+  await ed.getByLabel('Title', { exact: true }).fill('Half a title'); await ed.getByLabel('Add to tags').fill('Something of my own'); await ed.getByLabel('Add to tags').press('Enter'); await ed.getByLabel('Add to performers').fill('Ad')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/edit-help-${test.info().project.name}.png` })
+  await why.click(); await expect(tour).toContainText('Change what it says', { timeout: 15000 }); await expect(ed).toHaveCount(0)
+  // Left in the middle, while the example is open.
+  await tour.getByRole('button', { name: 'Next' }).click(); await expect(tour).toContainText('Its title'); await expect(ed.getByLabel('Title', { exact: true })).toHaveValue('A walk by the sea'); await expect(why).toHaveCount(0)
+  await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
+  await expect(ed.getByLabel('Title', { exact: true })).toHaveValue('Half a title'); await expect(ed).toContainText('Something of my own'); await expect(ed.getByLabel('Add to performers')).toHaveValue('Ad'); await expect(why).toBeFocused(); await noSideScroll(page)
+  // Closed without saving, it is gone for good.
+  await ed.getByRole('button', { name: 'Cancel' }).click(); await expect(ed).toHaveCount(0); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await expect(ed.getByLabel('Title', { exact: true })).toHaveValue(was); expect(sent).toEqual([])
+})
 test('help keeps still while something is pressed', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
   const tour = page.locator('.tour'), go = tour.getByRole('button', { name: 'Next' }), y = () => page.evaluate(() => scrollY)

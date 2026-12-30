@@ -3,7 +3,7 @@ import { api, type Schemas } from './api'
 type Value = string | number | { found: string }
 type Entry = { label: string; value: Value; group?: string; /** Of the original picture */ size?: string }
 export type Field = { key: string; label: string; ours: string[]; theirs: (Entry & { checked: boolean })[]; keep?: Value[]; picture?: boolean; mergeInto?: number }
-export type DetailMatch = { id: number; title: string; byline: string; picture?: string; compare: () => Promise<Field[]> }
+export type DetailMatch = { id: number; title: string; byline: string; picture?: string; /** Of one's own file and of theirs */ lengths?: [number | null | undefined, number | null | undefined]; compare: () => Promise<Field[]> }
 
 const normal = (s: string | number) => String(s).trim().replace(/\s+/g, ' ').toLowerCase()
 export const sceneTitle = (s: Schemas['Scene']) => s.title === s.file?.path.split('/').pop()?.replace(/\.\w{2,4}$/, '') ? '' : s.title
@@ -100,10 +100,10 @@ export function personDetails(p: Schemas['Performer'], m: Schemas['PersonMatch']
   ]
 }
 
-export async function sceneMatches(id: number, words: string): Promise<DetailMatch[]> {
+export async function sceneMatches(id: number, words: string, length?: number | null): Promise<DetailMatch[]> {
   const found = await lookScene(id, words)
   return found.matches.map(m => ({
-    id: m.id, title: m.title || 'Untitled', byline: [m.service, m.date, m.why].filter(Boolean).join(' · '),
+    id: m.id, title: m.title || 'Untitled', byline: [m.service, m.date, m.why].filter(Boolean).join(' · '), lengths: [length, m.duration],
     picture: m.has_picture ? matchPicture(m.id) : undefined,
     compare: async () => sceneDetails(await api.get<Schemas['Scene']>(`/scenes/${id}`), m),
   }))

@@ -2,8 +2,9 @@
   import { picture as address, type Schemas } from './lib/api'
   import { day, time, together } from './lib/format'
   import Icon from './Icon.svelte'
+  import Lengths from './Lengths.svelte'
   /** A scene at a service that this file may be. */
-  let { m, picture, label, use }: { m: Schemas['Candidate']; /** One that is here already, for an example */ picture?: string; label: string; use: (people: Record<string, string>) => void } = $props()
+  let { m, length, picture, label, use }: { m: Schemas['Candidate']; /** Of one's own file */ length?: number | null; /** One that is here already, for an example */ picture?: string; label: string; use: (people: Record<string, string>) => void } = $props()
   let who = $state<Record<string, string>>({}), broken = $state(false)
   const names = new Intl.DisplayNames(['en'], { type: 'region' })
   const land = (c: string) => (/^[A-Z]{2}$/.test(c) ? (names.of(c) ?? c) : c)
@@ -11,7 +12,8 @@
 </script>
 <div class="cand">
   <span class="pic">{#if m.has_picture && !broken}<img src={picture ? address(picture, 480) : `/api/v1/matches/${m.id}/picture`} alt="" loading="lazy" onerror={() => (broken = true)} />{/if}</span>
-  <div><b>{m.title ?? 'Untitled'}</b><small>{[m.studio, day(m.date), time(m.duration), m.performers.map(p => p.name).join(', ')].filter(Boolean).join(' · ')}</small>
+  <div><b>{m.title ?? 'Untitled'}</b><small>{[m.studio, day(m.date), length && m.duration ? '' : time(m.duration), m.performers.map(p => p.name).join(', ')].filter(Boolean).join(' · ')}</small>
+    <Lengths ours={length} theirs={m.duration} />
     <small class="why" class:sure={m.sure}>{#if m.sure}<Icon name="check" />{/if}{#if m.page}<a href={m.page} target="_blank" rel="noreferrer noopener">{m.service}</a>{:else}{m.service}{/if}: {m.why}</small>
     {#if fresh.length}<small class="adds">Adds {together(fresh.map(p => p.name))}, with details</small>{/if}
     {#if left.length}<small>Leaves out {together(left.map(p => p.name))}</small>{/if}

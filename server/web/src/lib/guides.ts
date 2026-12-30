@@ -103,7 +103,7 @@ async function moments(): Promise<Stop[]> {
     ...(app.me?.can_edit ? [
       { id: 'add', at: '.marks .mtop .do', live: !!it, title: 'Add your own', says: 'Play or drag to the right time, then press this.' + (it ? ' Try it now.' : ' Choose a tag there, and save it.'), ...show() },
       ...(it ? [
-        { id: 'fill', at: '.medit .tpick', live: true, title: 'Say what it is', says: 'It starts where the video was, and you can move that or give it an end. Then type a few letters of a tag, and choose it from the list.', ready: () => { demo.adding ??= { at: when, tag: null } }, way: [{ tap: '.marks .mtop .do' }] },
+        { id: 'fill', at: '.medit .tpick', live: true, title: 'Say what it is', says: 'Type a few letters of a tag, and choose it from the list. The moment starts where the video was, and you can move that or give it an end below.', ready: () => { demo.adding ??= { at: when, tag: null } }, way: [{ tap: '.marks .mtop .do' }] },
         { id: 'save', at: '.medit .efoot .main', live: true, title: 'And save it', says: 'The tag is its name, unless you give it a title of its own. Press “Save”. In this example nothing is kept.', ready: () => { demo.adding = { at: demo.adding?.at ?? when, tag: tag?.id ?? null } }, way: tag ? [{ tap: () => (seen('.medit .ec') ? null : seen('.medit .tpick input')), type: tag.name, maybe: true }, { tap: '.medit .tpick .sug button', maybe: true }] : undefined },
       ] satisfies Stop[] : []),
       { id: 'added', at: '.marks .example', title: 'There it is', says: 'It has a place on the timeline as well. Alcova makes its picture by itself.', ...show(true, { tap: '.medit .efoot .main' }) },
