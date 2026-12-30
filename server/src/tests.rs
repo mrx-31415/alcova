@@ -545,7 +545,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/{id}/examples", "/tags/X/examples", ""), ("post", "/tags/{id}/examples", "/tags/X/examples", r#"{"scene":S,"seconds":1}"#), ("put", "/tags/{id}/examples", "/tags/X/examples", ""), ("patch", "/tag-examples/{id}", "/tag-examples/1", r#"{"shows":true}"#), ("delete", "/tag-examples/{id}", "/tag-examples/1", ""),
-    ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
+    ("post", "/tags", "", r#"{"name":"Made here"}"#), ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/duplicates", "/duplicates?kind=same", ""), ("post", "/duplicates/leave", "", r#"{"files":[1,2],"leave":true}"#),
     ("get", "/duplicates/extra", "", ""), ("get", "/files/unreadable", "", ""), ("post", "/files/unreadable/retry", "", r#"{"files":[S]}"#),
     ("get", "/trash", "", ""), ("post", "/trash", "", r#"{"files":[1]}"#), ("post", "/trash/unreadable", "", r#"{"files":[1]}"#), ("post", "/trash/restore", "", r#"{"files":[1]}"#), ("post", "/trash/empty", "", r#"{"files":[1]}"#),
@@ -1399,6 +1399,12 @@ async fn tags_are_a_tree_that_can_be_tidied_and_put_back() {
     let five = me.ask("GET", "/tags/5", None).await.json();
     assert_eq!((&five["path"], &five["parent_names"][0]["name"], &five["can_edit"]), (&json!([{"id": 4, "name": "tag4"}]), &json!("tag4"), &json!(true)));
     assert_eq!(me.ask("GET", "/tags/99", None).await.status, 404);
+    // One of their own, which nothing has yet, and which goes again.
+    let made = me.ask("POST", "/tags", Some(json!({"name": " Paper kites "}))).await.json();
+    assert_eq!((&tag(&made["tags"], made["id"].as_i64().unwrap())["name"], &tag(&made["tags"], made["id"].as_i64().unwrap())["total"]), (&json!("Paper kites"), &json!(0)), "{made}");
+    for n in ["paper KITES", " ", "TAG4"] { assert_eq!(me.ask("POST", "/tags", Some(json!({"name": n}))).await.json()["error"]["field"], "name"); }
+    assert_eq!(me.ask("POST", &format!("/runs/{}/undo", made["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!(me.ask("GET", &format!("/tags/{}", made["id"]), None).await.status, 404);
     // Changes that would break it are refused, and say where.
     for (b, field) in [(json!({"name": "TAG4"}), "name"), (json!({"name": " "}), "name"), (json!({"parents": [5]}), "parents"), (json!({"parents": [99]}), "parents"), (json!({"children": [4]}), "children"), (json!({"category": "x".repeat(101)}), "category")] {
         let r = me.ask("PATCH", "/tags/5", Some(json!({"parents": [4]}).as_object().unwrap().clone().into_iter().chain(b.as_object().unwrap().clone()).collect::<serde_json::Map<_, _>>().into())).await;

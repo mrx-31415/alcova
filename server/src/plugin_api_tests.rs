@@ -283,6 +283,15 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     a.db.write(|c| Ok(c.execute("DELETE FROM tag_parents", []).and_then(|_| c.execute("INSERT INTO tag_parents(parent_id,child_id) VALUES(?1,?2)", [x, y]))?)).unwrap();
     let after = asks(&one, "tags.tree", json!({})).await;
     assert!(after["tags"][1]["parents"] == json!([x]) && after["mark"] != tags["mark"], "{after}");
+    // What was merged into a tag is said with it, also through another one, until that is undone. Its id is nobody else's meanwhile.
+    let last = one.ask("POST", "/tags", Some(json!({"name": "Made last"}))).await.json()["id"].as_i64().unwrap();
+    one.ask("POST", "/tags/merge", Some(json!({"into": x, "tags": [last]}))).await;
+    let run = one.ask("POST", "/tags/merge", Some(json!({"into": y, "tags": [x]}))).await.json()["run"].clone();
+    let was = async |id: i64| { let t = asks(&one, "tags.tree", json!({})).await; t["tags"].as_array().unwrap().iter().find(|t| t["id"] == id).map(|t| t["was"].clone()) };
+    assert_eq!((was(y).await, was(x).await), (Some(json!([x, last])), None));
+    assert!(one.ask("POST", "/tags", Some(json!({"name": "Made after"}))).await.json()["id"].as_i64().unwrap() > last);
+    one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await;
+    assert_eq!((was(y).await, was(x).await), (Some(Value::Null), Some(json!([last]))));
     // Without the permission it is off until someone allows it again.
     a.db.write(|c| Ok(c.execute("UPDATE plugins SET granted=json_set(granted,'$.reads',json('[]')) WHERE id='played'", [])?)).unwrap();
     assert_eq!(said(&one, json!({"do": "ask", "of": "visual.now", "with": {}})).await.0, 404);

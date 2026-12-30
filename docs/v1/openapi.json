@@ -8758,6 +8758,44 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Makes a tag that nothing has yet. It can be undone while nothing uses it",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagMade"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tags/categories": {
@@ -17272,6 +17310,21 @@
           }
         }
       },
+      "NewTag": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "name": "Beach"
+        }
+      },
       "NewWorker": {
         "type": "object",
         "required": [
@@ -19579,6 +19632,14 @@
           "name"
         ],
         "properties": {
+          "alone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag",
+            "example": "alone"
+          },
           "ask": {
             "type": "string",
             "description": "The plugin's request, asked with `{}`",
@@ -24254,6 +24315,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "TagMade": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TagsChanged"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
       },
       "TagMatch": {
         "allOf": [

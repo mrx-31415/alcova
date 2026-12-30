@@ -105,6 +105,7 @@ minute it rests until the minute is over.
 
 With `reads = ["tags"]` it may ask `tags.tree`, with `{}`. That gives `tags`, those this person can see, each with `id`, `name` and `parents`, the ids
 of what it is right under. `mark` changes when any of it does. Tags can be in a circle.
+`was` has the ids of tags that were merged into it, if any. Undoing that takes them out again, so go by it each time rather than keep it.
 
 With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is in pictures. Another plugin with a [vision model](#a-vision-model) looks at them.
 

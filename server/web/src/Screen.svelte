@@ -13,7 +13,7 @@
   import Answering from './Answering.svelte'
   import NewListed from './NewListed.svelte'
   import PickListed from './PickListed.svelte'
-  import { itemOf, type Item } from './lib/listed'
+  import { itemOf, type Item, type Link } from './lib/listed'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
@@ -80,12 +80,13 @@
     const p = plugin, had = new Set(lists[`${p} ${b.from.ask}`]?.map(o => o.id))
     await api.post(`/plugins/${p}/api/${b.from.new}`, { request, [b.from.name]: name, ...(tag != null && b.from.tag ? { [b.from.tag]: tag } : {}) })
     const all = await list(p, b.from), one = all.find(o => !had.has(o.id) && o.name === name) ?? all.find(o => o.name === name)
+    if (one && tag == null && b.from.alone) await link(b.from, [{ request: `${request}-alone`, item: one.id, tag: null, alone: true }])
     if (one && p === plugin) await set(b.value, one.id)
   }
   /** Says which tag these stand for, one after another. What went well stays when a later one doesn't. */
-  async function link(from: From, all: { request: string; item: string; tag: number | null }[]) {
+  async function link(from: From, all: Link[]) {
     const p = plugin
-    try { for (const l of all) await api.post(`/plugins/${p}/api/${from.link}`, { request: l.request, [from.id]: l.item, [from.tag!]: l.tag }) } finally { await list(p, from) }
+    try { for (const l of all) await api.post(`/plugins/${p}/api/${from.link}`, { request: l.request, [from.id]: l.item, [from.tag!]: l.tag, ...(from.alone && l.tag == null ? { [from.alone]: !!l.alone } : {}) }) } finally { await list(p, from) }
   }
   /** What results are compared with. Where the choices are in a sheet, it shows above them. */
   const compared = $derived(shown?.controls.flatMap(b => (b.block === 'chosen' && b.times.length ? [b] : [])) ?? [])
@@ -106,7 +107,7 @@
   {:else if b.block === 'choice'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
   {:else if b.block === 'pick' && b.from.tag}
-    {#key `${plugin} ${b.id}`}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} />{/key}
+    {#key `${plugin} ${b.id}`}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} />{/key}
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
