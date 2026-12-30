@@ -6,7 +6,7 @@ type Shown = {
   /** Duplicates, as if there was a smaller copy of one */ duplicates: { at: 'same' | 'alike' | 'other_length' | 'extra' | 'trash'; got: Schemas['Duplicates']; said: string; extra: Schemas['Extra']; /** Only for administrators */ trash: Schemas['Trash'] | null; emptying: boolean } | null
   /** The moments of a scene, with some that aren't there */ moments: Schemas['Moment'][] | null
   /** The window that adds a moment is open, at this time and with this tag */ adding: { at: number; tag: number | null } | null
-  /** Tags to tidy up, as if some meant the same */ tidy: { got: Schemas['Tidy']; tags: Schemas['TagCard'][]; said: string; sel: Record<string, number[]>; act: { what: 'merge'; ids: number[]; to?: null } | null } | null
+  /** Tags to tidy up, as if some meant the same */ tidy: { got: Schemas['Tidy']; tags: Schemas['TagCard'][]; said: string; sel: Record<string, number[]>; act: { what: 'merge'; ids: number[]; to?: null; keep?: number } | null } | null
   /** Background work, as if there was some */ work: { jobs: Schemas['Jobs']; set: Partial<Schemas['Settings']>; change(c: Partial<Schemas['Settings']>): void } | null
   /** A connection to Stash, and how far moving for good is */ leave: { s: Schemas['StashConnection']; before?: Schemas['BeforeLeaving'] } | null
   /** The window that edits a scene, who is added in it, and the title once it is saved */ edit: { open: boolean; who: Schemas['Hit'] | null; title: string } | null
