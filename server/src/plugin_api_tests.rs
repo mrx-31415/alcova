@@ -52,7 +52,7 @@ fn plays_a_plugin() {
 
 fn put(a: &App, id: &str, name: &str, text: &str) { let d = a.data.join("plugins").join(id); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join(name), text).unwrap(); }
 pub(crate) fn played(a: &App) {
-    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\", \"vision.answers\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
+    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\", \"vision.answers\", \"scene.groups\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
     let out = json!({"type": "object", "properties": {"said": {"type": "string"}, "one": {"type": "integer", "format": "scene"}, "scenes": {"type": "array", "items": {"type": "integer", "format": "scene"}}}});
     let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}, "of": {"type": "string"}, "with": {"type": "object", "additionalProperties": true}}});
     put(a, "played", "api.json", &json!({
@@ -307,6 +307,17 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     for _ in 0..50 { late = serde_json::from_str(said(&two, json!({"do": "told"})).await.1.as_str().unwrap()).unwrap(); if !late.is_null() { break } tokio::time::sleep(Duration::from_millis(20)).await; }
     assert_eq!(late["output"], { let mut t = theirs.clone(); t["exact"] = late["output"]["exact"].clone(); t });
     let r = said(&one, json!({"do": "other"})).await.1; assert!(r.as_str().unwrap().contains("too_late"), "{r}");
+    // Scenes by studio family, checked with plain SQL: those this person sees, each once, and no names.
+    for (c, person) in [(&one, 1), (&two, 2)] {
+        let g = asks(c, "scene.groups", json!({})).await;
+        let mut got: Vec<(i64, Option<i64>)> = g["groups"].as_array().unwrap().iter().flat_map(|x| x["scenes"].as_array().unwrap().iter().map(|s| (s.as_i64().unwrap(), x["group"].as_i64()))).chain(g["without"].as_array().unwrap().iter().map(|s| (s.as_i64().unwrap(), None))).collect();
+        got.sort_unstable();
+        let who = a.db.read(|c| crate::auth::person(c, person, auth::Scope::Read, None)).unwrap().unwrap();
+        let mut want: Vec<(i64, Option<i64>)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,coalesce(p.id,t.id) FROM scenes s LEFT JOIN studios t ON t.id=s.studio_id LEFT JOIN studios p ON p.id=t.parent_id ORDER BY s.id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+        want.retain(|x| a.index.can_see(&who.viewer, x.0));
+        assert!(got == want && !g["groups"].as_array().unwrap().is_empty(), "{g}");
+    }
+    assert_eq!(asks(&one, "scene.groups", json!({"names": true})).await["code"], "invalid");
     // The tags as this person sees them: no more than on their own page, and with a mark that follows changes.
     let (tags, theirs) = (asks(&one, "tags.tree", json!({})).await, asks(&two, "tags.tree", json!({})).await);
     for (c, t) in [(&one, &tags), (&two, &theirs)] {
