@@ -43,6 +43,7 @@ files, folders or paths, and no names that are only on scenes hidden from them.
 | `tag_parents`, `tag_ids` | `tag_id, parent_id` and `tag_id, service, id`, the tag's IDs at public databases |
 | `scene_performers`, `scene_tags` | `scene_id` with `performer_id` or `tag_id` |
 | `moments`, `moment_tags` | `id, scene_id, seconds, end_seconds, tag_id` and `moment_id, tag_id` |
+| `stash_ids` | `kind` (`scene`, `performer`, `studio` or `tag`), `stash_id`, `item`: what things were called in the Stash they came from. With more than one Stash, the one most came from |
 | `history` | `scene_id, what` (`play` or `o`), `at` |
 
 Times are seconds since 1970, ratings 1–100. A plugin should refuse a `format` it doesn't know.
@@ -61,9 +62,30 @@ Times are seconds since 1970, ratings 1–100. A plugin should refuse a `format`
 | `why` | `performer`, `studio`, `tag`: it has this one. `like_performer`, `like_scene`: it is like this one. `liked_before`: the person liked the scene itself |
 
 One mistake fails the whole answer, and the lists before it stay. Every time lists are shown, Alcova leaves out scenes the
-person can't see now, scenes without a file, scenes played since the lists were made, and reasons about anything hidden.
+person can't see now, scenes without a file, scenes played since the lists were made, and reasons about anything hidden. While no list has a
+scene, as for someone who just started, *For you* keeps its simple order.
 
 The file may also have `pages`: [pages of the plugin's own](plugin-pages.md), if it asked to add them.
+
+## What a person can bring
+
+People may have answered things elsewhere, such as in the same plugin for Stash. A plugin can ask for that as one file:
+
+```toml
+[brings]
+name = "Your answers from Stash"
+about = "In Stash, open the plugin's page Backups and save your answers. Then choose that file here."
+field = "lister_answers"
+```
+
+A person who has lists from it, in a library that came from a Stash, is offered to choose the file on *For you*. It is
+a JSON object of at most 20 MB that has `field`; Alcova refuses any other at once. It is put in the person's own folder
+as `store/brought.json`, new lists are made right away, and it is there for every job after that. When they take it back
+or choose another, it is gone or replaced before the next job. A plugin only reads it.
+
+In `lists.json`, `"brought":{"used":1200,"missing":3}` says how many answers it could use and how many are about things
+that aren't here. *For you* shows both. A plugin with `[brings]` needs a version of Alcova that knows it: older ones refuse
+the manifest.
 
 ## When
 

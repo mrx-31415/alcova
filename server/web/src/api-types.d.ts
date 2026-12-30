@@ -814,6 +814,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/for-you/brought": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Bring the plugin that makes your lists something of yours
+         * @description A file it asked for in `brings`, at most 20 MB, such as what you answered in Stash. New lists are made from it at once,
+         *     and then `given` says how much of it was used. Another file takes its place.
+         */
+        put: operations["bring"];
+        post?: never;
+        /** Take back what you brought */
+        delete: operations["unbring"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/history": {
         parameters: {
             query?: never;
@@ -3701,6 +3723,13 @@ export interface components {
             /** @description Which of them, by address */
             endpoints: string[];
         };
+        Brings: {
+            /** @description Where to get the file */
+            about: string;
+            given?: components["schemas"]["GivenFile"] | null;
+            /** @example Your answers from Curator in Stash */
+            name: string;
+        };
         Brought: {
             /** Format: int64 */
             filters: number;
@@ -4797,6 +4826,25 @@ export interface components {
             words: {
                 [key: string]: number | null;
             };
+        };
+        GivenFile: {
+            /**
+             * Format: int64
+             * @description When it was given
+             */
+            at: number;
+            /** @description Tells one file from another */
+            mark: string;
+            /**
+             * Format: int64
+             * @description How many are about things that aren't here
+             */
+            missing?: number | null;
+            /**
+             * Format: int64
+             * @description How many answers in it the plugin could use. None until it looked
+             */
+            used?: number | null;
         };
         Group: {
             /**
@@ -6623,6 +6671,7 @@ export interface components {
              * @description When what they are made from was read
              */
             at?: number | null;
+            brings?: components["schemas"]["Brings"] | null;
             /**
              * Format: double
              * @description How far it is, 0 to 1, while it makes lists
@@ -7782,7 +7831,7 @@ export interface components {
             items: components["schemas"]["Suggestion"][];
             /** @description The list these are from */
             lane?: string | null;
-            /** @description The plugin's lists, once it made some. Empty means this is the simple order */
+            /** @description The plugin's lists, once it made some with a scene in them. Empty means this is the simple order */
             lanes: components["schemas"]["SuggestionLane"][];
             offset: number;
             /**
@@ -10486,6 +10535,66 @@ export interface operations {
                 "application/json": components["schemas"]["Agree"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommender"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    bring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommender"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    unbring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

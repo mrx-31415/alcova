@@ -63,6 +63,34 @@ pub fn agree(a: &App, plugin: &str, who: i64, yes: bool) -> Result<()> {
     if yes { pass(a, plugin, now()) } else { tidy(a, plugin) }
 }
 pub fn store(a: &App, plugin: &str, who: i64) -> std::path::PathBuf { plugins::folder(a, plugin).join("store").join(format!("person-{who}")) }
+/// What this person brought the plugin, as it lies in their folder for it, and Alcova's own note beside it.
+const BROUGHT: (&str, &str) = ("brought.json", "brought.about.json");
+pub const MOST_BROUGHT: usize = 20 << 20;
+#[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct GivenFile { /** When it was given */ pub at: i64, /** How many answers in it the plugin could use. None until it looked */ pub used: Option<u64>, /** How many are about things that aren't here */ pub missing: Option<u64>, /** Tells one file from another */ mark: String }
+pub fn brought(a: &App, plugin: &str, who: i64) -> Option<GivenFile> { serde_json::from_slice(&std::fs::read(store(a, plugin, who).join(BROUGHT.1)).ok()?).ok() }
+/// Written aside and then put in place, so the plugin never reads half a file.
+fn put(dir: &Path, name: &str, text: &[u8]) -> Result<()> {
+    let part = dir.join(format!(".{name}.part"));
+    if part.symlink_metadata().is_ok() { std::fs::remove_file(&part)?; }
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&part).and_then(|mut f| std::io::Write::write_all(&mut f, text))?;
+    Ok(std::fs::rename(&part, dir.join(name))?)
+}
+/// Keeps what a person brought, or with nothing takes it back. New lists are made from it at once.
+pub fn bring(a: &App, plugin: &str, who: i64, text: Option<&[u8]>) -> Result<()> {
+    let dir = store(a, plugin, who);
+    match text {
+        Some(text) => {
+            std::fs::create_dir_all(&dir)?;
+            put(&dir, BROUGHT.0, text)?;
+            put(&dir, BROUGHT.1, &serde_json::to_vec(&GivenFile { at: now(), used: None, missing: None, mark: format!("{}.{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos(), text.len()) })?)?;
+        }
+        None => for name in [BROUGHT.0, BROUGHT.1] { match std::fs::remove_file(dir.join(name)) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()), _ => {} } },
+    }
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "plugin", item: who, options: options(plugin), priority: 20, delay_s: 0 }))?;
+    a.work.changed();
+    Ok(())
+}
 /// Deletes what a plugin kept about people who no longer want it. A job still running is stopped first, so this looks again later.
 fn tidy(a: &App, plugin: &str) -> Result<()> {
     let Ok(all) = std::fs::read_dir(plugins::folder(a, plugin).join("store")) else { return Ok(()) };
@@ -77,7 +105,7 @@ fn tidy(a: &App, plugin: &str) -> Result<()> {
 // When ---------------------------------------------------------------------------------------------
 
 /// What lists are made from, as numbers that differ when it does.
-fn made_from(a: &App, c: &Connection, who: &Viewer, base: &str) -> Result<String> {
+fn made_from(a: &App, c: &Connection, who: &Viewer, base: &str, brought: Option<&GivenFile>) -> Result<String> {
     let one = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> Result<String> { Ok(c.prepare_cached(sql)?.query_row(p, |r| r.get(0))?) };
     let at = a.revision.load(Relaxed);
     let mut library = a.recommend.library.lock().unwrap();
@@ -88,7 +116,7 @@ fn made_from(a: &App, c: &Connection, who: &Viewer, base: &str) -> Result<String
     }
     let mine = one("SELECT concat_ws('.',(SELECT concat_ws('.',count(*),max(id)) FROM history WHERE person_id=?1),(SELECT concat_ws('.',count(*),sum(rating*(item%9973+7)*(length(kind)+3))) FROM ratings WHERE person_id=?1),
         (SELECT concat_ws('.',count(*),sum((item%99991+7)*(length(kind)+3))) FROM favorites WHERE person_id=?1),(SELECT max(updated_at) FROM progress WHERE person_id=?1))", &[&who.person])?;
-    Ok(format!("{base}{}{}/{mine}", pages::access(who), library.1))
+    Ok(format!("{base}{}{}/{mine}{}", pages::access(who), library.1, brought.map(|b| format!("/{}", b.mark)).unwrap_or_default()))
 }
 /// Queues new lists for those whose taste or library changed, once it is quiet.
 pub fn pass(a: &App, plugin: &str, now: i64) -> Result<()> {
@@ -98,7 +126,7 @@ pub fn pass(a: &App, plugin: &str, now: i64) -> Result<()> {
     let all: Vec<Row> = a.db.read(|c| Ok(c.prepare_cached("SELECT person_id,tried_at,made_from,error FROM plugin_people WHERE plugin=?1")?.query_map([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?))?;
     for (who, tried, made, error) in all {
         let Some(p) = a.db.read(|c| person(c, who, Scope::Read, None))? else { continue };
-        let from = a.db.read(|c| made_from(a, c, &p.viewer, &base))?;
+        let from = a.db.read(|c| made_from(a, c, &p.viewer, &base, brought(a, &id, who).as_ref()))?;
         let due = {
             let mut all = a.recommend.changed.lock().unwrap();
             if made.as_ref() == Some(&from) && error.is_none() { all.remove(&who); continue }
@@ -124,10 +152,11 @@ pub fn job(a: &App, who: i64, options: &Value) -> Result<Option<Prepared>> {
     let Some(p) = a.db.read(|c| person(c, who, Scope::Read, None))? else { return Ok(None) };
     let at = now();
     // Read before the copy is made: a change meanwhile makes the lists older, never newer, than they say.
-    let from = a.db.read(|c| made_from(a, c, &p.viewer, &base))?;
+    let given = brought(a, &id, who);
+    let from = a.db.read(|c| made_from(a, c, &p.viewer, &base, given.as_ref()))?;
     a.db.write(|c| Ok(c.execute("UPDATE plugin_people SET tried_at=?3,error=NULL WHERE person_id=?1 AND plugin=?2", params![who, id, at])?))?;
     let fields = json!({"kind": KIND, "at": at}).as_object().cloned().unwrap_or_default();
-    Ok(Some(Prepared { plugin: id, m, fields, files: vec![], settings, ctx: json!({"at": at, "from": from}) }))
+    Ok(Some(Prepared { plugin: id, m, fields, files: vec![], settings, ctx: json!({"at": at, "from": from, "brought": given.map(|b| b.mark)}) }))
 }
 
 const TABLES: &str = "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
@@ -136,6 +165,7 @@ CREATE TABLE studios(id INTEGER PRIMARY KEY, name TEXT, parent_id INTEGER, ratin
 CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT, category TEXT, category_group TEXT, category_service TEXT, category_id TEXT, rating INTEGER, favorite INTEGER);
 CREATE TABLE tag_parents(tag_id INTEGER, parent_id INTEGER);
 CREATE TABLE tag_ids(tag_id INTEGER, service TEXT, id TEXT);
+CREATE TABLE stash_ids(kind TEXT, stash_id TEXT, item INTEGER);
 CREATE TABLE performers(id INTEGER PRIMARY KEY, name TEXT, gender TEXT, birthdate TEXT, country TEXT, ethnicity TEXT, eye_color TEXT, hair_color TEXT, height_cm INTEGER, weight_kg INTEGER, measurements TEXT, breast_type TEXT, tattoos TEXT, piercings TEXT, rating INTEGER, favorite INTEGER);
 CREATE TABLE scenes(id INTEGER PRIMARY KEY, title TEXT, details TEXT, date TEXT, studio_id INTEGER, organized INTEGER, created_at INTEGER, playable INTEGER, duration REAL, width INTEGER, height INTEGER, bit_rate INTEGER, rating INTEGER, favorite INTEGER, watched REAL);
 CREATE TABLE scene_performers(scene_id INTEGER, performer_id INTEGER);
@@ -183,6 +213,9 @@ pub fn snapshot(a: &App, who: &Viewer, at: i64, file: &Path) -> Result<()> {
         copy(c, &to, "tag_parents", "SELECT child_id,parent_id FROM tag_parents", &[], |r| everything || tags.contains(&id(&r[0])) && tags.contains(&id(&r[1])))?;
         copy(c, &to, "tag_ids", "SELECT item,service,id FROM external_ids WHERE kind='tag'", &[], |r| everything || tags.contains(&id(&r[0])))?;
         copy(c, &to, "performers", "SELECT id,name,gender,birthdate,country,ethnicity,eye_color,hair_color,height_cm,weight_kg,measurements,breast_type,tattoos,piercings,(SELECT rating FROM ratings WHERE person_id=?1 AND kind='performer' AND item=p.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='performer' AND item=p.id) FROM performers p", me, |r| performers.contains(&id(&r[0])))?;
+        // What things were called in the Stash they came from: the one most came from, as numbers of two would mix.
+        copy(c, &to, "stash_ids", "SELECT kind,stash_id,item FROM stash_links WHERE kind<>'moment' AND stash=(SELECT stash FROM stash_links GROUP BY stash ORDER BY count(*) DESC,stash LIMIT 1)", &[],
+            |r| { let i = id(&r[2]); match &r[0] { Cell::Text(k) if k == "scene" => seen.contains(&i), Cell::Text(k) if k == "performer" => performers.contains(&i) || everything, Cell::Text(k) if k == "studio" => everything || studios.contains(&i), _ => everything || tags.contains(&i) } })?;
         copy(c, &to, "history", "SELECT scene_id,what,at FROM history WHERE person_id=?1 ORDER BY at", me, |r| seen.contains(&id(&r[0])))?;
         Ok(())
     })?;
@@ -209,10 +242,12 @@ pub struct Pick { pub id: i64, #[serde(default)] pub reasons: Vec<Reason> }
 #[serde(deny_unknown_fields)]
 pub struct Lane { pub id: String, pub name: String, #[serde(default)] pub about: String, pub scenes: Vec<Pick> }
 
+/// What became of what the person brought.
+#[derive(Debug, Deserialize)] #[serde(deny_unknown_fields)] pub struct Used { used: u64, missing: u64 }
 /// The lists, if all of them keep to the rules.
-pub fn check(text: &[u8]) -> Result<(Vec<Lane>, Vec<Page>)> {
-    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Edition { lanes: Vec<Lane>, #[serde(default)] pages: Vec<Page> }
-    let Edition { mut lanes, pages } = serde_json::from_slice(text).map_err(|e| anyhow!("Its lists can't be read: {e}"))?;
+pub fn check(text: &[u8]) -> Result<(Vec<Lane>, Vec<Page>, Option<Used>)> {
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Edition { lanes: Vec<Lane>, #[serde(default)] pages: Vec<Page>, #[serde(default)] brought: Option<Used> }
+    let Edition { mut lanes, pages, brought } = serde_json::from_slice(text).map_err(|e| anyhow!("Its lists can't be read: {e}"))?;
     ensure!((1..=MOST_LANES).contains(&lanes.len()), "It made {} lists, not 1 to {MOST_LANES}", lanes.len());
     let mut ids = HashSet::new();
     let line = |s: &str, most: usize| s.chars().count() <= most && !s.chars().any(char::is_control);
@@ -230,7 +265,7 @@ pub fn check(text: &[u8]) -> Result<(Vec<Lane>, Vec<Page>)> {
         }
     }
     pages::check(&pages)?;
-    Ok((lanes, pages))
+    Ok((lanes, pages, brought))
 }
 pub fn result(a: &App, plugin: &str, who: i64, ctx: &Value, result: &Value, dir: &Path) -> Result<()> {
     let name = result["file"].as_str().filter(|n| plugins::plain_name(n)).ok_or_else(|| anyhow!("Its result named no file in its folder"))?;
@@ -238,13 +273,15 @@ pub fn result(a: &App, plugin: &str, who: i64, ctx: &Value, result: &Value, dir:
     let about = std::fs::symlink_metadata(&file).map_err(|_| anyhow!("The file {name} it named isn't there"))?;
     ensure!(about.is_file(), "{name} isn't a file");
     if about.len() > MOST_BYTES { bail!("Its lists take {} MB, more than {}", about.len() >> 20, MOST_BYTES >> 20) }
-    let (lanes, pages) = check(&std::fs::read(&file).context("reading its lists")?)?;
+    let (lanes, pages, used) = check(&std::fs::read(&file).context("reading its lists")?)?;
     // Someone who said no meanwhile has no row, and gets nothing.
     ensure!(pages.is_empty() || plugins::working(a, plugin, pages::KIND)?.is_some(), "It made pages without asking to add them");
     a.db.write(|c| {
         if c.execute("UPDATE plugin_people SET lanes=?3,made_from=?4,made_at=?5,error=NULL WHERE person_id=?1 AND plugin=?2", params![who, plugin, serde_json::to_string(&lanes)?, ctx["from"].as_str(), ctx["at"].as_i64()])? > 0 { pages::keep(c, plugin, who, &pages)?; }
         Ok(())
     })?;
+    // Said of the file that was read, unless there is another by now.
+    if let Some(u) = used && let Some(b) = brought(a, plugin, who).filter(|b| ctx["brought"] == b.mark) { put(&store(a, plugin, who), BROUGHT.1, &serde_json::to_vec(&GivenFile { used: Some(u.used), missing: Some(u.missing), ..b })?)?; }
     let _ = a.work.events.send(work::Event::Library(a.revision.load(Relaxed)));
     Ok(())
 }
