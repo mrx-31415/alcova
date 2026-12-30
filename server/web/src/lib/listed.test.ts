@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byTag, itemOf, leaves, maybe, named, nearest, pairs, pathOf } from './listed'
+import { besides, byTag, itemOf, leaves, maybe, named, nearest, pairs, pathOf } from './listed'
 import { treeOf } from './tag-tree'
 const tag = (id: number, name: string, parents: number[] = [], aliases: string[] = []) => ({ id, name, parents, aliases })
 const item = (id: string, name: string, tag: number | null = null, parents: string[] = []) => ({ id, name, tag, parents })
@@ -33,6 +33,13 @@ describe('a list whose items can stand for tags', () => {
     expect(maybe(tags[2], [item('x', 'crimson cap')])?.exact).toBe(false); expect(maybe(tags[2], [item('y', 'Red hat', 4)])).toBeUndefined()
     expect(pairs([item('a', 'hats'), item('b', 'Red', 9), item('c', 'red'), item('d', 'New')], tags).map(p => [p.item.id, p.tag.id])).toEqual([['a', 2]])
     expect(pairs([item('a', 'hats')], [...tags, tag(20, 'HATS')])).toEqual([])
+  })
+  it('offers what one could be kept apart from: those beside it first, and none above or below it', () => {
+    const l = [item('a', 'Clothes', 1), item('b', 'Hats', 2), item('c', 'Red hat', 3), item('d', 'Shoes', null, ['a']), item('e', 'Boots', null, ['d']), item('f', 'Mine')], ids = (id: string) => { const r = besides(id, l, m); return [r.near.map(i => i.id), r.other.map(i => i.id)] }
+    expect(ids('b')).toEqual([['d'], ['e', 'f']]); expect(ids('e')).toEqual([[], ['b', 'f', 'c']]); expect(ids('a')).toEqual([[], ['f']]); expect(ids('f')[0]).toEqual([]); expect(ids('gone')[0]).toEqual([])
+    const at = { id: 'c', name: 'n', apart: { field: 'x' } }; expect(itemOf({ c: 'a', n: 'A', x: ['b'] }, at).apart).toEqual(['b']); expect(itemOf({ c: 'a', n: 'A' }, at).apart).toEqual([])
+    // Two that are each under the other, which a plugin could say.
+    expect(besides('x', [item('x', 'X', null, ['y']), item('y', 'Y', null, ['x'])], m)).toEqual({ near: [], other: [] })
   })
   it('says where a tag is', () => { expect(pathOf(3, m)).toBe('Clothes › Hats'); expect(pathOf(1, m)).toBe(''); expect(pathOf(7, m)).toBe('Loop') })
   it('makes rows: closed at first, all open when narrowed, with what is above', () => {

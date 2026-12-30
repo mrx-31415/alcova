@@ -6961,6 +6961,68 @@
         }
       }
     },
+    "/api/v1/screens/{plugin}/{screen}/learn": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open",
+        "description": "It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or\nwhen the plugin is asked to stop.",
+        "operationId": "learn",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "screen",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearnOn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoesOn"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such page with an exam, or its plugin is off"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/screens/{plugin}/{screen}/query": {
       "post": {
         "tags": [
@@ -11723,7 +11785,7 @@
           },
           "task": {
             "type": "string",
-            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is"
+            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is"
           }
         }
       },
@@ -12644,6 +12706,36 @@
           "name": "Harbour nights"
         }
       },
+      "CompareRequests": {
+        "type": "object",
+        "description": "The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with.",
+        "required": [
+          "start",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Chooses the pictures, or gives the comparison that was begun"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ConfigFile": {
         "type": "object",
         "required": [
@@ -13451,6 +13543,67 @@
             "type": "boolean"
           }
         }
+      },
+      "ExamRequests": {
+        "type": "object",
+        "description": "The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives.",
+        "required": [
+          "list",
+          "start",
+          "step",
+          "stop",
+          "draw",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "compare": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompareRequests",
+                "description": "For two things that look alike: people say which it is in pictures the plugin chose, to find out where it goes wrong"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draw": {
+            "type": "string",
+            "description": "Chooses the pictures of an exam"
+          },
+          "list": {
+            "type": "string",
+            "description": "Every time it learned, and every exam"
+          },
+          "next": {
+            "type": "string",
+            "description": "The next pictures of it"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Begins to learn"
+          },
+          "step": {
+            "type": "string",
+            "description": "Goes on for a moment"
+          },
+          "stop": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ExampleEdit": {
         "type": "object",
@@ -14599,6 +14752,18 @@
           }
         }
       },
+      "GoesOn": {
+        "type": "object",
+        "required": [
+          "paused"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "Background work is paused, so it waits until that is over"
+          }
+        }
+      },
       "Group": {
         "type": "object",
         "required": [
@@ -15714,6 +15879,25 @@
             ]
           }
         }
+      },
+      "LearnOn": {
+        "type": "object",
+        "description": "What to go on with",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "draw": {
+            "type": "boolean",
+            "description": "Go on choosing the pictures of its exam instead"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As the plugin gave it when it began"
+          }
+        },
+        "additionalProperties": false
       },
       "Leave": {
         "type": "object",
@@ -19664,6 +19848,27 @@
           }
         }
       },
+      "PluginApart": {
+        "type": "object",
+        "description": "Which of a list can't be so at the same time, so that a yes to one is a no to the other.",
+        "required": [
+          "ask",
+          "field"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request, with `request`, the id, the version and `with`, the ids of all it can't be together with",
+            "example": "keep-apart"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each has those ids. The plugin sees to it that both say so",
+            "example": "apart"
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginAway": {
         "type": "object",
         "description": "How one is put away without losing what was said of it.",
@@ -19739,6 +19944,16 @@
             ],
             "description": "Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag",
             "example": "alone"
+          },
+          "apart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginApart"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ask": {
             "type": "string",
@@ -20455,6 +20670,83 @@
             "description": "The words there are, those in most scenes first"
           }
         }
+      },
+      "ReviewAgainst": {
+        "type": "object",
+        "description": "A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be\ntogether with, shows what came once, and ends.",
+        "required": [
+          "by",
+          "is",
+          "ask",
+          "list",
+          "id",
+          "name",
+          "field",
+          "parents",
+          "tag",
+          "draw",
+          "send",
+          "tags"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request for the list, asked with `{}`",
+            "example": "classes"
+          },
+          "by": {
+            "type": "string",
+            "description": "What of `next_with` it goes with",
+            "example": "order"
+          },
+          "draw": {
+            "type": "string",
+            "description": "The request that chooses the pictures, once",
+            "example": "draw-round"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each has the ids of those it can't be together with",
+            "example": "apart"
+          },
+          "id": {
+            "type": "string",
+            "example": "class"
+          },
+          "is": {
+            "type": "string",
+            "description": "And at which value",
+            "example": "round"
+          },
+          "list": {
+            "type": "string",
+            "example": "classes"
+          },
+          "name": {
+            "type": "string",
+            "example": "name"
+          },
+          "parents": {
+            "type": "string",
+            "description": "Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others",
+            "example": "parents"
+          },
+          "send": {
+            "type": "string",
+            "description": "Where it takes the other one",
+            "example": "against"
+          },
+          "tag": {
+            "type": "string",
+            "example": "tag"
+          },
+          "tags": {
+            "type": "string",
+            "description": "Where it takes the two tags",
+            "example": "tags"
+          }
+        },
+        "additionalProperties": false
       },
       "ReviewRequests": {
         "type": "object",
@@ -22027,6 +22319,51 @@
           },
           {
             "type": "object",
+            "description": "Learning from the answers about one thing, and an exam on what was learned. The client asks the plugin itself",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/ExamRequests"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "exam"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called",
+                "example": "class"
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Nothing was chosen yet"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with `list` and `start`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "What someone answered before about one thing, as pictures. The client asks the plugin itself",
             "required": [
               "id",
@@ -22111,6 +22448,17 @@
               "block"
             ],
             "properties": {
+              "against": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewAgainst",
+                    "description": "With what is chosen now it is one short round, and `next` isn't asked"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "ask": {
                 "$ref": "#/components/schemas/ReviewRequests"
               },

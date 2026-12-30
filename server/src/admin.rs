@@ -295,7 +295,7 @@ struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** 
     /** The plugin that does it, and what */ by: Option<By>, /** The scene it is about */ scene: Option<i64>, /** The performer it is about */ performer: Option<i64>, /** The worker machine that does it */ machine: Option<String>, /** About how many seconds are left, once that can be said */ left: Option<i64> }
 /// Whose work it is, when a plugin does it.
 #[derive(Serialize, ToSchema, Clone)]
-pub struct By { pub plugin: String, pub name: String, /** `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
+pub struct By { pub plugin: String, pub name: String, /** `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is */ pub task: String }
 #[derive(Serialize, ToSchema)]
 struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held>, /** With `cant_start`: what is wrong, and when it is tried again */ #[serde(skip_serializing_if = "Option::is_none")] cant: Option<crate::holds::Stuck> }
 #[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq)]
@@ -337,7 +337,7 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
         now.sort_by_key(|n| n.0);
         let mut names = std::collections::HashMap::<String, String>::new();
         let mut by = |kind: &str, only: Option<&str>| -> Option<By> {
-            let (id, task) = only.filter(|_| kind == "plugin")?.split_once(':')?;
+            let (id, task) = only.filter(|_| ["plugin", crate::learn::KIND].contains(&kind))?.split_once(':')?;
             let name = names.entry(id.into()).or_insert_with(|| crate::plugins::manifest(&a, id).ok().flatten().map_or(id.into(), |m| m.name)).clone();
             Some(By { plugin: id.into(), name, task: task.into() })
         };

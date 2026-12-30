@@ -8,7 +8,7 @@ export type Offer = { name: string; plugin: string; screen: string; set: string;
 const ICONS: Record<Schemas['ScreenIcon'], string> = { alike: 'alike', label: 'label', history: 'history', heart: 'heart', moment: 'marker', scene: 'scenes', person: 'people', tag: 'tag', studio: 'studio', collection: 'collection', search: 'search', chart: 'chart', plus: 'plus', minus: 'minus' }
 export const icon = (i: Schemas['ScreenIcon'] | null | undefined) => (i && ICONS[i]) || 'plug'
 /** The blocks this app draws. The server turns others into one of these, or leaves them out. */
-export const DRAWS = ['text', 'chosen', 'filter', 'choice', 'moments', 'scenes', 'pick', 'review', 'list', 'answers']
+export const DRAWS = ['text', 'chosen', 'filter', 'choice', 'moments', 'scenes', 'pick', 'review', 'list', 'answers', 'exam']
 export const address = (plugin: string, screen: string, values: Values = {}) => `#/screen/${plugin}/${screen}${Object.keys(values).length ? '/' + encodeURIComponent(JSON.stringify(values)) : ''}`
 /** What an address says was chosen. A broken one is as if nothing was. */
 export function chosenIn(part: string | undefined): Values {

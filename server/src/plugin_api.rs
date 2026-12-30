@@ -88,7 +88,7 @@ impl Request {
         }
         Ok(())
     }
-    fn may(&self, who: &Who) -> bool {
+    pub fn may(&self, who: &Who) -> bool {
         (self.reads || who.scope >= Scope::Edit) && match self.r#for { For::Everyone => true, For::Editors => who.admin || who.can_edit, For::Administrators => who.admin && who.scope == Scope::Admin }
     }
 }
@@ -454,7 +454,10 @@ fn failed(plugin: &str, why: &str) -> Problem {
 /// Ask a plugin something it answers itself. Which requests there are, and what goes in and out, is in this description
 /// once you are signed in, under the name of each plugin that is on
 #[utoipa::path(post, path = "/plugins/{id}/api/{request}", tag = "Plugins", params(("id" = String, Path), ("request" = String, Path)), request_body = Object, responses((status = 200, body = Object), (status = 409, description = "The plugin says no, and why"), (status = 502, description = "The plugin failed"), (status = 504, description = "It took too long")))]
-async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Json(input): Json<Value>) -> R<Json<Value>> {
+async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Json(input): Json<Value>) -> R<Json<Value>> { asked(&a, who, id, name, input).await.map(Json) }
+/// The same for whoever goes on with it when no page asks any more.
+pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Value) -> R<Value> {
+    let a = a.clone();
     let (b, w, p, n) = (a.clone(), who.clone(), id.clone(), name.clone());
     let (m, request, input, person) = blocking(move || {
         let Some(m) = on(&b, &p)? else { return Err(Problem::not_found().into()) };
@@ -497,7 +500,7 @@ async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Js
     // Off in the meantime, or no longer for this person: then it says nothing.
     blocking(move || {
         if on(&a, &id)?.is_none() { return Err(Problem::not_found().into()) }
-        match fit(&request.out, &mut output, "", true, &|k, i| sees(&a, &who, k, i)) { Ok(()) if output.to_string().len() <= MOST_BYTES => Ok(Json(output)), Ok(()) => Err(failed(&id, "It said more than 1 MB").into()), Err(Unfit::Hidden) => Err(Problem::not_found().into()), Err(Unfit::Wrong(e)) => Err(failed(&id, &format!("Its answer isn't what it promised. {e}")).into()) }
+        match fit(&request.out, &mut output, "", true, &|k, i| sees(&a, &who, k, i)) { Ok(()) if output.to_string().len() <= MOST_BYTES => Ok(output), Ok(()) => Err(failed(&id, "It said more than 1 MB").into()), Err(Unfit::Hidden) => Err(Problem::not_found().into()), Err(Unfit::Wrong(e)) => Err(failed(&id, &format!("Its answer isn't what it promised. {e}")).into()) }
     }).await
 }
 fn sees(a: &App, who: &Who, kind: &str, id: i64) -> Result<bool> {

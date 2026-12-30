@@ -1,0 +1,9 @@
+{
+  "id": "exam", "name": "Exams", "shape": "review",
+  "about": "It learns from your answers. Then you say what is in pictures it never saw, without hearing what it thinks.",
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name"}},
+  "controls": [{"block": "pick", "title": "About", "of": "$kind"}],
+  "main": [{"block": "exam", "key": "kind", "with": {"kind": "$kind"},
+    "ask": {"list": "learned", "start": "learn", "step": "learn-on", "stop": "learn-stop", "draw": "exam", "next": "exam-next", "answer": "exam-answer", "undo": "exam-undo", "result": "exam-result",
+      "compare": {"start": "compare", "next": "compare-next", "answer": "compare-answer", "undo": "compare-undo", "result": "compare-result"}}}]
+}

@@ -153,6 +153,10 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 
 - `next_with` names choices of the page that go with `next` only, such as `"next_with": {"last": "$order"}`. When one changes, the pictures that
   waited are dropped and asked for again.
+- One of those choices can be a short round instead of picture after picture, for something rare that is taken for something else: `"against": {"by": "order", "is": "round", "ask": "classes",
+  "list": "classes", "id": "class", "name": "name", "field": "apart", "parents": "parents", "tag": "tag", "draw": "draw-round", "send": "against", "tags": "tags"}`. While `order` is `round`, `next` isn't asked.
+  `draw-round` gets what is in `with`, `against`: one that this can't be together with, from `apart` in the answer to `classes`, and two `tags` to look under. Those are the tags of its `parents` at first, and people can
+  choose others. It gives `items` with `scene` and `at`, once. The page keeps them through a reload, asks which of the two each is, both, neither or can't tell, saves that with `save` as an answer about both, and ends.
 - `"checking": {"done": 17, "left": 31}` says that more may pass. The page shows how far it is and asks again every two seconds until it has
   enough, so `items` holds only what passed. A `note` of one line may say why nothing comes, such as that no model is on.
 - `says` is an object with an answer for each choice: `yes`, `no`, `unsure` or a word of the plugin's. What isn't in it
@@ -232,6 +236,8 @@ What a list names besides, each of it optional:
   gives those that are away when it gets `field` as `true`.
 - `join` makes two one. `preview` gets `from` and `into`, with a version also `fromRevision` and `intoRevision`, and gives how many answers are `moved` and on how many
   pictures the two `disagree`. `ask` does it and gives a `receipt`, and `undo` takes that.
+- `apart` is which of the list can't be so at the same time: `"apart": {"ask": "keep-apart", "field": "apart"}`. Each item has the ids of those under `field`, and `ask` gets `request`,
+  the id and `with`, all of them as they are to be. It holds both ways, which is for the plugin to see to.
 
 `opens` of the block `list` leads to another page of the plugin with this one chosen. The requests of `answers`:
 
@@ -250,6 +256,50 @@ The pages of a plugin are beside each other at the top of each, as the menu has 
 
 The example is [server/fixtures/screens/picture-review](../../server/fixtures/screens/picture-review), with pages
 that have nothing in common.
+
+### Learning, and an exam
+
+`exam` is for a plugin that learns one thing from people's answers and has to show that it did. It is alone on a page of the shape `review`:
+
+```json
+{"block": "exam", "key": "kind", "with": {"kind": "$kind"},
+  "ask": {"list": "learned", "start": "learn", "step": "learn-on", "stop": "learn-stop", "draw": "exam",
+          "next": "exam-next", "answer": "exam-answer", "undo": "exam-undo", "result": "exam-result"}}
+```
+
+| Request | Takes | Gives |
+|---|---|---|
+| `list` | `with` | `runs` and `rounds`, as below |
+| `start` | `with`, `request` | A run |
+| `step` | `request`, `run` | The run, a little further. Alcova asks for the next step until it is `ready`, `blocked` or `cancelled`, also when the page is closed |
+| `stop` | `request`, `run` | The run |
+| `draw` | `request`, `run` | A round. While it is `drawing` Alcova asks again. One that isn't done yet is given again |
+| `next` | `round` | `done`, `total` and the next `items`, each with `item`, `scene` and `at` |
+| `answer` | `request`, `round`, `item`, `answer`: `yes`, `no` or `unsure` | The round. Answers come in order, one at a time |
+| `undo` | `request`, `round`, `done` as the page shows it | The round |
+| `result` | `round` | `verdict`: `pass`, `fail` or `unknown`. `judged`, `low`, `high`, and `bands` with `band`, `yes`, `no` and `unsure`. The band `sure` is where the plugin would say yes. Optional: `precision` and `recall`, `sure` for how many scenes it would say yes to, and `excluded` for how many couldn't be looked at. All parts are from 0 to 1 |
+
+- A run has `run`, `state`, `done`, `total` and `note`. The states are `sample`, `measure`, `label`, `fit`, `check`, `ready`, `blocked` and `cancelled`. The note says why it waits or stopped:
+  `ok`, `waiting`, `answers`, `vectors`, `studios`, `model`, `labels`, `limit` or `changed`. With `answers`, optional, it says how many it has: `yes`, `no`, `minimum`, and which are `short`.
+  Optional `hybrid` is `few-checks` when there were too few answers to let the vision model check what is found. The page then says so.
+- A round has `round`, `run`, `state`, `done` and `total`. The states are `drawing`, `open`, `done` and `short`, when too few pictures are left.
+  It is `few-sure` when the plugin would say yes too seldom to be judged. `total` is then how often, and nobody is asked. A round is `replaced` when a newer one took its unanswered pictures.
+- **People judge without knowing what the plugin thinks.** The plugin gives nothing about it before the round is done, and `next` has no place for it.
+- Pictures of an exam shouldn't be ones the plugin learned from. Whole studios kept apart are better, since videos of one studio look alike.
+- The same `request` sent again must not count twice.
+
+With `compare` in `ask`, someone can also tell apart two things that look alike, in pictures the plugin chose: `"compare": {"start": "compare", "next": "compare-next", "answer": "compare-answer",
+"undo": "compare-undo", "result": "compare-result"}`. The page offers it for a run that is `ready` or `blocked` and has in `answers.apart` one with `pair`: `class`, `name` and `pair`.
+
+| Request | Takes | Gives |
+|---|---|---|
+| `start` | `request`, `run`, `peer`: the other's id, and optional `signs` with `target` and `peer`: what to look for, up to 60 letters each, shown with the two names | The comparison: `run`, `peer`, `done`, `total`, `state`: `open` or `done`, and the `signs`. Begun already, it is given again. A run has it as `panel` |
+| `next` | `run` | As in an exam |
+| `answer` | `request`, `run`, `item` and `answer`: `target`, `peer`, `both`, `neither` or `unsure` | The comparison |
+| `undo` | `request`, `run`, `done` | The comparison |
+| `result` | `run` | `groups`, each with `part`: `check` for pictures taken at random or `train` for ones chosen because they are hard, `pool`, `studios`, and `cells` with `answer` and `n` |
+
+The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
 
 ## How it works
 

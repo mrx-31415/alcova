@@ -2193,6 +2193,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screens/{plugin}/{screen}/learn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open
+         * @description It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or
+         *     when the plugin is asked to stop.
+         */
+        post: operations["learn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screens/{plugin}/{screen}/query": {
         parameters: {
             query?: never;
@@ -3857,7 +3878,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -4233,6 +4254,15 @@ export interface components {
             /** @description The cover of a scene in it, by its hash. Empty is that of its first scene again */
             picture?: string | null;
         };
+        /** @description The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with. */
+        CompareRequests: {
+            answer: string;
+            next: string;
+            result: string;
+            /** @description Chooses the pictures, or gives the comparison that was begun */
+            start: string;
+            undo: string;
+        };
         ConfigFile: {
             /** @description Where it is */
             path: string;
@@ -4526,6 +4556,24 @@ export interface components {
             /** Format: int64 */
             every_minutes: number;
             on: boolean;
+        };
+        /** @description The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives. */
+        ExamRequests: {
+            answer: string;
+            compare?: components["schemas"]["CompareRequests"] | null;
+            /** @description Chooses the pictures of an exam */
+            draw: string;
+            /** @description Every time it learned, and every exam */
+            list: string;
+            /** @description The next pictures of it */
+            next: string;
+            result: string;
+            /** @description Begins to learn */
+            start: string;
+            /** @description Goes on for a moment */
+            step: string;
+            stop: string;
+            undo: string;
         };
         /**
          * @example {
@@ -4946,6 +4994,10 @@ export interface components {
             words: {
                 [key: string]: number | null;
             };
+        };
+        GoesOn: {
+            /** @description Background work is paused, so it waits until that is over */
+            paused: boolean;
         };
         Group: {
             /**
@@ -5387,6 +5439,16 @@ export interface components {
             /** Format: double */
             seconds: number;
             synced?: components["schemas"]["Synced"] | null;
+        };
+        /** @description What to go on with */
+        LearnOn: {
+            /** @description Go on choosing the pictures of its exam instead */
+            draw?: boolean;
+            /**
+             * Format: int64
+             * @description As the plugin gave it when it began
+             */
+            run: number;
         };
         /**
          * @example {
@@ -6692,6 +6754,19 @@ export interface components {
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
         };
+        /** @description Which of a list can't be so at the same time, so that a yes to one is a no to the other. */
+        PluginApart: {
+            /**
+             * @description The request, with `request`, the id, the version and `with`, the ids of all it can't be together with
+             * @example keep-apart
+             */
+            ask: string;
+            /**
+             * @description Where each has those ids. The plugin sees to it that both say so
+             * @example apart
+             */
+            field: string;
+        };
         /** @description How one is put away without losing what was said of it. */
         PluginAway: {
             /**
@@ -6735,6 +6810,7 @@ export interface components {
              * @example alone
              */
             alone?: string | null;
+            apart?: components["schemas"]["PluginApart"] | null;
             /**
              * @description The plugin's request, asked with `{}`
              * @example classes
@@ -7025,6 +7101,60 @@ export interface components {
             unsure: number;
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
+        };
+        /**
+         * @description A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be
+         *     together with, shows what came once, and ends.
+         */
+        ReviewAgainst: {
+            /**
+             * @description The request for the list, asked with `{}`
+             * @example classes
+             */
+            ask: string;
+            /**
+             * @description What of `next_with` it goes with
+             * @example order
+             */
+            by: string;
+            /**
+             * @description The request that chooses the pictures, once
+             * @example draw-round
+             */
+            draw: string;
+            /**
+             * @description Where each has the ids of those it can't be together with
+             * @example apart
+             */
+            field: string;
+            /** @example class */
+            id: string;
+            /**
+             * @description And at which value
+             * @example round
+             */
+            is: string;
+            /** @example classes */
+            list: string;
+            /** @example name */
+            name: string;
+            /**
+             * @description Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others
+             * @example parents
+             */
+            parents: string;
+            /**
+             * @description Where it takes the other one
+             * @example against
+             */
+            send: string;
+            /** @example tag */
+            tag: string;
+            /**
+             * @description Where it takes the two tags
+             * @example tags
+             */
+            tags: string;
         };
         /** @description The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives. */
         ReviewRequests: {
@@ -7564,6 +7694,22 @@ export interface components {
             title: string;
             value: string;
         } | {
+            ask: components["schemas"]["ExamRequests"];
+            /** @enum {string} */
+            block: "exam";
+            id: string;
+            /**
+             * @description How a choice's id is called
+             * @example class
+             */
+            key: string;
+            /** @description Nothing was chosen yet */
+            waits: boolean;
+            /** @description Goes with `list` and `start` */
+            with: {
+                [key: string]: string;
+            };
+        } | {
             ask: components["schemas"]["AnswerRequests"];
             /**
              * @description Where the answer to `list` has them
@@ -7594,6 +7740,7 @@ export interface components {
                 [key: string]: string;
             };
         } | {
+            against?: components["schemas"]["ReviewAgainst"] | null;
             ask: components["schemas"]["ReviewRequests"];
             /** @enum {string} */
             block: "review";
@@ -14320,6 +14467,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Looked"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    learn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin: string;
+                screen: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnOn"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoesOn"];
+                };
+            };
+            /** @description There is no such page with an exam, or its plugin is off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
