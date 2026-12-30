@@ -4,7 +4,7 @@
   import { blank, filled, parts, question, switchedOff, type Choice, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
-  import type { Trouble } from './lib/trouble'
+  import { trouble as why, type Trouble } from './lib/trouble'
   import Petals from './Petals.svelte'
   import Venn, { type Circle } from './Venn.svelte'
   import { against, inside, long, place, tightest, weigh } from './lib/weigh'
@@ -46,7 +46,9 @@
   $effect(() => {
     const v = $state.snapshot(app.view) as View, path = app.page === 'moments' ? '/moments/query' : '/scenes/query'
     let over = false
-    const t = setTimeout(async () => {
+    // A count that got lost on the way is asked for again, less and less often. Those that came are kept.
+    let t = 0
+    const read = async (wait = 500) => {
       const all = weigh(v), next: Record<string, Bar> = {}
       try {
         const [here, every] = await Promise.all([count(path, v), count(path, blank())])
@@ -59,8 +61,14 @@
           sums[g.at] = { now: shared, of: Object.fromEntries(of) }
         }
         if (!over) { bars = next; groups = sums; now = here; most = every }
-      } catch { if (!over) { bars = {}; groups = {} } }  // The line above says what went wrong.
-    }, untrack(() => Object.keys(bars).length) ? 200 : 0)
+      } catch (e) {
+        if (over) return
+        // The line above says what went wrong. Asking again doesn't help a filter that is wrong.
+        bars = {}; groups = {}
+        if (!why(e).wrong) t = window.setTimeout(() => read(Math.min(wait * 2, 15_000)), wait)
+      }
+    }
+    t = window.setTimeout(read, untrack(() => Object.keys(bars).length) ? 200 : 0)
     return () => { over = true; clearTimeout(t) }
   })
 </script>
