@@ -64,13 +64,14 @@ fn name_of(what: &str) -> String {
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
-/// Every scene a run touched, with what became of it.
+/// Every scene a run touched, with what became of it. Asked as `item IN (SELECT id FROM scenes)`, the database went
+/// through all scenes for every run, however little it changed.
 fn states(c: &Connection, run: i64) -> Result<BTreeMap<i64, &'static str>> {
     let mut all: BTreeMap<i64, &'static str> = BTreeMap::new();
     for (s, o) in c.prepare_cached("SELECT scene_id,outcome FROM run_scenes WHERE run_id=?1")?.query_map([run], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? {
         all.insert(s, match o.as_str() { "filled" => "undone", "suggested" => "suggested", _ => "nothing" });
     }
-    for s in c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene' AND item IN (SELECT id FROM scenes)")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(s, "changed"); }
+    for s in c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene' AND EXISTS(SELECT 1 FROM scenes WHERE id=item)")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(s, "changed"); }
     for s in crate::found::scenes_of(c, run)? { all.insert(s, "changed"); }
     Ok(all)
 }

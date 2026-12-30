@@ -1,7 +1,7 @@
 # Where plugins come from
 
 Alcova installs, updates and removes plugins under Settings, Plugins. It gets them from **sources**: lists that anyone
-can put on a web server or in a folder. The sources of Alcova's own plugins, which are Auto Seek so far, are built in.
+can put on a web server or in a folder. The sources of Alcova's own plugins, Auto Seek and Sharper pictures so far, are built in.
 
 ## Naming a source
 
@@ -44,6 +44,9 @@ systems = ["linux-x86_64"]                # none: every system
 withdrawn = ["1.1.0"]
 why = "It could stop halfway"
 ```
+
+A plugin with a program for each system can have an entry for each, with the same `id` and other `systems`. The one for the
+server's system is offered.
 
 Fields Alcova doesn't know are skipped, and so is a plugin that is written wrongly. The others stay.
 

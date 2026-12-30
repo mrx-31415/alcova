@@ -25,6 +25,19 @@ describe('finding a field', () => {
 })
 
 describe('ways to compare', () => {
+  it('keeps cover size presets and the two picture states editable', () => {
+    const cover = f('cover_size', 'number', [...NUM, 'is_unknown', 'is_missing'])
+    for (const [label, op, value] of [
+      ['smaller than 700 px', 'lt', 700], ['at most 480 px', 'lte', 480],
+      ['unknown size', 'is_unknown', undefined], ['no cover', 'is_missing', undefined],
+    ]) {
+      const options = ways(cover), choice = options.find(w => w.label === label)!
+      const c = make(cover, choice, [])
+      expect(c).toMatchObject({ field: 'cover_size', op, text: `Cover size: ${label}` })
+      expect(c.value).toBe(value)
+      expect(taken(cover, c)).toEqual({ way: options.indexOf(choice), values: [] })
+    }
+  })
   it('offers only what the server can answer', () => {
     expect(ways(by('path')).map(w => w.label)).toEqual(['contains', 'is exactly'])
     expect(ways(by('mystery')).map(w => w.label)).toEqual(['exactly'])

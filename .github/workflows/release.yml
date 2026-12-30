@@ -7,17 +7,13 @@ concurrency: { group: release }
 permissions: { contents: read }
 jobs:
   release:
-    permissions: { contents: write, pull-requests: write, issues: write, actions: write }
+    permissions: { contents: write, pull-requests: write, issues: write }
     runs-on: ubuntu-latest
     outputs: { made: "${{ steps.release.outputs.release_created }}", tag: "${{ steps.release.outputs.tag_name }}", version: "${{ steps.release.outputs.version }}" }
     steps:
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
-      # A pull request made by a workflow isn't checked by itself. It only changes the version, so one check is enough here;
-      # before merging it, run them all: see AGENTS.md.
-      - if: steps.release.outputs.pr
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BRANCH: "${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}" }
-        run: gh workflow run check.yml --ref "$BRANCH" -f only=check
+      # Its pull request isn't checked by itself, as it changes with every merge. Before merging it, run all checks: see docs/development.md.
   # Everything below is sent only after it has been tried.
   linux:
     needs: release

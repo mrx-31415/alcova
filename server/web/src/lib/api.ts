@@ -7,13 +7,20 @@ export class Problem extends Error {
 /** Called when the server no longer knows who this is. */
 export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {}, /** Called as a change is sent, with its answer to come. */ changing: (_answer: Promise<unknown>) => {} }
 // Questions with a body, such as a search, a lookup or only counting, change nothing.
-const changes = (method: string, path: string, body?: unknown) => method !== 'GET' && !(body as { count?: unknown } | undefined)?.count && !/\/(query|facets|names|search|look-up|(scenes|moments)\/folders)$/.test(path)
+const changes = (method: string, path: string, body?: unknown) => method !== 'GET' && !(body as { count?: unknown } | undefined)?.count && !/\/(query|facets|filter-lists|names|search|look-up|(scenes|moments)\/folders)$/.test(path)
+/** While help shows an example on a page, nothing is sent that changes anything, whatever is pressed. */
+export const only = { looking: false }
+const looks = (method: string, path: string) => method === 'GET' || method === 'POST' && /\/(query|facets|filter-lists|names|places|playback|(scenes|moments)\/folders)$/.test(path)
 function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+  if (only.looking && !looks(method, path)) return Promise.reject(new Problem(0, 'example', 'This is only an example', null))
   const answer = send<T>(method, path, body, keepalive)
   if (changes(method, path, body)) on.changing(answer)
   return answer
 }
-async function send<T>(method: string, path: string, body: unknown, keepalive: boolean): Promise<T> {
+/** How many questions wait for their answer. */
+export const waiting = { n: 0 }
+async function send<T>(...asked: Parameters<typeof through>): Promise<T> { waiting.n++; try { return await through<T>(...asked) } finally { waiting.n-- } }
+async function through<T>(method: string, path: string, body: unknown, keepalive: boolean): Promise<T> {
   let r: Response
   // A file goes as it is, such as a photo; anything else as JSON.
   const raw = body instanceof Blob
@@ -39,3 +46,5 @@ export const api = {
   remove: <T>(path: string) => ask<T>('DELETE', path),
 }
 export const picture = (hash: string, w: number) => `/api/v1/pictures/${hash}?w=${w}`
+/** A scene's cover in its player, which is about as wide as the window. In a large one it is the file itself, where that is fit for it. */
+export const poster = (hash: string) => picture(hash, innerWidth * devicePixelRatio > 1200 ? 2560 : 960)
