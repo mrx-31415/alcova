@@ -316,6 +316,14 @@ async fn a_plugin_learns_and_is_examined() {
     for n in 1..=4 { assert_eq!(ask("compare-answer", json!({"request": format!("q{n}"), "run": run, "item": n, "answer": "target"})).await["done"], n); if n == 2 { ask("compare-undo", json!({"request": "v", "run": run, "done": 2})).await; assert_eq!(ask("compare-next", json!({"run": run})).await["items"][0], json!({"item": 2, "scene": 12, "at": 10.5})); ask("compare-answer", json!({"request": "w", "run": run, "item": 2, "answer": "peer"})).await; } }
     let r = ask("compare-result", json!({"run": run})).await;
     assert_eq!((&r["groups"][0]["cells"], &r["groups"][1]["cells"]), (&json!([{"answer": "peer", "n": 1}, {"answer": "target", "n": 1}]), &json!([{"answer": "target", "n": 2}])));
+    // A short round about two things that get mixed up.
+    let p = ask("pairs", json!({"kind": "toys"})).await; assert_eq!((&p["round"], &p["peers"][0]["class"]), (&Value::Null, &json!("red-ball")));
+    let p = ask("pair", json!({"request": "pa", "kind": "toys", "peer": "red-ball"})).await["round"].clone();
+    for n in 1..=3 { ask("pair-answer", json!({"request": format!("pn{n}"), "round": p, "item": n, "answer": "neither"})).await; }
+    assert_eq!(ask("pair-undo", json!({"request": "pu", "round": p, "done": 3})).await["state"], "open");
+    assert_eq!(ask("pair-next", json!({"round": p})).await["items"], json!([{"item": 3, "scene": 17, "at": 10.5}]));
+    ask("pair-answer", json!({"request": "pv", "round": p, "item": 3, "answer": "peer"})).await;
+    assert_eq!(ask("pair-result", json!({"round": p})).await, json!({"target": 0, "peer": 1, "both": 0, "neither": 2, "unsure": 0})); assert_eq!(ask("pairs", json!({"kind": "toys"})).await["more"], true);
     // Someone who may not change things has no use for it.
     assert_eq!(two.ask("POST", "/plugins/picture-review/api/learned", Some(json!({"kind": "toys"}))).await.status, StatusCode::FORBIDDEN);
 }

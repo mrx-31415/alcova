@@ -1769,6 +1769,9 @@
        }
       }
      }
+    },
+    "unchanged": {
+     "type": "boolean"
     }
    }
   }
@@ -4025,6 +4028,400 @@
     },
     "more": {
      "type": "boolean"
+    }
+   }
+  }
+ },
+ "pairs": {
+  "summary": "The newest round about two things",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "kind"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "peers",
+    "more"
+   ],
+   "properties": {
+    "round": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "required": [
+      "round",
+      "peer",
+      "done",
+      "total",
+      "state"
+     ],
+     "properties": {
+      "round": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "peer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64
+      },
+      "done": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "open",
+        "done"
+       ]
+      }
+     }
+    },
+    "peers": {
+     "type": "array",
+     "maxItems": 99,
+     "items": {
+      "type": "object",
+      "required": [
+       "class",
+       "name"
+      ],
+      "properties": {
+       "class": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+       },
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+       }
+      }
+     }
+    },
+    "more": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ "pair": {
+  "summary": "Choose pictures of two things that get mixed up",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "kind",
+    "peer"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "kind": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "round",
+    "peer",
+    "done",
+    "total",
+    "state"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "done"
+     ]
+    }
+   }
+  }
+ },
+ "pair-next": {
+  "summary": "The next pictures of the round",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "round"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 3,
+     "items": {
+      "type": "object",
+      "required": [
+       "item",
+       "scene",
+       "at"
+      ],
+      "properties": {
+       "item": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "pair-answer": {
+  "summary": "Say which it is",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "round",
+    "item",
+    "answer"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "item": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "answer": {
+     "type": "string",
+     "enum": [
+      "target",
+      "peer",
+      "both",
+      "neither",
+      "unsure"
+     ]
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "round",
+    "peer",
+    "done",
+    "total",
+    "state"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "done"
+     ]
+    }
+   }
+  }
+ },
+ "pair-undo": {
+  "summary": "Take the last back",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "round",
+    "done"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "round",
+    "peer",
+    "done",
+    "total",
+    "state"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "peer": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "open",
+      "done"
+     ]
+    }
+   }
+  }
+ },
+ "pair-result": {
+  "summary": "What someone said",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "round"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "target",
+    "peer",
+    "both",
+    "neither",
+    "unsure"
+   ],
+   "properties": {
+    "target": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "peer": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "both": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "neither": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unsure": {
+     "type": "integer",
+     "minimum": 0
     }
    }
   }

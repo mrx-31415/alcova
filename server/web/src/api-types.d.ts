@@ -3940,6 +3940,7 @@ export interface components {
             list: string;
             /** @description The next pictures of it */
             next: string;
+            pair?: components["schemas"]["PairRequests"] | null;
             result: string;
             /** @description Begins to learn */
             start: string;
@@ -5536,6 +5537,17 @@ export interface components {
          * @enum {string}
          */
         PageUnit: "count" | "share" | "date";
+        /** @description The requests for a short round of pictures about two things that get mixed up, whose answers count as those of the person for both. */
+        PairRequests: {
+            answer: string;
+            /** @description The newest round, which others it can be about, and whether there can be one more */
+            list: string;
+            next: string;
+            result: string;
+            /** @description Chooses the pictures, or gives the round that was begun */
+            start: string;
+            undo: string;
+        };
         Part: {
             name: string;
             note?: string | null;

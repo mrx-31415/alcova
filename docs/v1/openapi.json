@@ -11877,6 +11877,17 @@
             "type": "string",
             "description": "The next pictures of it"
           },
+          "pair": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PairRequests",
+                "description": "A short round about two things that get mixed up. It learns from these answers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "result": {
             "type": "string"
           },
@@ -16185,6 +16196,41 @@
           "share",
           "date"
         ]
+      },
+      "PairRequests": {
+        "type": "object",
+        "description": "The requests for a short round of pictures about two things that get mixed up, whose answers count as those of the person for both.",
+        "required": [
+          "list",
+          "start",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "list": {
+            "type": "string",
+            "description": "The newest round, which others it can be about, and whether there can be one more"
+          },
+          "next": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Chooses the pictures, or gives the round that was begun"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Part": {
         "type": "object",

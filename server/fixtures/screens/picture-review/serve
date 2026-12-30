@@ -120,6 +120,35 @@ def compare(db, name, q):
     return {"groups": [{"part": "check", "pool": 40, "studios": 2, "cells": cells(1)}, {"part": "train", "pool": 9, "studios": 2, "cells": cells(0)}]}
 
 
+def pair_of(db, n):
+    """Three pictures of two things. A real plugin chooses ones that were mixed up."""
+    row = db.execute("SELECT peer, (SELECT count(*) FROM paired WHERE round=pairs.rowid) FROM pairs WHERE rowid=?", (n,)).fetchone()
+    return row and {"round": n, "peer": row[0], "done": row[1], "total": 3, "state": "done" if row[1] == 3 else "open"}
+
+
+def pairs(db, name, person, q):
+    newest = lambda: next((pair_of(db, n) for (n,) in db.execute("SELECT rowid FROM pairs WHERE person=? AND kind=? ORDER BY rowid DESC LIMIT 1", (person, q["kind"]))), None)
+    if name == "pairs":
+        now = newest()
+        said = [a for (a,) in db.execute("SELECT answer FROM paired WHERE round=?", (now["round"],))] if now else []
+        return {"round": now, "peers": [{"class": "red-ball", "name": "Red balls"}], "more": bool(now) and now["state"] == "done" and said.count("peer") + said.count("neither") == 3}
+    if name == "pair":
+        now = newest()
+        if not now or now["state"] == "done":
+            db.execute("INSERT OR IGNORE INTO pairs VALUES(?, ?, ?, ?)", (q["request"], person, q["kind"], q["peer"]))
+        return newest()
+    now = pair_of(db, q["round"])
+    if name == "pair-next":
+        return {"items": [{"item": i, "scene": 14 + i, "at": 10.5} for i in range(now["done"] + 1, 4)]}
+    if name == "pair-answer" and q["item"] == now["done"] + 1:
+        db.execute("INSERT OR IGNORE INTO paired VALUES(?, ?, ?, ?)", (q["request"], q["round"], q["item"], q["answer"]))
+    if name == "pair-undo" and q["done"] == now["done"]:
+        db.execute("DELETE FROM paired WHERE round=? AND item=?", (q["round"], q["done"]))
+    if name != "pair-result":
+        return pair_of(db, q["round"])
+    return {s: db.execute("SELECT count(*) FROM paired WHERE round=? AND answer=?", (q["round"], s)).fetchone()[0] for s in ("target", "peer", "both", "neither", "unsure")}
+
+
 def round_of(db, round):
     run, done = db.execute("SELECT run, (SELECT count(*) FROM judged WHERE round=rounds.rowid) FROM rounds WHERE rowid=?", (round,)).fetchone()
     return {"round": round, "run": run, "state": "done" if done == EXAM else "open", "done": done, "total": EXAM}
@@ -192,7 +221,7 @@ def finds(db, name, person, q):
         return find_of(db, q["find"])
     if name in ("find-next", "find-added"):
         want = "added" if name == "find-added" else "later" if q.get("later") else ""
-        got = [{"item": i, "revision": said.get(i, ("", 0))[1], "scene": 30 + i, "at": 10.5} for i in range(q.get("after", 0) + 1, sum(find_of(db, q["find"])["counts"].values()) + 1) if said.get(i, ("",))[0] == want] if counts()["open"] or want else []
+        got = [{"item": i, "revision": said.get(i, ("", 0))[1], "scene": 14 + i, "at": 10.5} for i in range(q.get("after", 0) + 1, sum(find_of(db, q["find"])["counts"].values()) + 1) if said.get(i, ("",))[0] == want] if counts()["open"] or want else []
         some = got[: q.get("limit", 6)]
         return {"items": some, **({} if want == "added" else {"counts": counts()}), **({"after": some[-1]["item"]} if len(got) > len(some) else {})}
     had, revision = said.get(q["item"], ("", 0))
@@ -212,6 +241,8 @@ def undo(db, person, request, receipt):
 
 
 def answer(db, name, person, q):
+    if name.startswith("pair"):
+        return pairs(db, name, person, q)
     if name.startswith("compare"):
         return compare(db, name, q)
     if name.startswith(("learn", "exam")):
@@ -281,6 +312,8 @@ db.execute("CREATE TABLE IF NOT EXISTS rounds(request TEXT UNIQUE, run INTEGER)"
 db.execute("CREATE TABLE IF NOT EXISTS judged(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS finds(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER, more INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS decided(find INTEGER, item INTEGER, answer TEXT, revision INTEGER, PRIMARY KEY(find, item))")
+db.execute("CREATE TABLE IF NOT EXISTS pairs(request TEXT UNIQUE, person TEXT, kind TEXT, peer TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS paired(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS panels(run INTEGER PRIMARY KEY, peer TEXT, signs TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS compared(request TEXT UNIQUE, run INTEGER, item INTEGER, answer TEXT)")
 db.executemany("INSERT OR IGNORE INTO things VALUES(?, ?, '', 0, 0)", [("kite", "Kite")] + [(c["choice"], c["name"]) for g in GROUPS for c in g["choices"]])

@@ -301,6 +301,22 @@ With `compare` in `ask`, someone can also tell apart two things that look alike,
 
 The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
 
+With `pair` in `ask`, someone can say which of two things that get mixed up is in a few pictures, for the plugin to learn from: `"pair": {"list": "pairs", "start": "pair", "next": "pair-next",
+"answer": "pair-answer", "undo": "pair-undo", "result": "pair-result"}`. It belongs to what `with` says, not to a run.
+
+| Request | Takes | Gives |
+|---|---|---|
+| `list` | `with` | `round`: the newest or null, `peers`: the others it can be about, with `class` and `name`, and `more`: whether another round with the same one makes sense |
+| `start` | `with`, `request`, `peer` | A round: `round`, `peer`, `done`, `total` and `state`: `open` or `done`. One that isn't done is given again |
+| `next` | `round` | `items`, as in an exam |
+| `answer` | `request`, `round`, `item` and `answer`: `target`, `peer`, `both`, `neither` or `unsure` | The round |
+| `undo` | `request`, `round`, `done` | The round. The last answer can be taken back too |
+| `result` | `round` | How often each was said, by those five words |
+
+An answer is one about each of the two: `target` is yes to the first and no to the other. Only pictures the plugin may learn from belong here, none of an exam.
+
+`list` of the exam can give `unchanged`: an exam was about just what the plugin would learn from now. The page then says that new answers help more than another exam, and still allows it.
+
 ### Scenes for a tag
 
 `suggest` is for a plugin that finds scenes for a tag, for someone to say about each whether it gets it. It is alone on a page of the shape `review`:

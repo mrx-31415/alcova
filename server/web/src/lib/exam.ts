@@ -50,6 +50,14 @@ export function told(r: Result): string[] {
     ...(r.verdict === 'unknown' && n ? ['That is too few to say. Another exam shows it new pictures.'] : []),
   ]
 }
+/** A short round about two things that get mixed up. It learns from what is said. */
+export type Pair = { round: number; peer: string; done: number; total: number; state: string }
+export type Pairs = { round?: Pair | null; peers: { class: string; name: string }[]; more: boolean }
+export type Side = (typeof SIDES)[number]
+/** Which others a round can be about: the last one again only when the plugin says there is reason to. */
+export const others = (p: Pairs) => (p.round?.state === 'open' ? [] : p.peers.filter(x => p.more || x.class !== p.round?.peer))
+export const counted = (r: Record<Side, number>, name: string, other: string) => SIDES.filter(s => r[s]).map(s => `${{ target: name, peer: other, both: 'Both', neither: 'Neither', unsure: 'Can’t tell' }[s]}: ${num(r[s])}`)
+export const SAME = 'Nothing it learns from has changed since an exam, so it would do about the same again. New answers help more.'
 export const SIDES = ['target', 'peer', 'both', 'neither', 'unsure'] as const
 /** What someone saw in a comparison, for each half on its own: together they would say nothing about how often it is right. */
 export function sorted(r: Sorted, name: string, other: string): string[] {

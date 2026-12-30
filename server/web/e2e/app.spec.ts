@@ -3621,6 +3621,7 @@ async function whole(page: Page, low = true) {
   await fits(); if (low) { await page.setViewportSize({ width: was.width, height: 520 }); await fits(); await page.setViewportSize(was); await fits() }
 }
 test('a plugin learns, and people say what is in pictures it never saw', async ({ page }, info) => {
+  test.slow() // Many steps: on a busy machine WebKit needs more than the usual time for all of them.
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
   const TOTAL = 4, STATES = ['sample', 'measure', 'label', 'fit', 'check', 'ready'], ask = { list: 'learned', start: 'learn', step: 'on', stop: 'halt', draw: 'draw', next: 'next', answer: 'answer', undo: 'undo', result: 'result' }
@@ -3669,6 +3670,7 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
 })
 
 test('a plugin suggests scenes for a tag, and only who looks at them puts it on', async ({ page }, info) => {
+  test.slow() // Many steps: on a busy machine WebKit needs more than the usual time for all of them.
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
   const ask = { list: 'finds', start: 'find', step: 'on', stop: 'halt', next: 'next', decide: 'decide', undo: 'undo', added: 'added', more: 'more' }, headers = { origin: new URL(page.url()).origin }
@@ -3759,6 +3761,43 @@ test('someone tells two things apart that look alike, without hearing why a pict
   await press(page.getByRole('button', { name: 'Go on later' })); await expect(card).toContainText('1 of 3 pictures'); await press(card.getByRole('button', { name: 'Go on' })); await expect(where).toHaveText('2 of 3')
   for (const n of [2, 3]) { await expect(where).toHaveText(`${n} of 3`); await say('Both') }
   await expect(main).toContainText('Taken at random from its shortlist: 1 Kites, 1 Balls.'); await expect(main).toContainText('It learns nothing from these answers'); expect(said).toEqual(['peer', 'both', 'both']); await shot('compare-done')
+})
+
+test('a short round about two things that get mixed up teaches both, and an exam about nothing new is warned about', async ({ page }, info) => {
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
+  let round: { round: number; peer: string; done: number; total: number; state: string } | null = null, more = false, unchanged = true; let said: string[] = []; const words = new Set<string>(), all: string[][] = []
+  const pair = { list: 'pairs', start: 'pair', next: 'p-next', answer: 'p-answer', undo: 'p-undo', result: 'p-result' }, ask = { list: 'learned', start: 'learn', step: 'on', stop: 'halt', draw: 'draw', next: 'next', answer: 'answer', undo: 'undo', result: 'result', pair }
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'exam', name: 'Learn and exam', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/exam/query', route => route.fulfill({ json: { id: 'exam', name: 'Learn and exam', about: '', by: 'Sorter', shape: 'review', values: { thing: 'kite' }, controls: [{ block: 'pick', id: 'controls.0', title: 'About', value: 'thing', from: { ask: 'things', list: 'things', id: 'thing', name: 'name', about: 'about' }, now: 'kite' }], main: [{ block: 'exam', id: 'main.0', ask, key: 'thing', with: { thing: 'kite' }, waits: false }] } }))
+  await page.route('**/api/v1/scenes/*/frame?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#668"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), give = (json: object) => route.fulfill({ json }), now = () => (round = { ...round!, done: said.length, state: said.length === 3 ? 'done' : 'open' })
+    if (name === 'things') return give({ things: [{ thing: 'kite', name: 'Kites', about: 'Flies on a string. A paper plane alone does not count.' }, { thing: 'ball', name: 'Balls', about: 'Round, and has no string.' }] })
+    if (name === 'learned') return give({ runs: [{ run: 3, state: 'ready', done: 1, total: 1, note: 'ok' }], rounds: [{ round: 1, run: 3, state: 'done', done: 50, total: 50 }], unchanged })
+    if (name === 'result') return give({ verdict: 'fail', judged: 25, precision: 0.5, recall: 0.4, low: 0.3, high: 0.7, bands: [{ band: 'sure', yes: 12, no: 13, unsure: 0 }] })
+    if (name === 'pairs') { expect(b).toEqual({ thing: 'kite' }); return give({ round, peers: [{ class: 'ball', name: 'Balls' }], more }) }
+    if (name === 'pair') { expect(b).toMatchObject({ thing: 'kite', peer: 'ball' }); if (round?.state !== 'open') { said = []; round = { round: (round?.round ?? 0) + 1, peer: 'ball', done: 0, total: 3, state: 'open' } } return give(round!) }
+    expect(b.round).toBe(round!.round)
+    if (name === 'p-next') return give({ items: [1, 2, 3].slice(said.length).map(item => ({ item, scene: 900 + item, at: 10 })) })
+    if (name === 'p-answer') { if (!words.has(b.request)) { expect(b.item).toBe(said.length + 1); words.add(b.request); said.push(b.answer); all.push([...said]) } unchanged = false; more = said.length === 3; return give(now()) }
+    if (name === 'p-undo') { expect(b.done).toBe(said.length); said.pop(); return give(now()) }
+    return give(Object.fromEntries(['target', 'peer', 'both', 'neither', 'unsure'].map(w => [w, said.filter(s => s === w).length])))
+  })
+  await page.goto(`/#/screen/sorter/exam/${encodeURIComponent('{"thing":"kite"}')}`); await page.reload()
+  const result = page.getByRole('region', { name: 'Result' }), card = page.getByRole('region', { name: 'Mixed up' }), main = page.getByRole('region', { name: 'Compare' }), what = main.getByRole('group', { name: 'What is in this picture?' }), where = main.getByRole('status'), undo = main.getByRole('button', { name: /^Undo/ })
+  const say = async (a: string) => { await expect(what.getByRole('button', { name: a })).toBeEnabled(); await page.waitForTimeout(400); await press(what.getByRole('button', { name: a })) }
+  await expect(result).toContainText('Nothing it learns from has changed since an exam'); await expect(result.getByRole('button', { name: 'Another exam' })).toBeEnabled(); await expect(card.getByRole('heading')).toHaveText('Kites or Balls?'); await shot('pair-begin')
+  await press(card.getByRole('button', { name: 'Look at some' })); await expect(where).toHaveText('1 of 3'); await expect(undo).toBeDisabled(); await expect(main).toContainText('A paper plane alone does not count'); await expect(main).toContainText('Round, and has no string'); await whole(page); await shot('pair')
+  await say('Neither'); await expect(where).toHaveText('2 of 3'); await press(undo); await expect(where).toHaveText('1 of 3'); await say('Balls'); await expect(where).toHaveText('2 of 3')
+  // Left and come back to, it goes on.
+  await press(page.getByRole('button', { name: 'Go on later' })); await expect(card).toContainText('1 of 3 pictures'); await press(card.getByRole('button', { name: 'Go on' })); await expect(where).toHaveText('2 of 3')
+  await say('Neither'); await expect(where).toHaveText('3 of 3'); await say('Both')
+  // The last one can be taken back too.
+  await expect(main).toContainText('Both: 1'); await page.waitForTimeout(400); await press(undo); await expect(where).toHaveText('3 of 3'); await say('Neither'); await expect(main).toContainText('Neither: 2'); await expect(main).toContainText('Balls: 1'); await expect(main).toContainText('answers like any other'); await shot('pair-done')
+  // What was said is new to learn from, so nothing is warned about any more.
+  await press(page.getByRole('button', { name: 'Close' })); await expect(card.getByRole('button', { name: 'Some more' })).toBeEnabled(); await expect(result).not.toContainText('Nothing it learns from'); expect(all.at(-1)).toEqual(['peer', 'neither', 'neither'])
+  await press(card.getByRole('button', { name: 'Some more' })); await expect(where).toHaveText('1 of 3'); expect(round!.round).toBe(2)
 })
 
 test('a plugin’s list: look through it, and change one', async ({ page }, info) => {

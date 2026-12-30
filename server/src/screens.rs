@@ -119,7 +119,8 @@ struct Asks { /** What to show, a few at a time */ next: String, /** What can be
 #[serde(deny_unknown_fields)]
 #[schema(as = ExamRequests)]
 struct Exams { /** Every time it learned, and every exam */ list: String, /** Begins to learn */ start: String, /** Goes on for a moment */ step: String, stop: String, /** Chooses the pictures of an exam */ draw: String, /** The next pictures of it */ next: String, answer: String, undo: String, result: String,
-    /** For two things that look alike: people say which it is in pictures the plugin chose, to find out where it goes wrong */ #[serde(default, skip_serializing_if = "Option::is_none")] compare: Option<Compares> }
+    /** For two things that look alike: people say which it is in pictures the plugin chose, to find out where it goes wrong */ #[serde(default, skip_serializing_if = "Option::is_none")] compare: Option<Compares>,
+    /** A short round about two things that get mixed up. It learns from these answers */ #[serde(default, skip_serializing_if = "Option::is_none")] pair: Option<Pairs> }
 /// The requests of a plugin that finds scenes for a tag, for someone to say about each whether it gets the tag. The plugin only suggests: Alcova
 /// puts the tag on as the change of whoever said so. docs/v1/plugin-screens.md says what each takes and gives.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
@@ -133,6 +134,11 @@ struct Suggests { /** How far it is, and which tag it is for */ list: String, /*
 #[serde(deny_unknown_fields)]
 #[schema(as = CompareRequests)]
 struct Compares { /** Chooses the pictures, or gives the comparison that was begun */ start: String, next: String, answer: String, undo: String, result: String }
+/// The requests for a short round of pictures about two things that get mixed up, whose answers count as those of the person for both.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PairRequests)]
+struct Pairs { /** The newest round, which others it can be about, and whether there can be one more */ list: String, /** Chooses the pictures, or gives the round that was begun */ start: String, next: String, answer: String, undo: String, result: String }
 /// A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be
 /// together with, shows what came once, and ends.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
@@ -370,6 +376,17 @@ impl Screen {
                     for (n, takes, gives) in [(&c.start, &["request", "run", "peer", "signs"][..], &panel[..]), (&c.next, &["run"], &["done", "total", "items[].item", "items[].scene", "items[].at"]), (&c.answer, &["request", "run", "item", "answer"], &panel),
                         (&c.undo, &["request", "run", "done"], &panel), (&c.result, &["run"], &["groups[].part", "groups[].pool", "groups[].studios", "groups[].cells[].answer", "groups[].cells[].n"])] {
                         has(n, get(n)?.takes(takes))?; has(n, get(n)?.gives(gives))?;
+                    }
+                }
+                if let Some(p) = &ask.pair {
+                    let round = ["round", "peer", "done", "total", "state"];
+                    has(&p.list, get(&p.list)?.takes(&also))?; has(&p.list, get(&p.list)?.gives(&["peers[].class", "peers[].name", "more"]))?;
+                    has(&p.list, get(&p.list)?.may_give(&round.map(|f| format!("round.{f}")).iter().map(String::as_str).collect::<Vec<_>>()))?;
+                    has(&p.start, get(&p.start)?.takes(&[&["request", "peer"], &also[..]].concat()))?;
+                    for (n, takes, gives) in [(&p.start, &[][..], &round[..]), (&p.next, &["round"][..], &["items[].item", "items[].scene", "items[].at"][..]), (&p.answer, &["request", "round", "item", "answer"], &round),
+                        (&p.undo, &["request", "round", "done"], &round), (&p.result, &["round"], &["target", "peer", "both", "neither", "unsure"])] {
+                        if !takes.is_empty() { has(n, get(n)?.takes(takes))?; }
+                        has(n, get(n)?.gives(gives))?;
                     }
                 }
                 continue
