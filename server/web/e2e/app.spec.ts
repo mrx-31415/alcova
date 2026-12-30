@@ -3282,10 +3282,12 @@ test('answers from elsewhere can be given to the plugin that makes lists, and ta
   await page.route(/\/api\/v1\/me\/for-you\/brought$/, async route => {
     const r = route.request(); sent.push(r.method())
     if (r.method() === 'DELETE') given = null
-    else if (!r.postData()?.includes('lister_answers')) return route.fulfill({ status: 400, json: { error: { code: 'invalid', message: "This isn't the file Lister asks for", field: 'file' } } })
+    else if (!(await page.evaluate(() => (window as any).put as Promise<string>)).includes('lister_answers')) return route.fulfill({ status: 400, json: { error: { code: 'invalid', message: "This isn't the file Lister asks for", field: 'file' } } })
     else given = { at: 5, used: null, missing: null, mark: 'x' }
     await route.fulfill({ json: by() })
   })
+  // Playwright can't tell what was in a file that Safari's engine sends, so the page itself says it.
+  await page.addInitScript(() => { const send = window.fetch; window.fetch = (at, how) => { if (how?.body instanceof Blob) (window as any).put = how.body.text(); return send(at, how) } })
   await page.reload(); await expect(box.getByRole('button', { name: 'Choose the file…' })).toBeVisible(); await noSideScroll(page)
   const choose = async (text: string, by: () => Promise<void>) => { const [c] = await Promise.all([page.waitForEvent('filechooser'), by()]); await c.setFiles({ name: 'answers.json', mimeType: 'application/json', buffer: Buffer.from(text) }) }
   await choose('{"other":1}', () => box.getByRole('button', { name: 'Choose the file…' }).click()); await expect(box.getByRole('alert')).toHaveText("This isn't the file Lister asks for")
