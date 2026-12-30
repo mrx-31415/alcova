@@ -21,6 +21,7 @@ export function still(side: HTMLElement) {
   // A panel that became too short for where it was scrolled also scrolls, without anyone doing it.
   on('scroll', () => (side.scrollHeight === high ? look() : keep())); for (const what of ['pointerdown', 'focusin']) on(what, e => look(e.target as Element))
   const sizes = new ResizeObserver(keep), all = () => { sizes.disconnect(); for (const c of side.children) sizes.observe(c) }
-  const parts = new MutationObserver(all); parts.observe(side, { childList: true }); all()
+  // Right after a change, not with the next picture on the screen: on a slow device the finger is lifted in between.
+  const parts = new MutationObserver(what => { keep(); if (what.some(w => w.target === side)) all() }); parts.observe(side, { childList: true, subtree: true }); all()
   return { destroy: () => { off.abort(); sizes.disconnect(); parts.disconnect() } }
 }
