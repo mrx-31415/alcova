@@ -103,7 +103,7 @@
     <div class="ef" class:wrong1={bad === 'tags'}><label for="p-tags">Tags</label><div><div class="cf">{#each v.tags as t, i (t.id)}<span class="ec"><span>{t.name}</span><button type="button" aria-label="Remove {t.name}" onclick={() => v.tags.splice(i, 1)}><Icon name="close" /></button></span>{/each}
       <input id="p-tags" type="text" placeholder="Add" autocomplete="off" bind:value={typed} oninput={suggest} onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); if (hits[0]) addTag(hits[0]) } }} /></div>
       {#if typed.trim()}<div class="sug">{#each hits as h (h.id)}<button type="button" onclick={() => addTag(h)}>{h.name}{#if h.also}<i>{h.also}</i>{/if}</button>{:else}<small class="hint2">No tag has that name</small>{/each}</div>{/if}</div></div>
-    <div class="ef" class:wrong1={bad === 'links'}><label for="p-links">Links</label><div><div class="cf">{#each v.links as l, i (l)}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
+    <div class="ef" class:wrong1={bad === 'links'}><label for="p-links">Links</label><div><div class="cf">{#each v.links as l, i}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
       <input id="p-links" type="url" placeholder="Paste a link" autocomplete="off" bind:value={link} onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink() } }} onblur={addLink} /></div></div></div>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>
