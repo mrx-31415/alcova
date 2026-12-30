@@ -64,5 +64,8 @@ See [development notes](docs/development.md) for the file map, commands, WebKit 
 Open a PR after focused checks. Its title becomes the commit and determines the version.
 Use `feat:` for new behavior, `fix:` for repairs, or `docs:`, `refactor:`, `test:`, `perf:`, `build:`, `ci:`, `chore:`.
 Add `!` before the colon for breaking changes. Eligible PRs **merge automatically** after checks pass.
-Use a draft or the `hold` label to prevent merging. Follow the [release checks](docs/development.md#releases)
+Use a draft or the `hold` label to prevent merging.
+A draft gets a quick check with one browser; marking it ready runs every kind of client. One full check fills nearly all
+of GitHub's machines, so push when a change is finished, not after every small repair, and put small changes to the same
+screen in one PR. Follow the [release checks](docs/development.md#releases)
 before merging a release.

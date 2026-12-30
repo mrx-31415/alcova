@@ -78,7 +78,7 @@ complete browser bundle. A missing shared library is a setup failure, so fix it 
 
 ## Releases
 
-release-please keeps a pull request open with the next version and its changes. Before merging it, try every system:
+release-please keeps a pull request open with the next version and its changes. It isn't checked by itself. Before merging it, try every system:
 `gh workflow run check.yml --ref release-please--branches--main--components--alcova`. Merging makes the release
 with the programs for Linux (Intel/AMD and arm64), Windows and Mac (Apple chips) and the image, as `mrx31415/alcova` on Docker Hub and `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
 built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.
