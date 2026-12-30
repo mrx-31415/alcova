@@ -1,6 +1,6 @@
 /** What the review page of a plugin works with. The requests are described in docs/v1/plugin-screens.md. */
 export type Says = Record<string, string>
-export type View = { scene: number; at: number; rating?: { says: Says; revision: number } }
+export type View = { scene: number; at: number; rating?: { says: Says; revision: number }; /** What is probably in it, the likeliest first */ likely?: Pack[] }
 export type Item = { views: View[]; /** How the plugin found it, in its own word */ how?: string }
 export type Pack = { name: string; says: Says }
 export type Group = { name: string; choices: { id: string; name: string }[] }
@@ -32,4 +32,17 @@ export const again = (e: unknown) => { const s = (e as { status?: number }).stat
 /** What another page or a reload left unsent. */
 export function left(text: string | null): Job[] {
   try { const l = JSON.parse(text ?? '[]'); return Array.isArray(l) ? l.filter(j => typeof j?.ask === 'string' && typeof j?.input?.request === 'string' && Array.isArray(j?.item?.views)) : [] } catch { return [] }
+}
+
+/** Which of what is likely was chosen: all it says was said, and no other that was chosen says more about the same. */
+export function lit(all: Pack[], says: Says): boolean[] {
+  const on = all.map(p => Object.entries(p.says).every(([k, v]) => says[k] === v))
+  return all.map((p, i) => on[i] && !all.some((q, j) => on[j] && within(p, q)))
+}
+const within = (p: Pack, q: Pack) => Object.keys(p.says).length < Object.keys(q.says).length && Object.entries(p.says).every(([k, v]) => q.says[k] === v)
+/** Chooses one, or takes it back. What another chosen one says too stays, and the lesser of two about the same takes the place of the greater. */
+export function pressed(all: Pack[], says: Says, i: number): Says {
+  const on = lit(all, says), out = { ...says }, gone = all.filter((q, j) => on[j] && (j === i || within(all[i], q)))
+  for (const q of gone) for (const k of Object.keys(q.says)) if (!all.some((o, j) => on[j] && !gone.includes(o) && k in o.says)) delete out[k]
+  return on[i] ? out : { ...out, ...all[i].says }
 }

@@ -46,6 +46,9 @@
        },
        "alone": {
         "type": "boolean"
+       },
+       "part": {
+        "type": "boolean"
        }
       }
      }
@@ -112,6 +115,36 @@
      ]
     },
     "alone": {
+     "type": "boolean"
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
+ "mark-kind": {
+  "summary": "Say whether a kind is a part of something else",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "id",
+    "part"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "id": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "part": {
      "type": "boolean"
     }
    }
@@ -225,6 +258,34 @@
             "revision": {
              "type": "integer",
              "minimum": 0
+            }
+           }
+          },
+          "likely": {
+           "type": "array",
+           "maxItems": 8,
+           "items": {
+            "type": "object",
+            "required": [
+             "name",
+             "says"
+            ],
+            "properties": {
+             "name": {
+              "type": "string",
+              "maxLength": 64
+             },
+             "says": {
+              "type": "object",
+              "additionalProperties": {
+               "type": "string",
+               "enum": [
+                "yes",
+                "no",
+                "unsure"
+               ]
+              }
+             }
             }
            }
           }

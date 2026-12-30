@@ -19663,6 +19663,21 @@
             "description": "The list in the answer",
             "example": "classes"
           },
+          "mark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request that says whether one of `marks` is so, with `request`, the id and the field of the mark",
+            "example": "mark-class"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMark"
+            },
+            "description": "What can be said of each with a yes or a no, at most 4"
+          },
           "name": {
             "type": "string",
             "description": "What to show of each",
@@ -19691,6 +19706,26 @@
             ],
             "description": "Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this",
             "example": "tag"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginMark": {
+        "type": "object",
+        "required": [
+          "field",
+          "name"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Where each says whether it is so",
+            "example": "detail"
+          },
+          "name": {
+            "type": "string",
+            "description": "The switch's name",
+            "example": "A detail of something else"
           }
         },
         "additionalProperties": false
