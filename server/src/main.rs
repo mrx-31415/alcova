@@ -12,6 +12,7 @@ mod edit;
 mod log;
 mod performers;
 mod pages;
+mod picks;
 mod people_find;
 mod runs;
 mod filters;
@@ -97,6 +98,8 @@ mod plugin_tests;
 mod found_tests;
 #[cfg(test)]
 mod recommend_tests;
+#[cfg(test)]
+mod pick_tests;
 #[cfg(test)]
 mod source_tests;
 #[cfg(test)]

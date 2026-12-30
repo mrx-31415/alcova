@@ -271,6 +271,7 @@ struct Gone {
     name: String, sort_name: Option<String>, details: Option<String>, picture: Option<String>, category_id: Option<i64>, category_at: Option<i64>, created_at: i64, updated_at: i64,
     aliases: Vec<String>, parents: Vec<i64>, children: Vec<i64>, scenes: Vec<i64>, performers: Vec<i64>, marker_tags: Vec<i64>, markers: Vec<i64>, external: Vec<(String, String)>,
     /** Merged into it */ into: Option<i64>, /** What the one it went into got from it, and didn't have */ got_scenes: Vec<i64>, got_performers: Vec<i64>, got_marker_tags: Vec<i64>, got_children: Vec<i64>, got_parents: Vec<i64>,
+    /** What people picked between it and another tag */ #[serde(default)] picks: Vec<crate::picks::Was>,
 }
 fn ids(c: &Connection, sql: &str, id: i64) -> Result<Vec<i64>> { Ok(c.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) }
 /// Takes a tag away, into another one or not, and notes all of it in the run.
@@ -286,6 +287,7 @@ fn take(r: &Run, id: i64, into: Option<i64>) -> Result<String> {
     g.marker_tags = ids(c, "SELECT marker_id FROM marker_tags WHERE tag_id=?1", id)?;
     g.markers = ids(c, "SELECT id FROM markers WHERE tag_id=?1", id)?;
     g.external = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='tag' AND item=?1")?.query_map([id], |x| Ok((x.get(0)?, x.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    g.picks = crate::picks::tag_goes(c, id, into)?;
     if let Some(t) = into {
         g.into = Some(t);
         let have = |sql: &str| -> Result<HashSet<i64>> { Ok(ids(c, sql, t)?.into_iter().collect()) };
@@ -344,6 +346,7 @@ pub fn restore(c: &Connection, run: i64, id: i64, before: &str) -> Result<()> {
         for x in &g.got_parents { c.execute("DELETE FROM tag_parents WHERE parent_id=?1 AND child_id=?2", [*x, t])?; }
         for (s, x) in &g.external { c.execute("DELETE FROM external_ids WHERE kind='tag' AND item=?1 AND service=?2 AND id=?3", params![t, s, x])?; }
     }
+    crate::picks::tag_back(c, id, g.into, &g.picks)?;
     for s in &g.scenes { crate::scenes::words_changed(c, *s)?; }
     Ok(())
 }
