@@ -3,7 +3,7 @@ export type Says = Record<string, string>
 export type View = { scene: number; at: number; rating?: { says: Says; revision: number }; /** What is probably in it, the likeliest first */ likely?: Pack[] }
 export type Tally = { counts: { name: string; n: number; /** A goal */ of?: number }[]; say?: string }
 export type Item = { views: View[]; /** How the plugin found it, in its own word */ how?: string }
-export type Pack = { name: string; says: Says; /** What it looks like, the same each time. The first is shown */ pictures?: { scene: number; at: number; /** Only this much of it: left, top, right and bottom, from 0 to 1 */ part?: number[] }[] }
+export type Pack = { name: string; says: Says; /** How likely it is the whole answer, from 0 to 1 */ sure?: number; /** What it looks like, the same each time. The first is shown */ pictures?: { scene: number; at: number; /** Only this much of it: left, top, right and bottom, from 0 to 1 */ part?: number[] }[] }
 export type Choice = { id: string; name: string; /** The ids of what it is under */ parents?: string[]; pictures?: Pack['pictures'] }
 export type Group = { name: string; choices: Choice[] }
 /** Something said that isn't saved for certain yet. It is sent again with the same `request`, so it can't count twice. */
@@ -48,6 +48,9 @@ export function pressed(all: Pack[], says: Says, i: number): Says {
   for (const q of gone) for (const k of Object.keys(q.says)) if (!all.some((o, j) => on[j] && !gone.includes(o) && k in o.says)) delete out[k]
   return on[i] ? out : { ...out, ...all[i].says }
 }
+/** From here on an answer is offered to only confirm: all of those together should be right about 19 times in 20. */
+const SURE = 0.9
+export const certain = (likely?: Pack[]): Pack | undefined => likely?.find(p => (p.sure ?? 0) >= SURE)
 export const keyOf = (p: Pack) => JSON.stringify(Object.entries(p.says).sort(([a], [b]) => (a < b ? -1 : 1)))
 /** What is likely in the next picture, where one that was there already keeps its place. The others fill the gaps, the likeliest first. */
 export function placed(before: string[], next: Pack[]): Pack[] {

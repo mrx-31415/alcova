@@ -4081,6 +4081,30 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   await press(page.getByRole('button', { name: 'Sort by: Toys' })); await expect(page.getByRole('dialog').getByRole('treeitem')).toContainText('12 yes')
 })
 
+test('a plugin’s review page: what is nearly certain is only confirmed, by the button that saves', async ({ page }, info) => {
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const saved: { scene: number; says: Record<string, string> }[] = []
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: {}, controls: [], main: [{ block: 'review', id: 'main.0', key: 'choice', with: {}, ask: { next: 'next', choices: 'choices', save: 'save' } }] } }))
+  await page.route('**/api/v1/scenes/*/frame?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#789"/></svg>' }))
+  const no = { name: 'No kite', says: { kite: 'no' } }, kite = { name: 'Red kite', says: { kite: 'yes' } }, likely: Record<number, object[]> = { 901: [{ ...no, sure: 0.97 }, kite], 902: [{ ...kite, sure: 0.8 }, no], 903: [{ ...kite, sure: 0.99 }, no] }
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON()
+    if (name === 'choices') return route.fulfill({ json: { groups: [{ name: '', choices: [{ choice: 'kite', name: 'Red kite' }] }], sets: [] } })
+    if (name === 'next') { const had = new Set([...saved, ...b.waiting].map(s => s.scene)); return route.fulfill({ json: { items: [901, 902, 903].filter(s => !had.has(s)).map(scene => ({ views: [{ scene, at: 10, likely: likely[scene] }] })) } }) }
+    saved.push(b); return route.fulfill({ json: { receipt: b.request } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  const at = (n: number) => expect(page.locator('.look > .pic.ready img')).toHaveAttribute('src', new RegExp(`scenes/${n}/frame`)), save = page.getByRole('button', { name: /^Save/ }), kind = page.getByRole('group', { name: 'Probably in this picture' }).getByRole('button', { name: /^Red kite/ })
+  await at(901); await expect(save).toHaveText('Save: No kite'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sure-${info.project.name}.png` })
+  // What is chosen instead goes first.
+  await press(kind); await expect(save).toHaveText(/^Save\s1$/); await press(kind); await expect(save).toHaveText('Save: No kite'); await page.waitForTimeout(400); await press(save)
+  await expect.poll(() => saved[0]).toMatchObject({ scene: 901, says: { kite: 'no' } })
+  // Less certain has to be chosen.
+  await at(902); await expect(save).toHaveText('Save'); await expect(save).toBeDisabled(); await press(kind); await press(save)
+  await at(903); await expect(save).toHaveText('Save: Red kite'); await page.waitForTimeout(400); await press(save); await expect.poll(() => saved.map(s => s.says)).toEqual([{ kite: 'no' }, { kite: 'yes' }, { kite: 'yes' }])
+})
+
 test('a plugin’s review page: a group opens as a wheel, by holding it and sliding or by a tap', async ({ page }, info) => {
   test.slow()
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
