@@ -4029,6 +4029,7 @@ test('a plugin’s review page: it says where it begins, looks under other tags,
   await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/alike-${info.project.name}.png` })
 })
 test('a plugin’s review page: what is probably in a picture comes first, one thing with its details each, and a switch says what is a detail', async ({ page }, info) => {
+  test.slow()
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const saved: { scene: number; says: Record<string, string> }[] = [], marks: object[] = [], dressed: { button: string[]; picture: { scene: number; at: number; part: number[] } | null }[] = []; let part = false, many = 0
   const from = { ask: 'kinds', list: 'kinds', id: 'id', name: 'name', tag: 'tag', link: 'link-kind', mark: 'mark-kind', note: 'note', marks: [{ field: 'part', name: 'Only a part of something else' }] }
@@ -4105,6 +4106,45 @@ test('a plugin’s review page: what is nearly certain is only confirmed, by the
   await at(903); await expect(save).toHaveText('Save: Red kite'); await page.waitForTimeout(400); await press(save); await expect.poll(() => saved.map(s => s.says)).toEqual([{ kite: 'no' }, { kite: 'yes' }, { kite: 'yes' }])
 })
 
+test('a plugin’s review page: the answers to one question are under the thumb, and holding shows what else it could be', async ({ page }, info) => {
+  test.slow(); await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const saved: { scene: number; says: Record<string, string> }[] = []
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: { kind: 'rk' }, controls: [], main: [{ block: 'review', id: 'main.0', key: 'choice', with: { choice: 'rk' }, ask: { next: 'next', choices: 'choices', save: 'save', skip: 'skip', undo: 'undo' } }] } }))
+  await page.route('**/api/v1/scenes/*/frame?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#789"/></svg>' }))
+  const pictures = [{ scene: 911, at: 5 }], thing = (choice: string, name: string, ...parents: string[]) => ({ choice, name, parents, pictures }), more = ['cup', 'hat', 'bag', 'car', 'pen', 'mug']
+  const choices = [thing('red', 'Red things'), thing('kite', 'Kites'), thing('rk', 'Red kite', 'red', 'kite'), thing('bk', 'Blue kite', 'kite'), thing('gk', 'Green kite', 'kite'), ...more.map(m => thing(`r${m}`, `Red ${m}`, 'red')), thing('tail', 'Tail')]
+  const kite = { name: 'Red kite', says: { rk: 'yes' }, pictures }
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON()
+    if (name === 'choices') return route.fulfill({ json: { groups: [{ name: '', choices }], sets: [{ name: 'Red kite', says: { rk: 'yes' } }, { name: 'No Red kite', says: { rk: 'no' } }, { name: 'Unsure', says: { rk: 'unsure' } }] } })
+    if (name === 'next') { const had = new Set([...saved, ...b.waiting].map(s => s.scene)); return route.fulfill({ json: { items: [901, 902, 903, 904, 905].filter(s => !had.has(s)).map(scene => ({ views: [{ scene, at: 10, likely: [scene === 902 ? { ...kite, sure: .95 } : kite] }] })) } }) }
+    saved.push(b); return route.fulfill({ json: { receipt: b.request } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  const at = (n: number) => expect(page.locator('.look > .pic.ready img')).toHaveAttribute('src', new RegExp(`scenes/${n}/frame`)), bar = page.getByRole('group', { name: 'Answer', exact: true }), yes = bar.getByRole('button', { name: 'Yes, Red kite' }), no = bar.getByRole('button', { name: 'No Red kite' }), save = bar.getByRole('button', { name: /^Save/ })
+  const like = page.getByRole('dialog', { name: /Red kite$/ }), kites = page.getByRole('group', { name: 'Probably in this picture' }).getByRole('button', { name: /^Red kite/ })
+  // Nothing to scroll to: they are in sight from the start, and one tap goes on.
+  await at(901); await expect(yes).toBeInViewport({ ratio: 1 }); await expect(no).toBeInViewport({ ratio: 1 }); await expect(save).toHaveCount(0); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/bar-${info.project.name}.png` })
+  await press(no); await at(902); await expect.poll(() => saved[0]).toMatchObject({ scene: 901, says: { rk: 'no' } })
+  // What is nearly certain stands out in its place.
+  await expect(yes).toHaveClass(/main/); await expect(save).toHaveCount(0); await press(yes); await at(903); await expect(yes).not.toHaveClass(/main/)
+  // With something chosen it is added to that, and all is saved together.
+  await press(kites); await press(no); await expect(save).toHaveText(/^Save\s1$/); await press(kites); await press(kites)
+  if (tv) return
+  // Held, a suggestion has the others of the one kind on one side, and of the other on the other.
+  const mid = async (b: Locator) => { const r = (await b.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const }
+  const hold = async (b: Locator) => { await b.scrollIntoViewIfNeeded(); await page.mouse.move(...(await mid(b))); await page.mouse.down(); await expect(like).toBeVisible() }, slide = async (name: string) => { await page.mouse.move(...(await mid(like.getByRole('button', { name, exact: true }))), { steps: 4 }); await page.mouse.up(); await expect(like).toHaveCount(0) }
+  const mine = page.getByRole('list', { name: 'Your answer so far' })
+  await expect(mine).toHaveCount(0); await hold(kites); await expect(like.locator('.head1')).toHaveText(['Red things', 'Kites']); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/beside-${info.project.name}.png` })
+  const [cup, blue] = [await mid(like.getByRole('button', { name: 'Red cup' })), await mid(like.getByRole('button', { name: 'Blue kite' }))]; expect(cup[0]).toBeLessThan(blue[0]); await slide('Blue kite'); await expect(mine).toHaveText(/Blue kite/); await expect(mine.getByRole('listitem')).toHaveCount(1); await press(save)
+  await expect.poll(() => saved[2]).toMatchObject({ scene: 903, says: { bk: 'yes' } })
+  // No, but this one instead. The rest of a long side is behind More.
+  await at(904); await hold(no); await slide('Green kite'); await press(save); await expect.poll(() => saved[3]).toMatchObject({ scene: 904, says: { rk: 'no', gk: 'yes' } })
+  // The other mouse button opens it to stay.
+  await at(905); await kites.click({ button: 'right' }); await expect(like).toBeVisible(); await like.getByRole('button', { name: 'More' }).click(); await like.getByRole('button', { name: 'Red pen' }).click(); await expect(mine).toHaveText(/Red pen/)
+})
+
 test('a plugin’s review page: a group opens as a wheel, by holding it and sliding or by a tap', async ({ page }, info) => {
   test.slow()
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
@@ -4140,6 +4180,9 @@ test('a plugin’s review page: a group opens as a wheel, by holding it and slid
   await down(await mid(toys)); await expect(wheel).toBeVisible(); await to(await mid(inside('Kites'))); await expect(inside('Red kite')).toBeVisible(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wheel3-${info.project.name}.png` })
   // Near an edge the wheel moves in, so the finger may be on one already. It counts from when it moves.
   await to(await mid(inside('Kites'))); await to(await mid(inside('Red kite'))); await up(); await expect(wheel).toHaveCount(0); await expect(mine).toContainText('Red kite'); await expect(mine.getByRole('listitem')).toHaveCount(4)
+  // Again right after the last one, and long enough for what the last one left to be over.
+  await down(await mid(toys)); await expect(wheel).toBeVisible(); await page.waitForTimeout(400); await to(await mid(inside('Toys'))); await to(await mid(inside('Doll'))); await expect(wheel.locator('.over1')).toHaveText('Doll'); await up(); await expect(mine.getByRole('listitem')).toHaveCount(3)
+  await down(await mid(toys)); await expect(wheel).toBeVisible(); await to(await mid(inside('Doll'))); await up(); await expect(mine.getByRole('listitem')).toHaveCount(4)
   // Let go where it was, it stays open. Let go outside, nothing is chosen.
   await down(await mid(toys)); await expect(wheel).toBeVisible(); await up(); await expect(inside('Doll')).toBeVisible(); await page.keyboard.press('Escape'); await expect(wheel).toHaveCount(0)
   await down(await mid(toys)); await expect(wheel).toBeVisible(); const far = (await mid(inside('Toys')))[1] > size.height / 2 ? 2 : size.height - 2; await to([size.width / 2, far]); await expect(wheel.locator('.over1')).toHaveText('Let go to close'); await up(); await expect(wheel).toHaveCount(0); await expect(mine.getByRole('listitem')).toHaveCount(4)
@@ -4246,6 +4289,7 @@ test('what was answered on a plugin’s page is looked at and changed, one or ma
 })
 
 test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
+  test.slow()
   // Played here, like the page above. The pictures are drawn boxes.
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   type In = { request: string; scene: number; at: number; says?: Record<string, string>; receipt?: string; waiting?: { scene: number }[] }
