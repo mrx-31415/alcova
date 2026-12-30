@@ -168,7 +168,7 @@
   {/if}
 </div>
 {#if app.page === 'scenes'}<Did /><Scanning turn={scans} />{/if}
-{#if improved}<div class="strip" role="status"><span>{num(improved)} {improved === 1 ? 'cover is' : 'covers are'} being made sharper</span><a class="do" href="#/results/sharper">Look through</a><button class="ex" aria-label="Close" onclick={() => (improved = 0)}><Icon name="close" /></button></div>{/if}
+{#if improved}<div class="strip" role="status"><span>{num(improved)} {improved === 1 ? 'cover is' : 'covers are'} being made sharper</span><a class="do" href="#/results/sharper">See them come in</a><button class="ex" aria-label="Close" onclick={() => (improved = 0)}><Icon name="close" /></button></div>{/if}
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
 {:else if run?.last && !closed('scenes', run.last.run)}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => close('scenes', run!.last!.run)}><Icon name="close" /></button></div>{/if}
 <div class="box">

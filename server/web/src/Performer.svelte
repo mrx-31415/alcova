@@ -21,8 +21,8 @@
   const edited = (runs: number[], now: Schemas['Performer']) => { editing = false; if (p?.id === now.id) p = { ...now, my: p.my }; saved = runs }
   async function unsave() { for (const r of [...saved].reverse()) await api.post(`/runs/${r}/undo`, {}); saved = []; p = await api.get<Schemas['Performer']>('/performers/' + id) }
   let p = $state<Schemas['Performer'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), end = $state<HTMLElement>(), busy = false
-  // A small photo can be made sharper, where a plugin does that. It is compared in the photo's own place.
-  let better = $state<Schemas['BetterOne'] | null>(null)
+  // A small photo can be made sharper, where a plugin does that. One that was just made wipes in, in the photo's own place.
+  let better = $state<Schemas['BetterOne'] | null>(null), pair = $state<{ before: string; after: string; old: boolean } | null>(null)
   const makes = $derived(!!app.me?.can_edit && !!app.me.made_by.some(m => m.kind === 'better-picture'))
   const picture = $derived(p?.picture)
   $effect(() => { better = null; if (!makes || !picture) return; let off = false; api.get<Schemas['BetterOne']>(`/better-pictures/performer/${id}`).then(r => { if (!off) better = r }, () => {}); return () => { off = true } })
@@ -77,8 +77,8 @@
 {:else if p}
   <Wash hash={p.picture} />
   <div class="hero">
-    {#if makes}<div>{#if better?.state === 'ready' && better.src && p.picture}<Compare before={`/api/v1/pictures/${p.picture}`} after={better.src} alt={p.name} />{:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
-      <Improve bind:one={better} id={p.id} place="page" changed={again} /></div>
+    {#if makes}<div>{#if pair}{#key pair.after}<Compare fresh={!pair.old} old={pair.old} before={pair.before} after={pair.after} alt={p.name} />{/key}{:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
+      <Improve bind:one={better} bind:pair id={p.id} place="page" changed={again} /></div>
     {:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
     <div class="id">
       <button class="back" onclick={() => (history.length > 1 ? history.back() : (location.hash = '#/performers'))}><Icon name="back" />Back</button>
