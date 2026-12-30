@@ -13,8 +13,9 @@ Alcova never runs what a plugin returns: it only stores and plays it.
 | Kind | Item | Shown | Who makes it |
 |---|---|---|---|
 | `portrait-clip` | Performer | Where the photo is: cards and the performer page | A worker plugin ([X11](https://github.com/mrx-31415/alcova/issues/100) is the first) |
+| `better-picture` | Performer or scene | It becomes the photo or cover. The original is kept | A worker plugin, see [below](#sharper-pictures) |
 
-That is the only kind for now. Scene covers stay in the cover slot. A later kind gets its own row with its own
+Those are the kinds for now. A later kind gets its own row with its own
 limits, and a plugin can only add kinds its manifest names.
 
 ## Format and limits
@@ -48,6 +49,23 @@ metadata and, for MP4, puts the index first for quick starts. What is kept is th
 
 The codec string a browser needs (such as `avc1.64001e`) is read from the file, never taken from the plugin. A file
 that fails a check is deleted, and the log says why and which plugin made it.
+
+## Sharper pictures
+
+A plugin with `adds = ["better-picture"]` and `reads = ["picture"]` makes a small photo or cover larger. Its job is
+
+```json
+{"type":"start","job":"job-8","input":{"kind":"better-picture","picture":"/abs/photo","picture_hash":"9e10…","out":"/abs/out/job-8/"},"settings":{}}
+```
+
+It answers with `{"media": {"file": "picture.webp"}}`, or `{"media": null}` when it has nothing better.
+
+- WebP, JPEG or PNG, at most 20 MB, at least as large as the original on both sides, and of the same shape within 2%.
+- By itself Alcova asks for new covers or photos only, if an administrator chose that: small ones or all, of those that came or changed since. All that came in within twelve hours is one change.
+- Otherwise it asks only when someone does: one photo or cover, some that were selected, or all whose longest side is below 700 pixels. Those asked for by hand can be any size: a large one keeps its size and only becomes sharper.
+- What it makes is used right away, unless someone chose another picture meanwhile. That is an ordinary change: it shows under Changes and can be undone, all that was asked for at once together.
+- The original stays. Someone who may edit can compare the two, and go back and forth between them at any time.
+- One that was made isn't made again with the others, unless the plugin's version or settings changed and someone asks for it. It is always made from the original, and what is in use stays until the new one is there.
 
 ## How a plugin hands it over
 
@@ -145,7 +163,7 @@ the machine, takes back the job it holds.
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
 | `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (1.5 MB for a clip) ends the job |
 | `POST /work/{lease}/result` | The plugin's result line without `type` and `job`, such as `{"media": {"file": "clip.mp4"}}` or `{"media": null}`. The kind checks it as it checks a result made here; the job ends either way |
-| `POST /work/{lease}/error` | `{"message": "…"}`: the plugin failed |
+| `POST /work/{lease}/error` | `{"message": "…"}`: the plugin failed. With `"couldnt_start": true` its program couldn't start, so the job waits again: see [When a plugin can't start](workers.md#when-a-plugin-cant-start) |
 
 - **A lease holds 60 seconds** and every progress line renews it. A worker that is shut down, sleeps or loses the
   network loses the job: it waits again, and fails after three tries. Whatever the worker sends about it later is
@@ -175,8 +193,8 @@ For this kind of plugin the list grows:
 
 | Permission | Example in the manifest | Says |
 |---|---|---|
-| Read | `reads = ["performer.photo"]`, `["scene.video"]`, `["person.library"]` | What the job's input may hold |
-| Add | `adds = ["portrait-clip"]`, `["moments"]` ([plugin moments](plugin-moments.md)), `["recommendations"]` ([lists](plugin-recommendations.md)) | Which kinds it may add |
+| Read | `reads = ["performer.photo"]`, `["picture"]`, `["scene.video"]`, `["person.library"]` | What the job's input may hold |
+| Add | `adds = ["portrait-clip"]`, `["better-picture"]`, `["moments"]` ([plugin moments](plugin-moments.md)), `["recommendations"]` ([lists](plugin-recommendations.md)) | Which kinds it may add |
 | Store | `store = "50 GB"` | That it keeps a store, and its most |
 | Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
 | Graphics card | `gpu = true` | That it may use one when there is one |

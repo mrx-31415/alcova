@@ -520,12 +520,13 @@ impl Client<'_> {
 
 /// One call for every operation in the description. `S` becomes a scene, `P` a picture, `X` the number of something.
 const CALLS: &[(&str, &str, &str, &str)] = &[
+    ("post", "/tags/{id}/look-up", "/tags/X/look-up", "{}"),
     ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
     ("put", "/me/for-you", "", r#"{"on":false}"#), ("get", "/me/for-you", "", ""), ("get", "/me/pages/{plugin}/{page}", "/me/pages/lister/none", ""), ("post", "/screens/{plugin}/{screen}/query", "/screens/none/none/query", "{}"), ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
-    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
+    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/scenes/filter-lists", "", r#"{"lists":[{"list":"tags","limit":7}]}"#), ("post", "/moments/filter-lists", "", r#"{"lists":[{"list":"folder","limit":7}]}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/custom/{kind}", "/custom/scene", ""), ("patch", "/custom/{kind}", "/custom/scene", r#"{"field":"shelf"}"#), ("get", "/custom/{kind}/removed", "/custom/scene/removed", ""), ("post", "/custom/{kind}/removed", "/custom/scene/removed", r#"{"fields":["shelf"],"do":"remove"}"#), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
@@ -534,19 +535,20 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
-    ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
+    ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"), ("post", "/stash/pictures", "", "{}"), ("delete", "/stash/copy", "", ""),
+    ("post", "/stash/find", "", "{}"), ("post", "/stash/files", "", ""), ("get", "/stash/services", "", ""), ("post", "/stash/services", "", r#"{"endpoints":["https://example.com/graphql"]}"#), ("post", "/stash/read", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}]}"#), ("put", "/stash/then", "", r#"{"then":"follow"}"#),
     ("post", "/stash/copy", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}],"library":"hidden"}"#),
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
     ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
-    ("get", "/server/folders", "", ""), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/server/folders", "", ""), ("get", "/scans/try", "", ""), ("get", "/scans/tree", "", ""), ("post", "/scans/try", "", r#"{"folders":["/hidden"]}"#), ("put", "/server/setup", "", r#"{"step":null}"#), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/{id}/examples", "/tags/X/examples", ""), ("post", "/tags/{id}/examples", "/tags/X/examples", r#"{"scene":S,"seconds":1}"#), ("put", "/tags/{id}/examples", "/tags/X/examples", ""), ("patch", "/tag-examples/{id}", "/tag-examples/1", r#"{"shows":true}"#), ("delete", "/tag-examples/{id}", "/tag-examples/1", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/duplicates", "/duplicates?kind=same", ""), ("post", "/duplicates/leave", "", r#"{"files":[1,2],"leave":true}"#),
-    ("get", "/duplicates/extra", "", ""),
-    ("get", "/trash", "", ""), ("post", "/trash", "", r#"{"files":[1]}"#), ("post", "/trash/restore", "", r#"{"files":[1]}"#), ("post", "/trash/empty", "", r#"{"files":[1]}"#),
+    ("get", "/duplicates/extra", "", ""), ("get", "/files/unreadable", "", ""), ("post", "/files/unreadable/retry", "", r#"{"files":[S]}"#),
+    ("get", "/trash", "", ""), ("post", "/trash", "", r#"{"files":[1]}"#), ("post", "/trash/unreadable", "", r#"{"files":[1]}"#), ("post", "/trash/restore", "", r#"{"files":[1]}"#), ("post", "/trash/empty", "", r#"{"files":[1]}"#),
     ("post", "/scenes/merge", "", r#"{"into":S,"scenes":[2],"play":0}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/moments/clips/remake", "", ""), ("post", "/moments/clips/remake", "", ""), ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
@@ -554,8 +556,11 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/visual/profiles", "", ""), ("get", "/visual/scenes/{id}/frames", "/visual/scenes/S/frames?profile=1", ""), ("get", "/visual/frames/{id}/picture", "/visual/frames/S-0/picture", ""), ("post", "/visual/vectors", "", r#"{"frames":["1-0"]}"#), ("post", "/visual/search", "", r#"{"profile":1,"queries":[{"name":"a","frame":"1-0"}]}"#),
     ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("get", "/moments/found/unsure", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
     ("post", "/plugins/{id}/api/{request}", "/plugins/none/api/none", "{}"),
-    ("get", "/plugins", "", ""), ("get", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("delete", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
+    ("get", "/plugins", "", ""), ("get", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/try", "/plugins/none/try", ""), ("delete", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
+    ("get", "/better-pictures", "", ""), ("get", "/better-pictures/{of}", "/better-pictures/performer", ""), ("post", "/better-pictures/{of}", "/better-pictures/performer", r#"{"ids":[X]}"#), ("delete", "/better-pictures/{of}", "/better-pictures/scene", ""),
+    ("post", "/better-pictures/{of}/answer", "/better-pictures/scene/answer", r#"{"keep":[S]}"#), ("get", "/better-pictures/{of}/{id}", "/better-pictures/performer/X", ""), ("post", "/better-pictures/{of}/{id}/original", "/better-pictures/scene/S/original", ""), ("get", "/better-pictures/{of}/{id}/{hash}", "/better-pictures/scene/S/P", ""),
+    ("get", "/server/timings", "", ""), ("delete", "/server/timings", "", ""), ("post", "/server/timings/pages", "", r#"{"page":"scenes","first_ms":1,"done_ms":2}"#),
     ("get", "/server/load", "", ""), ("post", "/work/load", "", r#"{"cpu":0,"memory_used":0,"memory_total":0}"#), ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""), ("post", "/workers/{id}/join", "/workers/0/join", ""),
     ("get", "/work/join/{code}", "/work/join/none", ""), ("get", "/work/program", "", ""), ("post", "/work/join", "", r#"{"code":"none","system":{"os":"linux","arch":"x86_64","cpus":1}}"#),
     ("post", "/work/hello", "", r#"{"system":{"os":"linux","arch":"x86_64","cpus":1},"state":"Ready"}"#), ("get", "/work/plugins/{id}", "/work/plugins/none", ""),
@@ -574,7 +579,9 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
     let a = library(t.path(), 5);
     a.db.write(|c| Ok(c.execute_batch("
         UPDATE scenes SET title='Paper kite', details='A paper kite', date='2020', production_date='2019-05', code='pk-1', director='Ada Fern', updated_at=12, organized=1 WHERE id IN (2,5);
-        UPDATE scenes SET cover=NULL WHERE id=2;
+        INSERT INTO pictures(hash) VALUES('unknown');
+        UPDATE scenes SET cover=CASE id WHEN 2 THEN NULL WHEN 3 THEN 'unknown' ELSE cover END;
+        UPDATE pictures SET width=480,height=270 WHERE width=1;
         UPDATE files SET height=720, duration=12, missing_since=1, video_codec='hevc', audio_codec='opus', container='mp4', width=1280, frame_rate=24, bit_rate=5000 WHERE id IN (2,5);
         DELETE FROM scene_performers;
         INSERT INTO scene_performers VALUES(2,1),(5,1);
@@ -626,6 +633,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "folder" => ("(d.root_id||iif(d.path='','','/'||d.path))", json!(["1"])),
                 "collections" => ("(SELECT collection_id FROM collection_scenes WHERE scene_id=s.id)", json!([1])),
                 "cover" => ("s.cover", Value::Null),
+                "cover_size" => ("(SELECT CASE WHEN min(width,height)>0 THEN max(height,width) END FROM pictures WHERE hash=s.cover)", json!(480)),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
                 "captions" => ("coalesce(f.captions,0)", json!(true)),
                 "indexed" => ("(f.missing_since IS NULL AND (SELECT count(*) FROM visual_sets v WHERE v.file_id=f.id AND v.size=f.size AND v.mtime_ns=f.mtime_ns)>0)", json!(true)),
@@ -693,12 +701,14 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                     "lte" => "v<=json_extract(?1,'$')",
                     "between" => "v BETWEEN json_extract(?1,'$') AND json_extract(?1,'$')",
                     "is_null" => "v IS NULL AND ?1 IS NOT NULL",
+                    "is_unknown" => "cover IS NOT NULL AND v IS NULL AND ?1 IS NOT NULL",
+                    "is_missing" => "cover IS NULL AND ?1 IS NOT NULL",
                     _ => panic!("missing SQL operation for {filter}"),
                 };
                 let (join, id) = if moments { ("JOIN markers m ON m.scene_id=s.id", "m.id") } else { ("", "s.id") };
                 let want = a.db.read(|c| {
                     let mut q = c.prepare(&format!("SELECT id FROM (
-                        SELECT {id} AS id,{expr} AS v FROM scenes s {join} JOIN files f ON f.id=s.file_id
+                        SELECT {id} AS id,{expr} AS v,s.cover FROM scenes s {join} JOIN files f ON f.id=s.file_id
                         JOIN folders d ON d.id=f.folder_id WHERE d.root_id=1
                     ) WHERE {cmp} ORDER BY id"))?;
                     Ok(q.query_map([scalar.to_string()], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -710,7 +720,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 got.sort();
                 assert_eq!(got, want, "{path} {filter}");
                 assert_eq!(page["total"], json!(want.len()), "{path} {filter}");
-                if op != "is_null" {
+                if !op.starts_with("is_") {
                     let bad = json!({"field": field, "op": op, "value": {}});
                     assert_eq!(two.ask("POST", path, Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{path} {bad}");
                 }
@@ -847,6 +857,8 @@ async fn nobody_sees_anything_from_a_library_that_is_not_theirs() {
     let total = |r: Answer| r.json()["total"].as_i64().unwrap();
     assert_eq!((total(one.ask("POST", "/scenes/query", Some(json!({}))).await), total(two.ask("POST", "/scenes/query", Some(json!({}))).await)), (60, 48));
     assert!(one.ask("GET", "/search?q=hidden", None).await.json()["tags"][0]["name"] == "hidden tag", "person one does see it");
+    let merge = two.ask("PATCH", "/tags/1", Some(json!({"name": "hidden tag", "merge_into": 11}))).await;
+    assert_eq!((merge.status, merge.code().as_str()), (StatusCode::NOT_FOUND, "not_found"));
     assert_eq!(one.ask("GET", "/scenes/5", None).await.status, 200);
     assert_eq!(one.ask("GET", &format!("/pictures/{}", PIC[1]), None).await.status, 200);
     assert_eq!(two.ask("GET", &format!("/pictures/{}", PIC[0]), None).await.status, 200);
@@ -963,6 +975,7 @@ async fn keys_sessions_and_other_websites() {
     let key = Client { key: Some(made["key"].as_str().unwrap().into()), ..Client::new(&a) };
     // Counting folders only reads, but adding one to a library doesn't.
     for path in ["/scenes/folders", "/moments/folders"] { assert_eq!(key.ask("POST", path, Some(json!({}))).await.status, StatusCode::OK, "{path}"); }
+    for path in ["/scenes/filter-lists", "/moments/filter-lists"] { assert_eq!(key.ask("POST", path, Some(json!({"lists": [{"list": "tags", "limit": 7}]}))).await.status, StatusCode::OK, "{path}"); }
     assert_eq!(key.ask("POST", "/libraries/1/folders", Some(json!({"path": t.path().join("a")}))).await.code(), "forbidden");
     assert_eq!(key.ask("POST", "/scenes/query", Some(json!({}))).await.status, 200);
     for (m, p, b) in [("PUT", "/me/ratings/scene/1", json!({"rating": 5})), ("POST", "/me/keys", json!({"name": "x", "scope": "admin"})), ("PATCH", "/me", json!({"name": "x"}))] { assert_eq!(key.ask(m, p, Some(b)).await.code(), "forbidden", "{m} {p}"); }
@@ -1019,6 +1032,64 @@ async fn setting_up_with_and_without_a_password() {
     assert!(r.cookie.is_some());
     assert_eq!(Client::new(&a).ask("GET", "/me", None).await.status, 401);
     assert_eq!(Client { cookie: r.cookie, ..Client::new(&a) }.ask("GET", "/me", None).await.status, 200);
+}
+
+#[tokio::test]
+async fn a_guided_setup_goes_on_where_it_was_and_pictures_wait_for_it() {
+    let t = tempfile::tempdir().unwrap();
+    let open = |reset| App::open(&t.path().join("data"), Default::default(), reset).unwrap();
+    let start = async |a: &Arc<App>| {
+        let code = a.setup.lock().unwrap().clone().unwrap();
+        assert_eq!(Client::new(a).ask("POST", "/setup", Some(json!({"code": code, "name": "Me", "guided": true}))).await.status, 204);
+    };
+    let step = async |a: &Arc<App>| Client::new(a).ask("GET", "/me", None).await.json()["setup"].clone();
+    let go = async |a: &Arc<App>, s: Value| Client::new(a).ask("PUT", "/server/setup", Some(json!({"step": s}))).await.status;
+    let holds = |a: &App| a.work.choosing.load(std::sync::atomic::Ordering::Relaxed);
+    let a = open(false);
+    start(&a).await;
+    assert_eq!((step(&a).await, holds(&a)), (json!("library"), true));
+    // A picture that could be made waits, and so it does after a restart.
+    std::fs::create_dir(t.path().join("videos")).unwrap();
+    let id = Client::new(&a).ask("POST", "/libraries", Some(json!({"name": "Videos"}))).await.json()["id"].clone();
+    assert_eq!(Client::new(&a).ask("POST", &format!("/libraries/{id}/folders"), Some(json!({"path": t.path().join("videos")}))).await.status, 201);
+    a.db.write(|c| { c.execute("INSERT INTO scenes(created_at,updated_at) VALUES(0,0)", [])?; crate::work::add(c, &crate::work::pictures(1, 1)) }).unwrap();
+    crate::work::finish(&a);
+    let waits = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT group_concat(kind) FROM jobs WHERE state='waiting'", [], |r| r.get::<_, Option<String>>(0))?)).unwrap();
+    assert_eq!(waits(&a).as_deref(), Some("pictures"), "the folder was looked at, and no picture was made");
+    assert_eq!(go(&a, json!("files")).await, 204);
+    assert_eq!(go(&a, json!("arrivals")).await, 204);
+    drop(a);
+    let a = open(false);
+    assert_eq!((step(&a).await, holds(&a)), (json!("files"), true), "it never goes back");
+    // The pictures begin as soon as it was chosen what is made. A plugin to help is asked for after that.
+    go(&a, json!("plugins")).await;
+    assert_eq!((step(&a).await, holds(&a)), (json!("plugins"), false));
+    go(&a, json!("look")).await;
+    assert_eq!((step(&a).await, holds(&a)), (json!("look"), false));
+    go(&a, Value::Null).await;
+    go(&a, json!("ready")).await;
+    assert_eq!(step(&a).await, Value::Null, "once done it stays done");
+    crate::work::finish(&a);
+    assert_eq!(waits(&a), None);
+    // Someone who only forgot their password isn't taken through it again.
+    drop(a);
+    let a = open(true);
+    start(&a).await;
+    assert_eq!((step(&a).await, holds(&a)), (Value::Null, false));
+}
+
+#[tokio::test]
+async fn a_new_server_with_a_library_is_not_asked_for_folders() {
+    let t = tempfile::tempdir().unwrap();
+    drop(library(t.path(), 10));
+    let db = Connection::open(t.path().join("alcova.db")).unwrap();
+    db.execute_batch("DELETE FROM server_settings; DELETE FROM people WHERE id=2").unwrap();
+    drop(db);
+    let a = App::open(t.path(), Default::default(), false).unwrap();
+    let code = a.setup.lock().unwrap().clone().unwrap();
+    let me = Client::new(&a);
+    me.ask("POST", "/setup", Some(json!({"code": code, "name": "Me", "guided": true}))).await;
+    assert_eq!(me.ask("GET", "/me", None).await.json()["setup"], "arrivals");
 }
 
 #[tokio::test]
@@ -1574,8 +1645,8 @@ fn stash_files_it_may_not_read_are_missing() {
     let check = || { let ((p, k), own) = ask(); assert_eq!((p.is_some(), k.is_some() || root, own), (true, root, true)); };
     check();
     crate::scenes::list_made(&a);
-    assert!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.jpg"));
-    assert_eq!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.mp4"), root);
+    assert!(a.made().contains_key("markers/0123456789abcdef/30.jpg"));
+    assert_eq!(a.made().contains_key("markers/0123456789abcdef/30.mp4"), root);
     check();
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
 }
@@ -1605,6 +1676,86 @@ async fn performers_in_scenes_that_fit() {
     let save = |q: &Value| json!({"page": "performers", "name": "By scenes", "query": q});
     assert_eq!(one.ask("POST", "/me/filters", Some(save(&bad))).await.status, 400);
     assert_eq!(one.ask("POST", "/me/filters", Some(save(&json!({"in_scenes": {"field": "studio", "op": "any", "value": [2]}})))).await.status, 201);
+}
+
+#[tokio::test]
+async fn picture_sizes_filter_and_order_scene_covers_and_performer_photos() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 6);
+    let hashes: Vec<_> = [(480, 270), (720, 1280), (1920, 1080), (0, 0)].into_iter().enumerate().map(|(i, (w, h))| {
+        let hash = format!("{:032x}", i + 1);
+        let path = crate::stash::picture(&dir.path().join("pictures"), &hash);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if w == 0 { std::fs::write(path, "unreadable").unwrap(); }
+        else { image::RgbImage::new(w, h).save_with_format(path, image::ImageFormat::Jpeg).unwrap(); }
+        hash
+    }).collect();
+    a.db.write(|c| {
+        c.execute("DELETE FROM scene_performers", [])?;
+        for (i, h) in hashes.iter().enumerate() {
+            let id = (i + 1) as i64;
+            c.execute("INSERT INTO pictures(hash) VALUES(?1)", [h])?;
+            c.execute("UPDATE scenes SET cover=?2 WHERE id=?1", params![id, h])?;
+            c.execute("UPDATE performers SET picture=?2 WHERE id=?1", params![id, h])?;
+            c.execute("INSERT INTO scene_performers VALUES(?1,?1)", [id])?;
+        }
+        c.execute_batch("UPDATE scenes SET cover=(SELECT picture FROM performers WHERE id=1) WHERE id=5;
+            UPDATE performers SET picture=(SELECT picture FROM performers WHERE id=1) WHERE id=11;
+            INSERT INTO scene_performers VALUES(5,11);
+            UPDATE scenes SET cover=NULL WHERE id=6;
+            INSERT INTO scene_performers VALUES(6,6);
+            INSERT OR IGNORE INTO markers(id,scene_id,seconds,tag_id,created_at) VALUES(10,1,1,1,0);")?;
+        Ok(())
+    }).unwrap();
+    a.names_changed().unwrap();
+    let two = Client::signed_in(&a, "Two").await;
+    let ids = |page: Value| page["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let small = json!({"field": "cover_size", "op": "lte", "value": 700});
+    let scenes = |filter: Value| json!({"filter": filter, "sort": "cover_size", "desc": false});
+    assert!(ids(two.ask("POST", "/scenes/query", Some(scenes(small.clone()))).await.json()).is_empty());
+    assert_eq!(crate::pictures::fill_sizes(&a).unwrap(), 3);
+    assert_eq!(crate::pictures::unmeasured(&a).unwrap(), 0);
+    assert_eq!(crate::pictures::fill_sizes(&a).unwrap(), 0);
+    for (filter, pred) in [
+        (small.clone(), "size<=700"),
+        (json!({"not": small}), "NOT coalesce(size<=700,0)"),
+        (json!({"field": "cover_size", "op": "is_unknown"}), "cover IS NOT NULL AND size IS NULL"),
+        (json!({"field": "cover_size", "op": "is_missing"}), "cover IS NULL"),
+    ] {
+        let want = a.db.read(|c| Ok(c.prepare(&format!("SELECT id FROM (
+            SELECT s.id,s.cover,(SELECT CASE WHEN min(width,height)>0 THEN max(height,width) END
+            FROM pictures WHERE hash=s.cover) AS size FROM scenes s WHERE id<>5
+        ) WHERE {pred} ORDER BY size IS NULL,size,id"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?)).unwrap();
+        let body = scenes(filter);
+        let got = ids(two.ask("POST", "/scenes/query", Some(body.clone())).await.json());
+        assert_eq!(got, want, "{body}");
+    }
+    assert_eq!(ids(two.ask("POST", "/moments/query", Some(scenes(small.clone()))).await.json()), [10]);
+
+    let me = a.db.read(|c| crate::auth::person(c, 2, crate::auth::Scope::Read, None)).unwrap().unwrap();
+    for (mut body, pred) in [
+        (json!({"photo_size": {"to": 700}}), "size<=700"),
+        (json!({"photo_size": {"from": 700, "to": 1500}}), "size BETWEEN 700 AND 1500"),
+        (json!({"photo_size": {"from": 1280}}), "size>=1280"),
+        (json!({"photo_size_unknown": true}), "picture IS NOT NULL AND size IS NULL"),
+        (json!({"photo": false}), "picture IS NULL"),
+    ] {
+        body["sort"] = json!("photo_size");
+        body["desc"] = json!(false);
+        let want = a.db.read(|c| Ok(c.prepare(&format!("SELECT id FROM (
+            SELECT p.id,p.picture,(SELECT CASE WHEN min(width,height)>0 THEN max(height,width) END
+            FROM pictures WHERE hash=p.picture) AS size FROM performers p
+            WHERE EXISTS (SELECT 1 FROM scene_performers sp WHERE sp.performer_id=p.id AND sp.scene_id<>5)
+        ) WHERE {pred} ORDER BY size IS NULL,size,id"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?)).unwrap();
+        assert_eq!(ids(two.ask("POST", "/performers/query", Some(body.clone())).await.json()), want, "{body}");
+        assert_eq!(crate::performers::every(&a, &me, serde_json::from_value(body.clone()).unwrap()).unwrap(), want);
+        let saved = json!({"page": "performers", "name": pred, "query": body});
+        assert_eq!(two.ask("POST", "/me/filters", Some(saved)).await.status, StatusCode::CREATED);
+    }
+    assert_eq!(two.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "Small covers", "query": scenes(small.clone())}))).await.status, StatusCode::CREATED);
+    a.db.write(|c| Ok(c.execute("UPDATE scenes SET cover=?1 WHERE id=1", [&hashes[2]])?)).unwrap();
+    a.library_changed(&[1]).unwrap();
+    assert!(ids(two.ask("POST", "/scenes/query", Some(scenes(small))).await.json()).is_empty());
 }
 
 /// Performers who lack something, compared with plain SQL, for someone who sees everything and someone who doesn't.
@@ -1656,6 +1807,40 @@ async fn a_tag_that_cant_be_seen_is_nowhere_in_the_tree() {
         let has = |t: &Value, k: &str| t[k].as_array().unwrap().contains(&json!(11));
         let tags = v["tags"].as_array().unwrap();
         assert_eq!((tags.iter().any(|t| t["id"] == 11), tags.iter().any(|t| has(t, "children"))), (sees, sees), "{name}");
+    }
+}
+
+/// How often tags are used, and which studios have what, against plain SQL, for who sees everything and who doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_and_studios_count_what_one_can_see() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 60);
+    a.db.write(|c| Ok(c.execute_batch("INSERT OR IGNORE INTO performer_tags SELECT p.id,t.id FROM performers p JOIN tags t ON t.id%4=p.id%4;
+        INSERT INTO markers(scene_id,seconds,tag_id,created_at) SELECT id,1,1+id%5,0 FROM scenes; INSERT INTO markers(scene_id,seconds,title,created_at) SELECT id,2,'No first tag',0 FROM scenes WHERE id%3=0;
+        INSERT OR IGNORE INTO marker_tags SELECT id,3 FROM markers; UPDATE scenes SET date='2020-01-'||printf('%02d',1+id%28)")?)).unwrap();
+    a.names_changed().unwrap();
+    for name in ["One", "Two"] {
+        let who = Client::signed_in(&a, name).await;
+        let ids: Vec<String> = who.ask("POST", "/scenes/query", Some(json!({"limit": 500}))).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].to_string()).collect();
+        let seen = format!("({})", ids.join(","));
+        assert_eq!(ids.len() < 60, name == "Two");
+        let (tags, studios) = (who.ask("GET", "/tags", None).await.json(), who.ask("GET", "/studios", None).await.json());
+        let count = |sql: &str, id: &Value| a.db.read(|c| Ok(c.query_row(&sql.replace("SEEN", &seen), [id.as_i64()], |r| r.get::<_, i64>(0))?)).unwrap();
+        assert!(tags["tags"].as_array().unwrap().iter().any(|t| t["moments"] != 0 && t["performers"] != 0));
+        for t in tags["tags"].as_array().unwrap() {
+            let id = &t["id"];
+            assert_eq!((&t["moments"], &t["performers"], &t["scenes"]), (
+                &json!(count("SELECT count(*) FROM markers m WHERE scene_id IN SEEN AND (tag_id=?1 OR EXISTS(SELECT 1 FROM marker_tags WHERE marker_id=m.id AND tag_id=?1))", id)),
+                &json!(count(if name == "One" { "SELECT count(*) FROM performer_tags WHERE tag_id=?1" } else { "SELECT count(*) FROM performer_tags t WHERE tag_id=?1 AND EXISTS(SELECT 1 FROM scene_performers p WHERE p.performer_id=t.performer_id AND p.scene_id IN SEEN)" }, id)),
+                &json!(count("SELECT count(*) FROM scene_tags WHERE tag_id=?1 AND scene_id IN SEEN", id))), "{name} {t}");
+        }
+        for s in studios.as_array().unwrap() {
+            assert_eq!(s["own"], count("SELECT count(*) FROM scenes WHERE studio_id=?1 AND id IN SEEN", &s["id"]), "{name} {s}");
+            if s["below"] == 0 {
+                let newest: Vec<String> = a.db.read(|c| Ok(c.prepare(&format!("SELECT s.cover FROM scenes s WHERE s.studio_id=?1 AND s.cover IS NOT NULL AND s.id IN {seen} ORDER BY s.date DESC,s.id DESC LIMIT 3"))?.query_map([s["id"].as_i64()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+                assert_eq!(s["covers"], json!(newest), "{name} {s}");
+            }
+        }
     }
 }
 
@@ -1778,6 +1963,46 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+/// The filter panel gets the start of the same lists that are answered whole elsewhere, for scenes and moments, whoever asks.
+#[tokio::test]
+async fn filter_lists_are_the_start_of_the_whole_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 40);
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO folders VALUES(10,1,'films',NULL),(11,1,'films/new',NULL),(12,1,'Films/more',NULL),(13,1,'more/new',NULL),(14,1,'old/more/new',NULL),(15,1,'odd',NULL);
+        UPDATE files SET folder_id=9+id WHERE id BETWEEN 1 AND 4; UPDATE files SET folder_id=14 WHERE id=6; UPDATE files SET folder_id=15 WHERE id=7;
+        INSERT INTO collections(id,name,created_at,updated_at) VALUES(70,'Mixed',0,0); INSERT INTO collection_scenes(collection_id,scene_id,place) SELECT 70,id,id FROM scenes WHERE id<12; INSERT OR IGNORE INTO performer_tags SELECT id,1+id%3 FROM performers")?)).unwrap();
+    a.names_changed().unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    const LISTS: [(&str, &str); 6] = [("tags", "tags"), ("performers", "performers"), ("performers.tags", "performer_tags"), ("studio", "studios"), ("collections", "collections"), ("scene.tags", "scene_tags")];
+    for who in [&one, &two] { for of in ["scenes", "moments"] { for filter in [Value::Null, json!({"field": "id", "op": "any", "value": (1..15).collect::<Vec<_>>()})] {
+        let ask = async |lists: Value| { let r = who.ask("POST", &format!("/{of}/filter-lists"), Some(json!({"filter": filter, "lists": lists}))).await; assert_eq!(r.status, 200, "{}", r.json()); r.json() };
+        let whole = who.ask("POST", &format!("/{of}/facets"), Some(json!({"filter": filter, "limit": 500}))).await.json();
+        let l = ask(LISTS.iter().map(|(l, _)| json!({"list": l, "limit": 100})).collect()).await;
+        for (i, (_, k)) in LISTS.iter().enumerate() {
+            // Scenes have no tags of the scene they are in: there it is the same as their tags.
+            let all = whole.get(k).unwrap_or(&whole["tags"]);
+            assert_eq!((&l[i]["items"], &l[i]["fits"], &l[i]["all"]), (all, &json!(all.as_array().unwrap().len()), &json!(all.as_array().unwrap().len())), "{of} {k} {filter}");
+        }
+        let folders = who.ask("POST", &format!("/{of}/folders"), Some(json!({"filter": filter, "limit": 500}))).await.json();
+        let l = ask(json!([{"list": "folder", "limit": 100}])).await;
+        let ids = |v: &Value| v.as_array().unwrap().iter().map(|f| (f["id"].clone(), f["count"].clone())).collect::<Vec<_>>();
+        assert_eq!(ids(&l[0]["items"]), ids(&folders), "{of} {filter}");
+    } } }
+    let ask = async |lists: Value| one.ask("POST", "/scenes/filter-lists", Some(json!({"lists": lists}))).await;
+    // A folder says where it is only if another has the same name, and all the way only if that isn't enough.
+    let l = ask(json!([{"list": "folder", "limit": 100, "find": " NEW"}, {"list": "folder", "limit": 100, "find": "odd"}])).await.json();
+    let mut names: Vec<&str> = l[0]["items"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect(); names.sort();
+    assert_eq!((names, &l[1]["items"][0]["name"]), (vec!["new in a/more", "new in a/old/more", "new in films"], &json!("odd")));
+    // Found by name, filled up with the others, and what is chosen apart.
+    let all = ask(json!([{"list": "tags", "limit": 100}])).await.json()[0]["items"].as_array().unwrap().clone();
+    let (last, name) = (all.last().unwrap(), all.last().unwrap()["name"].as_str().unwrap().to_uppercase());
+    let l = ask(json!([{"list": "tags", "limit": 1, "find": name}, {"list": "tags", "limit": 3, "find": name, "fill": true}, {"list": "tags", "limit": 2, "keep": [last["id"], 9999]}])).await.json();
+    assert_eq!((&l[0]["items"][0], l[0]["items"].as_array().unwrap().len(), &l[0]["all"]), (last, 1, &json!(all.len())));
+    assert_eq!((l[1]["items"].as_array().unwrap().len(), &l[1]["items"][0]), (3, last));
+    assert_eq!((&l[2]["kept"], &l[2]["fits"], &l[2]["items"]), (&json!([last]), &json!(all.len() - 1), &json!(all[..2])));
+    for bad in [json!([{"list": "nothing", "limit": 1}]), Value::Array(vec![json!({"list": "tags", "limit": 1}); 21])] { assert!(ask(bad).await.status.is_client_error()); }
 }
 
 /// Copies are found among what someone sees and what is there, and what they don't see never makes another a copy.
@@ -2015,6 +2240,45 @@ async fn custom_fields_are_managed_for_everyone() {
     assert_eq!(n("SELECT count(*) FROM custom_removed WHERE field='rack'"), left);
 }
 
+/// Covers and photos are made small before someone looks, those that can't be are left alone, and ready ones wait for nobody.
+#[tokio::test]
+async fn covers_are_made_small_ahead() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(1920, 1080).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let k = crate::pictures::Kept::new(&a, png.get_ref()).unwrap();
+    let broken = "0123456789abcdef0123456789abcdef";
+    let file = crate::stash::picture(&a.folders.path("pictures"), broken);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "not a picture").unwrap();
+    a.db.write(|c| { k.note(c)?; c.execute("INSERT INTO pictures(hash) VALUES(?1)", [broken])?; c.execute("DELETE FROM jobs", [])?; c.execute("UPDATE scenes SET cover=iif(id=1,?1,?2)", [k.hash.as_str(), broken])?; Ok(c.execute("UPDATE performers SET picture=NULL", [])?) }).unwrap();
+    let jobs = || a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='pictures'", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    assert!(crate::work::make_covers(&a).unwrap() >= 2);
+    assert_eq!((crate::work::make_covers(&a).unwrap(), jobs()), (0, 1), "asked twice, still one");
+    assert!(crate::pictures::ready(&a, &k.hash, 480).is_none());
+    assert!(crate::work::one(&a, "pictures"));
+    assert_eq!((jobs(), crate::work::make_covers(&a).unwrap()), (0, 0), "what can't be read isn't tried again");
+    assert_eq!([480, 960, 1440].map(|w| crate::pictures::ready(&a, &k.hash, w).is_some()), [true, true, false]);
+    // One that is ready doesn't wait for those being made.
+    let one = Client::signed_in(&a, "One").await;
+    let _all = a.drawing.clone().acquire_many_owned(a.drawing.available_permits() as u32).await.unwrap();
+    let r = tokio::time::timeout(std::time::Duration::from_secs(5), one.ask("GET", &format!("/pictures/{}?w=480", k.hash), None)).await.expect("it waited");
+    assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 480);
+    // For a large window it is the file itself, which waits for nobody either.
+    let r = tokio::time::timeout(std::time::Duration::from_secs(5), one.ask("GET", &format!("/pictures/{}?w=2560", k.hash), None)).await.expect("it waited");
+    assert!(r.body == *png.get_ref(), "without any loss");
+    drop(_all);
+    assert_eq!(one.ask("GET", &format!("/pictures/{}?w=1920", k.hash), None).await.status, 400);
+    // One that is larger than that is made smaller.
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(3000, 1000).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let k = crate::pictures::Kept::new(&a, png.get_ref()).unwrap();
+    a.db.write(|c| { k.note(c)?; Ok(c.execute("UPDATE scenes SET cover=?1 WHERE id=1", [k.hash.as_str()])?) }).unwrap();
+    let r = one.ask("GET", &format!("/pictures/{}?w=2560", k.hash), None).await;
+    assert_eq!((image::guess_format(&r.body).unwrap(), image::load_from_memory(&r.body).unwrap().width()), (image::ImageFormat::WebP, 2560));
+}
+
 /// Custom fields as conditions on scenes, moments and performers: text without capitals, numbers as numbers, and only what is seen.
 #[tokio::test]
 async fn custom_fields_can_be_filtered_on() {
@@ -2171,4 +2435,27 @@ async fn for_you_is_unwatched_scenes_in_the_order_of_ones_own_favourites_and_rat
     let v = get(&one, "?offset=8&limit=5").await;
     assert_eq!((ids(&v), &v["offset"], &v["total"]), (vec![8, 4], &json!(8), &json!(10)));
     assert_eq!(ids(&get(&one, "?offset=50").await), Vec::<i64>::new());
+}
+
+#[tokio::test]
+async fn a_look_can_be_tried_before_its_folders_are_in_a_library() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    let videos = t.path().join("videos");
+    std::fs::create_dir_all(videos.join("one/two")).unwrap();
+    for f in ["a.mp4", "one/b.MKV", "one/two/c.webm", "one/two/notes.txt", "one/.hidden.mp4"] { std::fs::write(videos.join(f), "x").unwrap(); }
+    let one = Client::signed_in(&a, "One").await;
+    let noted = || a.db.read(|c| Ok(c.query_row("SELECT (SELECT count(*) FROM files)+(SELECT count(*) FROM scans)+(SELECT count(*) FROM jobs)", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let before = noted();
+    let r = one.ask("POST", "/scans/try", Some(json!({"folders": [videos]}))).await.json();
+    assert_eq!((&r["videos"], &r["whole"]), (&json!(3), &json!(true)), "{r}");
+    assert_eq!(one.ask("POST", "/scans/try", Some(json!({"folders": [videos.join("gone")]}))).await.json()["error"]["field"], "folders");
+    assert_eq!(one.ask("POST", "/scans/try", Some(json!({}))).await.status, 200);
+    assert_eq!(before, noted(), "nothing is noted");
+    // Where they are can be drawn, also afterwards.
+    let tree = one.ask("GET", "/scans/tree", None).await.json();
+    let mine = tree.as_array().unwrap().iter().find(|t| t["path"] == videos.to_str().unwrap()).unwrap();
+    assert_eq!((&mine["done"], &mine["tree"]["videos"], &mine["tree"]["folders"][0]["name"], &mine["tree"]["folders"][0]["videos"], &mine["tree"]["folders"][0]["folders"][0]["videos"]), (&json!(true), &json!(3), &json!("one"), &json!(2), &json!(1)), "{tree}");
+    assert_eq!((&r["folders"], one.ask("GET", "/scans/try", None).await.json()), (&json!(3), Value::Null));
+    assert!(!crate::scan::try_out(&[videos], &[], std::time::Duration::ZERO, &Default::default(), &Default::default()).unwrap(), "stopped before the end");
 }
