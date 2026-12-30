@@ -3858,6 +3858,40 @@ test('a list of a plugin goes with the tags: found in their tree, linked only wh
   await press(page.getByRole('button', { name: 'Unlink' })); await expect(page.getByText('Not linked to a tag')).toBeVisible(); expect(links.slice(-2)).toEqual([['d', 2], ['d', null]])
   await press(now); await find.fill('Something else'); await press(box.getByRole('button', { name: 'Add “Something else” without a tag' })); await expect(now).toContainText('Something else'); expect(kinds.at(-1)!.tag).toBe(null); await noSideScroll(page)
 })
+test('a plugin’s review page: pictures come as they pass a check, and it says how far that is', async ({ page }, info) => {
+  await open(page); let left = 3, passed: number[] = [], note = '', refuse = false
+  const next: { check: boolean }[] = [], page1 = (check: string) => ({ id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: { check }, controls: [{ block: 'choice', id: 'controls.0', title: 'Check with AI first', value: 'check', of: ['Off', 'On'] }],
+    main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save', skip: 'skip' }, key: 'choice', with: {}, next_with: { check: check === 'On' }, waits: false }] })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: page1(route.request().postDataJSON().values.check ?? 'Off') }))
+  await page.route('**/api/v1/scenes/*/frame?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#567"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON() as { check: boolean; waiting: { scene: number }[] }
+    if (name === 'choices') return route.fulfill({ json: { groups: [], sets: [{ name: 'A kite', says: { kite: 'yes' } }] } })
+    if (name === 'save' && refuse) return new Promise(r => setTimeout(r, 700)).then(() => route.fulfill({ status: 409, json: { error: { code: 'refused', message: 'Someone changed it' } } }))
+    if (name !== 'next') return route.fulfill({ json: { receipt: 'x' } })
+    next.push(b)
+    if (!b.check) return route.fulfill({ json: { items: [] } })
+    const had = new Set(b.waiting.map(w => w.scene))
+    return route.fulfill({ json: { items: passed.filter(s => !had.has(s)).map(s => ({ views: [{ scene: s, at: 10 }] })), checking: { done: 3 - left, left, ...(note ? { note } : {}) } } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  await expect(page.getByText('Nothing more to look at for now.')).toBeVisible(); const how = page.getByRole('status').filter({ hasText: 'Checked' }); await expect(how).toHaveCount(0)
+  await page.getByLabel('Check with AI first').selectOption('On')
+  await expect(how).toContainText('Checked 0, 3 to go'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/check-${info.project.name}.png` })
+  // It asks now and then, not all the time.
+  const n = next.length; await page.waitForTimeout(1000); expect(next.length - n).toBeLessThanOrEqual(1)
+  left = 1; passed = [901]
+  await expect(page.getByRole('img', { name: /The scene at/ })).toBeVisible(); await expect(how).toContainText('Checked 2, 1 to go'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/passed-${info.project.name}.png` })
+  // Refused after something else was chosen: its picture doesn't come up among other ones.
+  refuse = true; const how2 = page.getByLabel('Check with AI first'), one = page.getByRole('button', { name: 'A kite' }); await expect(one).toBeEnabled(); await one.focus(); await page.keyboard.press('Enter'); await how2.selectOption('Off')
+  await expect(page.getByRole('alert')).toContainText('Someone changed it'); await expect(page.getByRole('img', { name: /The scene at/ })).toHaveCount(0)
+  refuse = false; await how2.selectOption('On'); await expect(page.getByRole('img', { name: /The scene at/ })).toBeVisible()
+  left = 0; note = 'No vision model is on.'; await expect(how).toHaveCount(0)
+  // Done with it, and why there is nothing.
+  const pack = page.getByRole('button', { name: 'A kite' }); await expect(pack).toBeEnabled(); await pack.focus(); await page.keyboard.press('Enter')
+  await expect(page.getByText('No vision model is on.')).toBeVisible()
+})
 test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
   // Played here, like the page above. The pictures are drawn boxes.
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }

@@ -56,6 +56,8 @@ fn fake_portrait_plugin() {
         }
         // Asked for the frames of a video as vectors: makes them up from the video's name, one for each window.
         if input["kind"] == "frame-embeddings" { say(&crate::visual_tests::plays(input, settings, &out).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
+        // Asked about pictures: looks at their colour.
+        if input["kind"] == "picture-answers" { say(&crate::vision_tests::plays(input, settings).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
         // Asked for a sharper picture: the same three times as large, or what the setting says.
         if input["kind"] == "better-picture" {
             let from = image::ImageReader::open(input["picture"].as_str().unwrap_or("")).unwrap().with_guessed_format().unwrap().decode().unwrap();

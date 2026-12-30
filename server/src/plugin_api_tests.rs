@@ -51,8 +51,8 @@ fn plays_a_plugin() {
 }
 
 fn put(a: &App, id: &str, name: &str, text: &str) { let d = a.data.join("plugins").join(id); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join(name), text).unwrap(); }
-fn played(a: &App) {
-    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
+pub(crate) fn played(a: &App) {
+    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\", \"vision.answers\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
     let out = json!({"type": "object", "properties": {"said": {"type": "string"}, "one": {"type": "integer", "format": "scene"}, "scenes": {"type": "array", "items": {"type": "integer", "format": "scene"}}}});
     let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}, "of": {"type": "string"}, "with": {"type": "object", "additionalProperties": true}}});
     put(a, "played", "api.json", &json!({

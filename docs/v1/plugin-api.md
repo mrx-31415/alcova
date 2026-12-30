@@ -106,12 +106,41 @@ minute it rests until the minute is over.
 With `reads = ["tags"]` it may ask `tags.tree`, with `{}`. That gives `tags`, those this person can see, each with `id`, `name` and `parents`, the ids
 of what it is right under. `mark` changes when any of it does. Tags can be in a circle.
 
+With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is in pictures. Another plugin with a [vision model](#a-vision-model) looks at them.
+
+```json
+{"question": "Someone wears a red hat", "scenes": [{"scene": 812, "at": [10.5, 62]}, {"scene": 77, "at": [5]}]}
+{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1, "moving": true}
+```
+
+- It takes a question of up to 1,000 characters and up to 48 scenes with 1 to 3 times each. It answers at once with what is known: `yes`, `no`,
+  `unsure`, `waiting` or `failed`. A scene is a `yes` as soon as one picture is, with its time. Ask again, such as every two seconds, while `left` isn't 0.
+- What is asked last is all this person wants from this plugin. Everything else that waits is dropped, and so is all of it a minute after the last
+  question. No scenes is how to stop. What someone waits for goes before indexing.
+- `moving` is false when nothing was looked at for two minutes, such as when the machine with the model is off. Indexing goes on then.
+- The same is never looked at twice, until the video, the model's plugin or its settings change. What failed is tried again after ten minutes.
+- `no_model` says that no plugin with a model is on.
+
 - `id` is the program's own, and `for` is the request it answers. Until 30 seconds after its answer it may still ask, such as to
   learn from what was said. After that, or for a request there wasn't, it is `too_late`.
 - `visual.at` gives the nearest frame, however far. There can be a cut between, so compare `seconds` with the time.
 - What this person may see is looked up at each question, not when the request came in. A profile they see nothing of is a
   `not_found` in a search, and empty in a sample.
 - At most 4 questions at once. One more is `busy`. The time they take counts for the answer's ten seconds.
+
+### A vision model
+
+A plugin with `adds = ["picture-answers"]` and `reads = ["scene.pictures"]` holds a model and answers. One is on at a time. Which model it uses is a
+setting with `[choices]`, and it runs where the administrator says: here, or on [worker machines](workers.md). It gets jobs as in [plugin media](plugin-media.md):
+
+```json
+{"type":"start","job":"job-7","input":{"kind":"picture-answers","question":"Someone wears a red hat","pictures":["picture-0","picture-1"],"picture-0":"/abs/a.jpg","picture-1":"/abs/b.jpg","out":"/abs/out","store":"/abs/store"},"settings":{"model":"Small"}}
+{"type":"result","job":"job-7","answers":[{"picture":"picture-0","says":"no"},{"picture":"picture-1","says":"yes"}]}
+```
+
+- Each picture is a JPEG whose longest side is at most 1,024. It never gets the video, the scene or who asks.
+- It answers about every picture in their order, and stops after the first `yes`. Anything else is refused.
+- Answers are kept by the hash of the question for 180 days, and go when the plugin is removed. They are no ratings, and Alcova uses them for nothing else.
 
 **What takes long, not built yet.** An answer has ten seconds. For more, such as training or a model on another computer,
 the program starts a job of the plugin and answers at once with its number. `GET /plugins/{plugin}/jobs/{job}` tells how far

@@ -154,7 +154,7 @@ pub fn part_of(kind: &str, options: &Value) -> Option<String> {
 /// The same in SQL, for a row of `jobs`.
 pub const PART: &str = "CASE kind WHEN 'plugin' THEN json_extract(options,'$.plugin')||':'||coalesce(json_extract(options,'$.kind'),'portrait-clip') ELSE json_extract(options,'$.only') END";
 /// The kind whose items this work is about: a plugin that looks at videos is about scenes, as making pictures is.
-pub fn like<'a>(kind: &'a str, only: Option<&str>) -> &'a str { if kind == "plugin" && only.is_some_and(|o| o.ends_with(":moments") || o.ends_with(":frame-embeddings")) { "pictures" } else { kind } }
+pub fn like<'a>(kind: &'a str, only: Option<&str>) -> &'a str { if kind == "plugin" && only.is_some_and(|o| o.ends_with(":moments") || o.ends_with(":frame-embeddings") || o.ends_with(":picture-answers")) { "pictures" } else { kind } }
 /// A small WebP, kept in memory only while its job runs. `n` counts them, so a page knows a new one came.
 pub struct Glimpse { pub webp: Vec<u8>, pub n: u64 }
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
@@ -186,14 +186,14 @@ fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%
 /// A plugin's job that waits for one of its workers: it runs only there, or a worker asked for work in the last two
 /// minutes and gets it first.
 pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.here') IS NULL AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
-/// With ?3: a job that goes through a whole video for later isn't begun while someone plays one.
+/// With ?3: a job that goes through a whole video for later isn't begun while someone plays one, or waits for answers.
 const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
 /// With ?4: a job of a plugin that can't start on this server now.
 const HELD: &str = "kind='plugin' AND json_extract(options,'$.plugin') IN (SELECT value FROM json_each(?4))";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
     if s.paused || kind == "pictures" && (!a.folders.can_make() || a.work.choosing.load(Relaxed)) || kind == "lookup" && a.work.asks_nobody.load(Relaxed) { return Ok(None); }
-    let (busy, cant) = (playing(a), if kind == "plugin" { a.plugins.holds.on(None) } else { "[]".into() });
+    let (busy, cant) = (playing(a) || a.vision.busy(), if kind == "plugin" { a.plugins.holds.on(None) } else { "[]".into() });
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
     let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD})"))?.exists(params![kind, now(), busy, cant])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
     if !some { return Ok(None); }
@@ -246,6 +246,9 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     if n.result.is_none() && done.is_ok() && a.work.stops.lock().unwrap().contains(&j.id) { n.result = Some("Stopped".into()); }
     let what = tell(a, j, seconds, n, &done);
     let many = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::visual::KIND;
+    let asked = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::vision::KIND;
+    // Before the job goes, or whoever waits asks for it again at once.
+    if asked { let stopped = a.work.stops.lock().unwrap().contains(&j.id); a.vision.ended(j.item, &j.options, done.is_err() || stopped); }
     let unread = match &done { Err(e) if kind == "read" && j.attempts >= TRIES => { let said = format!("{e:#}"); crate::unreadable::look(a, j.item, &said)?.map(|r| (r, said)) } _ => None };
     a.db.write(|c| {
         if let Some((reason, said)) = &unread { crate::unreadable::note(c, j.item, *reason, said)?; }
@@ -260,7 +263,7 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
                 let again = j.kind != "scan" && (j.kind != "plugin" || many) && j.attempts < TRIES;
                 tracing::warn!("{what} didn't work: {e:#}");
                 let n = c.execute("UPDATE OR IGNORE jobs SET state=?2,error=?3,run_after=?4 WHERE id=?1", params![j.id, if again { "waiting" } else { "failed" }, format!("{e:#}"), now() + 30 * j.attempts])?;
-                if n == 0 || j.kind == "scan" { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
+                if n == 0 || j.kind == "scan" || asked { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
             }
         }
         if many { crate::visual_many::ended(a, c, &crate::plugins::kind_plugin(&j.options), done.is_ok())?; }
@@ -291,7 +294,7 @@ fn tell(a: &App, j: &Job, seconds: f64, n: Now, done: &Result<()>) -> String {
 fn plugin_work(a: &App, only: Option<&str>, item: i64, machine: Option<&str>) -> String {
     let (id, task) = only.and_then(|o| o.split_once(':')).unwrap_or_default();
     let name = a.db.read(|c| match task {
-        crate::found::MOMENTS | crate::visual::KIND => Ok(file_of(c, "pictures", item)?.map(|f| f.0)),
+        crate::found::MOMENTS | crate::visual::KIND | crate::vision::KIND => Ok(file_of(c, "pictures", item)?.map(|f| f.0)),
         crate::plugins::PORTRAIT => Ok(c.prepare_cached("SELECT name FROM performers WHERE id=?1")?.query_row([item], |r| r.get(0)).optional()?),
         _ => Ok(None),
     }).ok().flatten();
@@ -341,6 +344,7 @@ pub fn start(a: &Arc<App>) {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
         a.plugins.rest_after(crate::worker::REST);
         a.serving.rest_after(crate::worker::REST);
+        if let Err(e) = crate::vision::tidy(&a, round % 120 == 0) { tracing::error!("vision: {e:#}"); }
         // Covers change in many ways too. At start this waits until Stash's files are known.
         if round % 120 == 119 && let Err(e) = make_covers(&a) { tracing::error!("covers: {e:#}"); }
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.

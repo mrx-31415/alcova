@@ -343,7 +343,7 @@ fn paint(to: &Path, size: &str, colours: &[&str]) {
     std::fs::rename(part, to).unwrap();
 }
 /// Puts a video where a scene's file is, and lets the scan know.
-fn place(a: &App, scene: i64, size: &str, colours: &[&str]) {
+pub(crate) fn place(a: &App, scene: i64, size: &str, colours: &[&str]) {
     let (id, path): (i64, String) = a.db.read(|c| Ok(c.query_row(&format!("SELECT f.id,{} FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.id=?1", crate::scenes::PATH), [scene], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
     paint(Path::new(&path), size, colours);
     let bytes = std::fs::metadata(&path).unwrap().len() as i64;
