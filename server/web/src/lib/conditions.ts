@@ -17,6 +17,7 @@ const LOOK: Record<string, Look> = {
   tag_count: { name: 'Number of tags', group: 'The scene', also: 'count few' },
   performer_count: { name: 'Number of performers', group: 'People', also: 'count nobody people' },
   details: { name: 'Details', group: 'The scene', also: 'description text about' },
+  cover_size: { name: 'Cover size', group: 'The scene', also: 'picture image thumbnail small longest side pixels', unit: 'px' },
   cover: { name: 'Cover', group: 'The scene', also: 'picture image thumbnail' },
   moments: { name: 'Number of moments', group: 'The scene', also: 'markers count' },
   organized: { name: 'Organized', group: 'The scene', also: 'done finished' },
@@ -104,6 +105,12 @@ export function ways(f: Field): Way[] {
       add({ op: 'contains', label: 'contains', needs: 1 }); add({ op: 'eq', label: 'is exactly', needs: 1 })
       add({ op: 'is_null', label: 'is empty', needs: 0 }); add({ op: 'is_null', label: 'is not empty', not: true, needs: 0 }); break
     default:
+      if (f.field === 'cover_size') {
+        add({ op: 'lt', label: 'smaller than 700 px', value: 700, needs: 0 })
+        add({ op: 'lte', label: 'at most 480 px', value: 480, needs: 0 })
+        add({ op: 'is_unknown', label: 'unknown size', needs: 0 })
+        add({ op: 'is_missing', label: 'no cover', needs: 0 })
+      }
       add({ op: 'gte', label: when ? 'on or after' : 'at least', needs: 1 }); add({ op: 'lte', label: when ? 'on or before' : 'at most', needs: 1 })
       add({ op: 'between', label: 'between', needs: 2 }); add({ op: 'eq', label: when ? 'on' : 'exactly', needs: 1 })
       // Nothing is known of what was never opened, which isn't the same as watched for no time.
@@ -150,7 +157,7 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
   if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${f.field === 'services' ? (w.not ? 'Not linked to' : 'Linked to') : `${name} ${w.label}`} ${some.map(word).join(' or ')}` }
-  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' || f.kind === 'lookup' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' || f.kind === 'lookup' || f.field === 'my.watched' || f.field === 'cover_size' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.
@@ -180,7 +187,7 @@ export function taken(f: Field, c: Cond): { way: number; values: string[] } | nu
 
 /** The parts of the filter panel these fields are in, and those that are asked for most, which come first. */
 const PART: Record<string, string> = { 'The scene': 'Scene', Links: 'Scene', 'The file': 'Video' }
-const FIRST = ['date', 'title', 'created_at', 'tag_count', 'duration', 'height', 'orientation', 'video_codec', 'size', 'my.plays', 'my.favorite', 'my.rating', 'my.last_played', 'my.unfinished', 'my.favorite_performer', 'performer_count', 'age_at_scene']
+const FIRST = ['date', 'title', 'created_at', 'tag_count', 'cover_size', 'duration', 'height', 'orientation', 'video_codec', 'size', 'my.plays', 'my.favorite', 'my.rating', 'my.last_played', 'my.unfinished', 'my.favorite_performer', 'performer_count', 'age_at_scene']
 export const partOf = (f: Field) => PART[look(f).group] ?? look(f).group
 /** Whether what was typed is the name of a part of the panel, or begins one of its words. A letter or two could be anything. */
 export const called = (name: string, typed: string) => { const t = typed.trim().toLowerCase(); return t.length > 2 && (' ' + name.toLowerCase()).includes(' ' + t) }
