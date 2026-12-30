@@ -18,12 +18,18 @@ GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {
 LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}, "pictures": [{"scene": n, "at": 5, "part": [0.25, 0.25, 0.75, 0.75]}]} for n, c in enumerate((c for g in GROUPS for c in g["choices"]), 1)]
 
 
+def likely(db, person):
+    chosen = dict(db.execute("SELECT button, picture FROM faces WHERE person=?", (person,)))
+    return [{**p, "pictures": [json.loads(chosen[b])]} if (b := json.dumps(sorted(p["says"]))) in chosen else p for p in LIKELY]
+
+
 def following(db, person, kind, count=6, waiting=(), last=False):
     had = {r[0] for r in db.execute("SELECT scene FROM answers WHERE person=? AND kind=?", (person, kind))} | {w["scene"] for w in waiting}
     left = [s for s in (range(40, 0, -1) if last else range(1, 41)) if s not in had][:count]
     if kind == "cuts":
         return {"items": [{"views": [{"scene": s, "at": 10.5}]} for s in left]}
-    return {"items": [{"views": [{"scene": s, "at": at, "likely": LIKELY[s % 4 :] + LIKELY[: s % 4]} for at in (10.5, 20.5)]} for s in left]}
+    known = likely(db, person)
+    return {"items": [{"views": [{"scene": s, "at": at, "likely": known[s % 4 :] + known[: s % 4]} for at in (10.5, 20.5)]} for s in left]}
 
 
 def tally(db, person, kind):
@@ -60,6 +66,11 @@ def answer(db, name, person, q):
     if name in ("choices", "cut-choices"):
         kind = "sort" if name == "choices" else "cuts"
         return {"groups": GROUPS if kind == "sort" else [], "sets": [{"name": n, "says": s} for n, s in SETS[kind]], **({"tally": tally(db, person, q["kind"])} if kind == "sort" else {})}
+    if name == "dress":
+        db.execute("DELETE FROM faces WHERE person=? AND button=?", (person, json.dumps(sorted(q["button"]))))
+        if q["picture"]:
+            db.execute("INSERT INTO faces VALUES(?, ?, ?)", (person, json.dumps(sorted(q["button"])), json.dumps(q["picture"])))
+        return {}
     if name == "undo":
         return undo(db, person, **q)
     kind = "cuts" if name.endswith("-cut") else q.pop("kind")
@@ -80,6 +91,7 @@ say(type="ready", protocol=1)
 start = json.loads(sys.stdin.readline())
 db = sqlite3.connect(start["store"] + "/answers.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind TEXT, scene INTEGER, at REAL, says TEXT, PRIMARY KEY(person, request))")
+db.execute("CREATE TABLE IF NOT EXISTS faces(person TEXT, button TEXT, picture TEXT, PRIMARY KEY(person, button))")
 db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER, alone INTEGER, part INTEGER)")
 db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0, 0)", [("toys", "Toys"), ("colours", "Colours")])
 db.commit()

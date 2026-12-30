@@ -6,6 +6,7 @@
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import { byId, load } from './lib/tags.svelte'
+  import ButtonPicture from './ButtonPicture.svelte'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   import TagPick from './TagPick.svelte'
@@ -25,10 +26,24 @@
   const item = $derived(queue[0]), now = $derived(item?.views[view]), src = $derived(now ? picture(now) : ''), ready = $derived(!!now && seen === src)
   // They come with the picture, so they stay where they are while it is looked at. One that is likely in the next too keeps its place there.
   let places: string[] = []
-  const likely = $derived.by(() => { const l = placed(places, now?.likely ?? []); if (l.length) places = l.map(keyOf); return l }), shown = $derived(likely.some(p => p.pictures?.length))
+  const likely = $derived.by(() => { const l = placed(places, now?.likely ?? []); if (l.length) places = l.map(keyOf); return l }), shown = $derived(likely.some(p => p.pictures?.length || faces.has(keyOf(p))))
   // Their pictures come after the one to judge.
   let begun = $state(false)
   $effect(() => { if (ready) begun = true })
+  // What was put on a button here shows at once, also on the pictures that were loaded before.
+  let faces = $state.raw(new Map<string, NonNullable<Pack['pictures']>[number]>()), framing = $state<{ view: View; to: Pack[]; more: Pack[]; now?: Pack } | undefined>()
+  const alone = (id: string): Pack => ({ name: nameOf(id), says: { [id]: 'yes' } })
+  function frame() {
+    if (!now) return
+    const kind = block.with[block.key], yes = said.flatMap(([k, v]) => (v === 'yes' ? [k] : [])), to = [...likely.filter(p => Object.values(p.says).every(v => v === 'yes'))]
+    for (const id of [...yes, ...(kind ? [kind] : [])]) if (!to.some(p => keyOf(p) === keyOf(alone(id)))) to.push(alone(id))
+    const had = new Set(to.map(keyOf)), chosen = likely.filter((_, i) => on1[i])
+    framing = { view: now, to, more: [...names.keys()].map(alone).filter(p => !had.has(keyOf(p))), now: chosen.length === 1 ? to.find(p => p === chosen[0]) : undefined }
+  }
+  async function dress(p: Pack, face: NonNullable<Pack['pictures']>[number] | null) {
+    await ask(block.ask.picture!, { request: word(), button: Object.keys(p.says), picture: face })
+    const next = new Map(faces); if (face) next.set(keyOf(p), face); else next.delete(keyOf(p)); faces = next
+  }
   let tally = $state.raw<Tally | undefined>()
   const told = (r: Record<string, unknown>) => { const t = block.tally ? (r[block.tally] as Tally | undefined) : undefined; if (t) tally = t }
   const on1 = $derived(lit(likely, says))
@@ -145,13 +160,14 @@
       <div class="pic" class:ready>{#key src}<img {src} alt="The scene at {time(now.at)}" onload={() => { seen = src; broken = '' }} onerror={() => (broken = src)} />{/key}
         {#if broken === src}<p>This picture can’t be shown. {item.views.length > 1 ? 'Try another one of the scene, or skip it.' : 'Skip it for now.'}</p>{/if}<a class="len" href="#/scene/{now.scene}/{Math.floor(now.at)}" aria-label="Open the scene at {time(now.at)}">{time(now.at)}</a></div>
       {#if item.views.length > 1}<div class="views" role="group" aria-label="Pictures of this scene">{#each item.views as v, i (v.at)}<button class="pic" aria-pressed={view === i} aria-label="At {time(v.at)}" onclick={() => (view = i)}><img src="/api/v1/scenes/{v.scene}/frame?at={v.at}&exact=true" alt="" /></button>{/each}</div>{/if}
+      {#if block.ask.picture}<button class="frame2" disabled={!ready} onclick={frame}><Icon name="full" />Use on a button</button>{/if}
       {#if had.length}<p class="had">You said before: {had.map(([k, v]) => `${nameOf(k)}: ${spoken(v).toLowerCase()}`).join(', ')}</p>{/if}
     </section>
     <section class="say" aria-label="Your answer">
       {#if tally}<div class="tally1" role="group" aria-label="How far it is">{#each tally.counts as c (c.name)}<span><small>{c.name}</small> <b>{num(c.n)}{#if c.of}{' '}<small>of {num(c.of)}</small>{/if}</b>{#if c.of}<i class="meter" aria-hidden="true"><i style:width="{Math.min(100, (c.n / c.of) * 100)}%"></i></i>{/if}</span>{/each}{#if tally.say}<p>{tally.say}</p>{/if}</div>{/if}
       {#if packs.length}<div class="packs" role="group" aria-label={said.length ? 'Add to your answer' : 'Answer with one tap'}>{#each packs as p, i (i)}<button class="do" disabled={!ready} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{p.name}{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}</button>{/each}</div>{/if}
       {#if likely.length}<h3 id="likely1">Probably in this picture</h3>
-        <div class="choices" class:cards1={shown} role="group" aria-labelledby="likely1">{#each likely as p, i (keyOf(p))}{@const f = p.pictures?.[0]}<button aria-pressed={on1[i]} onclick={() => (says = pressed(likely, says, i))}>{#if shown}<span class="pic">{#if f && begun}<img src={face(f)} alt="" />{/if}</span>{/if}<span class="nm">{p.name}</span>{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
+        <div class="choices" class:cards1={shown} role="group" aria-labelledby="likely1">{#each likely as p, i (keyOf(p))}{@const f = faces.get(keyOf(p)) ?? p.pictures?.[0]}<button aria-pressed={on1[i]} onclick={() => (says = pressed(likely, says, i))}>{#if shown}<span class="pic">{#if f && begun}<img src={face(f)} alt="" />{/if}</span>{/if}<span class="nm">{p.name}</span>{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
         {#if long}<button class="fold1" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>All {count} choices<Icon name="down" /></button>{:else if groups.length}<h3>Everything else</h3>{/if}{/if}
       {#if groups.length && (unfolded || !long || !likely.length)}
         {#if long}<input class="seek1" type="text" bind:value={typed} aria-label="Find a choice" placeholder="Find by name" autocomplete="off" maxlength="100" />{/if}
@@ -171,6 +187,8 @@
   <button class="do main" disabled={!ready || !said.length} onclick={save}>Save{#if said.length}&nbsp;{said.length}{/if}</button>
 </div>{/if}
 
+{#if framing}<ButtonPicture {...framing} give={dress} close={() => (framing = undefined)} />{/if}
+
 <style>
   .rv { display: grid; gap: 14px; } .look, .say { display: grid; gap: 10px; align-content: start; min-width: 0; }
   .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
@@ -185,6 +203,7 @@
   .tally1 { display: flex; flex-wrap: wrap; gap: 6px 14px; } .tally1 > span { display: grid; flex: 1 1 64px; gap: 2px; align-content: start; } .tally1 small { color: var(--dim); font-weight: 400; font-size: 13px; } .tally1 b { font-variant-numeric: tabular-nums; white-space: nowrap; } .tally1 .meter { height: 4px; } .tally1 p { flex: 1 0 100%; margin: 0; color: var(--dim); font-size: 14px; }
   .choices.cards1 { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); } .choices.cards1 button { position: relative; display: grid; grid-template-rows: auto 1fr; gap: 0; padding: 0; overflow: hidden; font-size: 14px; line-height: 1.25; text-align: left; } .choices.cards1 .pic { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--line); } .choices.cards1 img { display: block; width: 100%; height: 100%; object-fit: cover; } .choices.cards1 .nm { align-self: center; padding: 6px 8px; overflow-wrap: anywhere; }
   .choices.cards1 [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); } .choices.cards1 kbd { position: absolute; top: 4px; right: 4px; min-width: 20px; margin: 0; padding: 1px 5px; border-radius: 6px; background: rgb(0 0 0 / .6); color: #fff !important; text-align: center; }
+  .frame2 { display: flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: calc(12px * var(--rs)); color: var(--dim); font-size: 14px; } .frame2 :global(svg) { width: 18px; height: 18px; } .frame2:disabled { opacity: .45; }
   .fold1 { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; } .fold1 :global(svg) { width: 18px; height: 18px; } .fold1[aria-expanded=true] :global(svg) { rotate: 180deg; }
   .seek1 { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--dim); font-weight: 600; } .tabs [aria-pressed=true] { background: var(--up); color: var(--ink); } .tabs b { margin-left: 6px; color: var(--accent); }

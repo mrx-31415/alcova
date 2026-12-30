@@ -205,6 +205,13 @@ async fn a_review_asks_its_plugin_and_shows_nothing_hidden() {
     assert_eq!(mode(json!({"kind": "toys", "tags": [2]})).await, ("tags".into(), json!([2])));
     assert_eq!(ask(&two, "save", json!({"request": "y", "kind": "colours", "scene": 1, "at": 10.5, "says": {"kite": "yes"}})).await.status, StatusCode::OK);
     assert_eq!(mode(json!({"kind": "colours", "tags": [2]})).await.0, "alike");
+    // The picture someone puts on a button is theirs, can't be of a scene they don't see, and goes again.
+    let button = async |c: &Client<'_>| { let r = ask(c, "next", next.clone()).await.json(); r["items"][0]["views"][0]["likely"].as_array().unwrap().iter().find(|l| l["name"] == "Red ball").unwrap()["pictures"].clone() };
+    let (dress, own) = (|scene: i64| json!({"request": "d", "button": ["red-ball"], "picture": {"scene": scene, "at": 3, "part": [0, 0, 0.5, 0.5]}}), button(&two).await);
+    assert_eq!((ask(&two, "dress", dress(5)).await.status, ask(&two, "dress", dress(7)).await.status), (StatusCode::NOT_FOUND, StatusCode::OK));
+    assert_eq!((button(&two).await, button(&one).await), (json!([{"scene": 7, "at": 3, "part": [0, 0, 0.5, 0.5]}]), own.clone()));
+    assert_eq!(ask(&two, "dress", json!({"request": "e", "button": ["red-ball"], "picture": null})).await.status, StatusCode::OK);
+    assert_eq!(button(&two).await, own);
     // In the middle of it, the plugin goes off.
     // What someone adds is in the list from then on, once, also if it was sent twice.
     for _ in 0..2 { assert_eq!(ask(&two, "add-kind", json!({"request": "k1", "name": "Hats"})).await.status, StatusCode::OK); }

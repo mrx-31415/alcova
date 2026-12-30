@@ -56,3 +56,9 @@ export function placed(before: string[], next: Pack[]): Pack[] {
 }
 /** The small picture on a button. */
 export const face = (p: NonNullable<Pack['pictures']>[number]) => `/api/v1/scenes/${p.scene}/frame?at=${p.at}&exact=true${p.part?.length === 4 ? `&part=${p.part.join(',')}` : ''}`
+/** The part of a picture around a point, left, top, right and bottom from 0 to 1, as wide against its height as the buttons are.
+ * `size` is how much of the largest that fits, and it stays within the picture. */
+export function spanned(x: number, y: number, size: number, wide: number, shape = 4 / 3): number[] {
+  const w = Math.min(1, shape / wide) * size, h = (w * wide) / shape, from = (at: number, of: number) => Math.min(Math.max(0, at - of / 2), 1 - of), l = from(x, w), t = from(y, h)
+  return [l, t, l + w, t + h].map(n => Math.min(1, Math.max(0, Math.round(n * 1e4) / 1e4)))
+}
