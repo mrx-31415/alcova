@@ -4,9 +4,11 @@ use crate::api::{S, blocking, found};
 use crate::auth::Who;
 use crate::lookup::{self, Run};
 use crate::problem::{Json, Path, Problem, R};
+use crate::services;
 use crate::App;
 use anyhow::Result;
 use axum::extract::State;
+use axum::http::StatusCode;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +18,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list)).routes(routes!(one, edit, remove)).routes(routes!(merge)).routes(routes!(merge_many)).routes(routes!(change_many)).routes(routes!(tidy)).routes(routes!(link))
+    OpenApiRouter::new().routes(routes!(list)).routes(routes!(one, edit, remove)).routes(routes!(look_up_tag)).routes(routes!(merge)).routes(routes!(merge_many)).routes(routes!(change_many)).routes(routes!(tidy)).routes(routes!(link))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -41,26 +43,15 @@ fn rows(c: &Connection) -> Result<Rows> {
     for (k, n, g) in c.prepare_cached("SELECT id,name,grp FROM tag_categories")?.query_map([], |x| Ok((x.get::<_, i64>(0)?, x.get::<_, String>(1)?, x.get::<_, Option<String>>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { r.categories.insert(k, (n, g)); }
     Ok(r)
 }
-/// How many moments and performers each tag has, of what this person can see.
-fn uses(a: &App, c: &Connection, who: &Who) -> Result<(HashMap<i64, u64>, HashMap<i64, u64>)> {
-    let mut moments: HashMap<i64, u64> = HashMap::new();
-    let mut q = c.prepare_cached("SELECT tag_id,scene_id FROM markers WHERE tag_id IS NOT NULL UNION ALL SELECT t.tag_id,m.scene_id FROM marker_tags t JOIN markers m ON m.id=t.marker_id AND m.tag_id IS NOT t.tag_id")?;
-    let mut all = q.query([])?;
-    while let Some(r) = all.next()? { let s: i64 = r.get(1)?; if who.viewer.libraries.is_none() || a.index.can_see(&who.viewer, s) { *moments.entry(r.get(0)?).or_default() += 1; } }
-    let seen: HashSet<i64> = a.index.performers(c, &who.viewer, "").into_iter().map(|p| p.0).collect();
-    let mut people: HashMap<i64, u64> = HashMap::new();
-    for (p, t) in c.prepare_cached("SELECT performer_id,tag_id FROM performer_tags")?.query_map([], |x| Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { if seen.contains(&p) { *people.entry(t).or_default() += 1; } }
-    Ok((moments, people))
-}
 fn cards(a: &App, c: &Connection, who: &Who) -> Result<Tags> {
-    let r = rows(c)?;
-    let (moments, people) = uses(a, c, who)?;
+    let mut r = rows(c)?;
+    let (moments, people) = a.index.tag_uses(c, &who.viewer)?;
     let all = a.index.tags(c, &who.viewer);
     // A tag this person can't see isn't below anything either.
     let seen: HashSet<i64> = all.iter().map(|t| t.0).collect();
     let near = |m: &HashMap<i64, Vec<i64>>, id: i64| m.get(&id).map(|x| x.iter().copied().filter(|i| seen.contains(i)).collect()).unwrap_or_default();
     let tags: Vec<TagCard> = all.into_iter().map(|(id, name, picture, scenes, total)| TagCard {
-        aliases: r.aliases.get(&id).cloned().unwrap_or_default(), category: r.category.get(&id).and_then(|k| r.categories.get(k).map(|x| x.0.clone())), group: r.category.get(&id).and_then(|k| r.categories.get(k).and_then(|x| x.1.clone())), moments: moments.get(&id).copied().unwrap_or(0),
+        aliases: r.aliases.remove(&id).unwrap_or_default(), category: r.category.get(&id).and_then(|k| r.categories.get(k).map(|x| x.0.clone())), group: r.category.get(&id).and_then(|k| r.categories.get(k).and_then(|x| x.1.clone())), moments: moments.get(&id).copied().unwrap_or(0),
         performers: people.get(&id).copied().unwrap_or(0), parents: near(&r.parents, id), children: near(&r.children, id), id, name, picture, scenes, total,
     }).collect();
     let mut n: HashMap<i64, u64> = HashMap::new();
@@ -131,6 +122,8 @@ fn double<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result
 #[schema(example = json!({"name": "Beach", "aliases": ["Seaside"], "parents": [3], "category": "Place"}))]
 pub struct TagEdit {
     #[serde(default)] pub name: Option<String>, #[serde(default)] pub aliases: Option<Vec<String>>,
+    /** Keep the previous name among the other names when renaming */ #[serde(default)] pub keep_old_name: bool,
+    /** Confirm a merge into this tag if it has the proposed name. The other edits apply to that tag in the same run */ #[serde(default)] pub merge_into: Option<i64>,
     #[serde(default, deserialize_with = "double")] #[schema(value_type = Option<String>)] pub details: Option<Option<String>>,
     /** A category's name; a new name makes a category of your own. `null` takes it away */ #[serde(default, deserialize_with = "double")] #[schema(value_type = Option<String>)] pub category: Option<Option<String>>,
     /** Tags right above it */ #[serde(default)] pub parents: Option<Vec<i64>>, /** Tags right below it */ #[serde(default)] pub children: Option<Vec<i64>>,
@@ -211,11 +204,37 @@ fn edit_one(r: &Run, id: i64, b: TagEdit) -> Result<()> {
 }
 /// Changes a tag: its name, other names, description, category and place in the tree. It can be undone
 #[utoipa::path(patch, path = "/tags/{id}", tag = "Tags", params(("id" = i64, Path)), request_body = TagEdit, responses((status = 200, body = TagsChanged)))]
-async fn edit(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<TagEdit>) -> R<Json<TagsChanged>> {
+async fn edit(State(a): S, who: Who, Path(id): Path<i64>, Json(mut b): Json<TagEdit>) -> R<Json<TagsChanged>> {
     who.must_edit()?;
     blocking(move || {
         found(load(&a, &who, id)?)?;
-        let run = run_of(&a, &who, "Edit tag", |r| edit_one(r, id, b))?;
+        let run = run_of(&a, &who, if b.merge_into.is_some() { "Merge tags" } else { "Edit tag" }, |r| {
+            let target = if let Some(into) = b.merge_into {
+                if into == id || !a.index.tags(r.c, &who.viewer).iter().any(|t| t.0 == into) || !exists(r.c, id)? {
+                    return Err(Problem::not_found().into());
+                }
+                if !r.c.prepare_cached("SELECT 1 FROM tags WHERE id=?1 AND name=?2 COLLATE NOCASE")?.exists(params![into, b.name.as_deref().map(str::trim)])? {
+                    return Err(bad("name", "The other tag's name changed. Compare again").into());
+                }
+                take(r, id, Some(into))?;
+                b.name = None;
+                if let Some(aliases) = &mut b.aliases {
+                    let existing: Vec<String> = serde_json::from_value(lookup::get(r.c, "tag", into, "aliases")?)?;
+                    aliases.extend(existing.into_iter().filter(|x| !aliases.iter().any(|y| x.eq_ignore_ascii_case(y))).collect::<Vec<_>>());
+                }
+                into
+            } else {
+                if b.keep_old_name && b.name.is_some() {
+                    let old = r.c.query_row("SELECT name FROM tags WHERE id=?1", [id], |x| x.get::<_, String>(0)).optional()?;
+                    let old = found(old)?;
+                    if b.aliases.is_none() { b.aliases = Some(serde_json::from_value(lookup::get(r.c, "tag", id, "aliases")?)?); }
+                    let aliases = b.aliases.as_mut().unwrap();
+                    if !aliases.iter().any(|x| x.eq_ignore_ascii_case(&old)) { aliases.push(old); }
+                }
+                id
+            };
+            edit_one(r, target, b)
+        })?;
         Ok(Json(TagsChanged { run, tags: a.db.read(|c| cards(&a, c, &who))? }))
     }).await
 }
@@ -420,12 +439,12 @@ fn core(name: &str) -> Option<String> {
 struct Known { shapes: bool, endpoint: String, service: String, id: String, name: String, aliases: Vec<String>, category: Option<String>, description: Option<String> }
 impl Known { fn theirs(&self) -> TheirTag { TheirTag { service: self.service.clone(), endpoint: self.endpoint.clone(), id: self.id.clone(), name: self.name.clone(), category: self.category.clone(), description: self.description.clone(), page: crate::services::tag_page(&self.endpoint, &self.id) } } }
 /// The tags of the services with a key, in their order.
-fn known(a: &App) -> Result<(Vec<Known>, Vec<Listed>)> {
-    let ends: Vec<String> = crate::services::clients(a)?.into_iter().map(|c| c.endpoint).collect();
+fn known(a: &App, clients: &[services::Client]) -> Result<(Vec<Known>, Vec<Listed>)> {
     a.db.read(|c| {
         let mut all = vec![];
         let mut listed = vec![];
-        for e in &ends {
+        for client in clients {
+            let e = &client.endpoint;
             let l: Vec<Known> = c.prepare_cached("SELECT s.id,s.name,s.aliases,k.name,s.description FROM service_tags s LEFT JOIN tag_categories k ON k.id=s.category_id WHERE s.service=?1")?.query_map([e], |r| Ok(Known {
                 shapes: false, endpoint: e.clone(), service: crate::services::name(e).to_string(), id: r.get(0)?, name: r.get(1)?, aliases: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), category: r.get(3)?, description: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?;
             let at = c.prepare_cached("SELECT at FROM service_lists WHERE service=?1 AND what='tags'")?.query_row([e], |r| r.get(0)).optional()?;
@@ -437,6 +456,57 @@ fn known(a: &App) -> Result<(Vec<Known>, Vec<Listed>)> {
         Ok((all, listed))
     })
 }
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct TagLookUp { /** Other words to search for. By default uses links, then the tag's names */ words: Option<String> }
+
+#[derive(Serialize, ToSchema)]
+struct TagMatch {
+    #[serde(flatten)] tag: TheirTag,
+    aliases: Vec<String>,
+}
+
+/// Finds entries for one tag using the service's cached tag list, reading it if needed. At most 50
+#[utoipa::path(post, path = "/tags/{id}/look-up", tag = "Tags", params(("id" = i64, Path)), request_body = TagLookUp, responses((status = 200, body = Vec<TagMatch>)))]
+async fn look_up_tag(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<TagLookUp>) -> R<Json<Vec<TagMatch>>> {
+    who.must_edit()?;
+    blocking(move || {
+        let tag = found(load(&a, &who, id)?)?;
+        let words = b.words.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+        if words.as_ref().is_some_and(|s| s.chars().count() > 300) { return Err(bad("words", "At most 300 characters").into()); }
+        let mut clients = services::clients(&a)?;
+        if clients.is_empty() { return Err(Problem::new(StatusCode::CONFLICT, "no_service", "No service has a key yet. An administrator can add one under Settings, Metadata").into()); }
+        let links: Vec<(String, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='tag' AND item=?1")?
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
+        let has_link = |c: &services::Client| links.iter().any(|(endpoint, _)| endpoint == &c.endpoint);
+        let linked = words.is_none() && clients.iter().any(has_link);
+        if linked { clients.retain(has_link); }
+        let (mut entries, lists) = known(&a, &clients)?;
+        if lists.iter().any(|l| l.at.is_none()) {
+            let mut error = None;
+            for (client, _) in clients.iter().zip(lists).filter(|(_, l)| l.at.is_none()) {
+                if let Err(e) = lookup::read_tags(&a, client) { error = Some(e); }
+            }
+            (entries, _) = known(&a, &clients)?;
+            if let Some(e) = error.filter(|_| entries.is_empty()) {
+                return Err(Problem::new(StatusCode::BAD_GATEWAY, "service_down", e.to_string()).into());
+            }
+        }
+        let names: HashSet<String> = std::iter::once(&tag.card.name).chain(&tag.card.aliases).map(|s| key(s)).filter(|s| !s.is_empty()).collect();
+        let mut hits: Vec<_> = entries.into_iter().filter(|e| {
+            if linked { return links.iter().any(|(endpoint, id)| endpoint == &e.endpoint && id == &e.id); }
+            std::iter::once(&e.name).chain(&e.aliases).any(|s| match &words {
+                Some(w) => s.to_lowercase().contains(w),
+                None => names.contains(&key(s)),
+            })
+        }).collect();
+        // A short word is in very many names. Those that are just that word come first.
+        hits.sort_by_key(|e| words.as_ref().is_some_and(|w| !std::iter::once(&e.name).chain(&e.aliases).any(|s| s.to_lowercase() == *w)));
+        hits.truncate(50);
+        Ok(Json(hits.into_iter().map(|e| TagMatch { tag: e.theirs(), aliases: e.aliases }).collect()))
+    }).await
+}
 /// What may need tidying: tags that look the same or are one tag on StashDB, tags to link to it, unused ones, loops in the
 /// tree and the like. Only what you can see
 #[utoipa::path(get, path = "/tags/tidy", tag = "Tags", responses((status = 200, body = Tidy)))]
@@ -444,7 +514,7 @@ async fn tidy(State(a): S, who: Who) -> R<Json<Tidy>> {
     who.must_edit()?;
     blocking(move || {
         let all = a.db.read(|c| cards(&a, c, &who))?.tags;
-        let (theirs, services) = known(&a)?;
+        let (theirs, services) = known(&a, &services::clients(&a)?)?;
         let working = a.work.now.lock().unwrap().values().any(|n| n.kind == "categories");
         let by: HashMap<i64, &TagCard> = all.iter().map(|t| (t.id, t)).collect();
         // Their tags by name first, then by other names: a name says more.

@@ -1,6 +1,6 @@
 # Alcova product roadmap
 
-As of 27 December 2026, after 0.3.0. This is a sequence of outcomes, not a release commitment.
+As of 29 December 2026, after 0.3.0. This is a sequence of outcomes, not a release commitment.
 [Decisions](decisions.md) still govern scope. Check the [implemented API](v1/openapi.json) before relying on
 [planned endpoints](v1/api.md). Work in `server/`. The root apps, SDK and extension are [prototype evidence](prototype.md).
 
@@ -16,8 +16,8 @@ same field, nothing is overwritten: the person chooses. Nothing writes to Stash 
 | Order | What a user should be able to do | How far |
 |---|---|---|
 | Done | Browse, filter, play and repair a library, copy it from Stash and keep both in sync, and add plugins such as Auto Seek | In 0.3.0 |
-| Now | Leave Stash for good, and run plugins on a Windows or Mac computer | Leaving is being tried. Workers run on Linux |
-| Next | Get recommendations as in Curator, with matchups and Expand. Set Alcova up without a guide | The places for plugins are there. Setup has no guided path yet |
+| Now | Find details from the page itself, see which files can't be read, leave Stash for good, and run plugins on a Windows or Mac computer | The first two have issues. Leaving is being tried. Workers for Windows and Mac are in beta |
+| Next | Get recommendations as in Curator, with matchups and Expand | The places for plugins are there. A new server now walks you through setting it up |
 | Later | Find scenes by a picture, use dedicated phone and TV apps, and install plugins by others | Search by picture works for programs, without a page. Others' plugins wait for confinement |
 
 Performance and release quality apply throughout. Start measurements before changing loading or card layout.
@@ -26,13 +26,13 @@ Do not block unrelated work on an experiment. A negative result with measurement
 ## Next, in order
 
 1. **[H10](https://github.com/mrx-31415/alcova/issues/88) Move for good from Stash.** Copies the previews Alcova still shows from Stash's folder, then ends the
-   connection. The one-step move during setup, from Stash's database file, is a part of its own.
+   connection. The setup takes a library from Stash's database file too. Close it once someone moved that way.
 2. **Workers on Windows and Mac**, the rest of [X15](https://github.com/mrx-31415/alcova/issues/123). Try it on a real Windows computer. A second setup line on one
    computer silently replaces the first worker, and should warn.
 3. **Curator as a plugin**, from the trial in [X4](https://github.com/mrx-31415/alcova/issues/40): recommendation lanes, then matchups, Expand and insights.
    One plugin at a time. Interactive pages by plugins are being designed first.
-4. **[H3](https://github.com/mrx-31415/alcova/issues/19) Guided setup**, together with the one-step move. The draft [import wizard](https://github.com/mrx-31415/alcova/pull/77)
-   predates the Stash connection: take ideas from it, not its importer.
+4. **[H3](https://github.com/mrx-31415/alcova/issues/19) Guided setup** is there: account, folders or Stash, details, files, Auto Seek, look and a tour. See how it does for
+   someone new.
 5. **A page to search by picture.** The [index and its API](v1/visual-index.md) are there. Decide what the page is for first.
 
 ## Open issues
@@ -60,9 +60,9 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [X2](https://github.com/mrx-31415/alcova/issues/38) | A walkthrough for someone else who writes a plugin. The parts are described under `v1/plugin-*.md` |
 | [X3](https://github.com/mrx-31415/alcova/issues/39) | Installing from named sources and Alcova's own list are in ([#221](https://github.com/mrx-31415/alcova/pull/221), [#242](https://github.com/mrx-31415/alcova/pull/242)). Who may publish, and how a bad one is withdrawn, is open |
 | [X4](https://github.com/mrx-31415/alcova/issues/40) | See above |
-| [X7](https://github.com/mrx-31415/alcova/issues/43) | Whether point-and-click scrapers are worth it |
+| [X7](https://github.com/mrx-31415/alcova/issues/43) | Whether point-and-click scrapers are worth it, now with the browser extension connected to Alcova |
 | [X13](https://github.com/mrx-31415/alcova/issues/121), [X14](https://github.com/mrx-31415/alcova/issues/122) | One-line setup, delivery of plugins and updates work on Linux. [Workers](v1/workers.md) says what is left of each stage |
-| [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement, memory caps, Windows and Mac. Starting with the computer (Linux) and waking are in |
+| [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement, memory caps, and trying the beta for Windows and Mac. Starting with the computer (Linux) and waking are in |
 | **Clients and reviewing** | |
 | [X8](https://github.com/mrx-31415/alcova/issues/44), [X9](https://github.com/mrx-31415/alcova/issues/45) | Phone and TV apps. The web app has to fall short of something specific first |
 | [E1](https://github.com/mrx-31415/alcova/issues/84) | What to look for at each stop of the review tour |

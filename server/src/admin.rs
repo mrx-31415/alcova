@@ -21,7 +21,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(libraries, make_library)).routes(routes!(change_library, remove_library)).routes(routes!(add_folder)).routes(routes!(remove_folder)).routes(routes!(look_in_folder))
-        .routes(routes!(scans, start_scan)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
+        .routes(routes!(scans, start_scan)).routes(routes!(trying, try_scan)).routes(routes!(scan_tree)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
         .routes(routes!(settings, change_settings))
 }
 /// Apart from the others, because it must not be held back to be compressed.
@@ -168,7 +168,7 @@ async fn remove_folder(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCo
 #[into_params(parameter_in = Query)]
 struct InFolder { /** Leave it out for the beginning */ #[param(example = "/")] path: Option<String> }
 #[derive(Serialize, ToSchema)]
-struct Inside { path: String, /** The folder it is in */ up: Option<String>, /** Whole addresses */ folders: Vec<String>, /** Videos directly in it */ videos: usize }
+struct Inside { path: String, /** The folder it is in */ up: Option<String>, /** Whole addresses */ folders: Vec<String>, /** Videos directly in it */ videos: usize, /** Databases directly in it, such as Stash's. Whole addresses */ databases: Vec<String> }
 /// Look around in the folders of the computer Alcova runs on, to choose one
 #[utoipa::path(get, path = "/server/folders", tag = "Server", params(InFolder), responses((status = 200, body = Inside)))]
 async fn look_in_folder(who: Who, Query(q): Query<InFolder>) -> R<Json<Inside>> {
@@ -176,17 +176,20 @@ async fn look_in_folder(who: Who, Query(q): Query<InFolder>) -> R<Json<Inside>> 
     blocking(move || {
         let start = || if cfg!(windows) { ('A'..='Z').map(|d| format!("{d}:\\")).find(|d| std::path::Path::new(d).is_dir()).unwrap_or_default() } else { "/".into() };
         let p = scan::usable(&q.path.filter(|p| !p.is_empty()).unwrap_or_else(start)).map_err(|e| Problem::field("path", e.to_string()))?;
-        let (mut folders, mut videos) = (vec![], 0);
+        let (mut folders, mut databases, mut videos) = (vec![], vec![], 0);
         for e in std::fs::read_dir(&p).map_err(|_| Problem::field("path", "Alcova may not open this folder"))?.flatten().take(20_000) {
             let Ok(name) = e.file_name().into_string() else { continue };
-            if name.starts_with(['.', '$']) { continue; }
+            // Stash keeps its own things in a hidden folder.
+            if name.starts_with(['.', '$']) && name != ".stash" { continue; }
             if e.path().is_dir() { folders.push(e.path().to_string_lossy().into_owned()); }
             else if name.rsplit_once('.').is_some_and(|x| crate::media::VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) { videos += 1; }
+            else if crate::stash_find::is_database(&name) { databases.push(e.path().to_string_lossy().into_owned()); }
         }
+        databases.sort();
         folders.sort_by_key(|f| f.to_lowercase());
         // Windows has no folder that holds all disks.
         if cfg!(windows) && p.parent().is_none() { folders.extend(('A'..='Z').map(|d| format!("{d}:\\")).filter(|d| std::path::Path::new(d) != p && std::path::Path::new(d).is_dir())); }
-        Ok(Json(Inside { up: p.parent().map(|u| u.to_string_lossy().into_owned()), path: p.to_string_lossy().into_owned(), folders, videos }))
+        Ok(Json(Inside { up: p.parent().map(|u| u.to_string_lossy().into_owned()), path: p.to_string_lossy().into_owned(), folders, videos, databases }))
     }).await
 }
 
@@ -208,11 +211,57 @@ async fn scans(State(a): S, who: Who) -> R<Json<Vec<PastScan>>> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({}))]
+struct TryScan { /** Folders on the server, also ones that are in no library yet. Without them, those of all libraries */ folders: Option<Vec<String>> }
+#[derive(Serialize, ToSchema)]
+struct TriedScan { videos: usize, folders: usize, took_ms: i64, /** False if it was stopped after a minute, before it had seen everything */ whole: bool }
+#[derive(Serialize, ToSchema)]
+struct SoFar { videos: usize, folders: usize }
+/// The trial looks that run, by where the server keeps its data.
+static TRYING: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Arc<scan::Seen>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// How far a look that is being tried is. Null if none is
+#[utoipa::path(get, path = "/scans/try", tag = "Server", responses((status = 200, body = Option<SoFar>)))]
+async fn trying(State(a): S, who: Who) -> R<Json<Option<SoFar>>> {
+    who.must_administer()?;
+    Ok(Json(TRYING.lock().unwrap().get(&a.data).map(|s| SoFar { videos: s.videos.load(Relaxed), folders: s.folders.load(Relaxed) })))
+}
+/// The folders that were looked through as a whole since the server started, with where the videos are
+///
+/// It can be asked while a look goes on, and then shows how far it is. Looks that only check which folders changed don't count.
+#[utoipa::path(get, path = "/scans/tree", tag = "Server", responses((status = 200, body = Vec<crate::tree::ScanTree>)))]
+async fn scan_tree(State(a): S, who: Who) -> R<Json<Vec<crate::tree::ScanTree>>> {
+    who.must_administer()?;
+    blocking(move || Ok(Json(crate::tree::show(&a.work.trees)))).await
+}
+/// Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed
+#[utoipa::path(post, path = "/scans/try", tag = "Server", request_body = TryScan, responses((status = 200, body = TriedScan)))]
+async fn try_scan(State(a): S, who: Who, Json(b): Json<TryScan>) -> R<Json<TriedScan>> {
+    who.must_administer()?;
+    blocking(move || {
+        let folders: Vec<std::path::PathBuf> = match b.folders {
+            Some(f) => f.iter().map(|p| scan::usable(p).map_err(|e| Problem::field("folders", e.to_string()).into())).collect::<R<_>>()?,
+            None => a.db.read(|c| Ok(c.prepare("SELECT path FROM roots")?.query_map([], |r| Ok(r.get::<_, String>(0)?.into()))?.collect::<rusqlite::Result<_>>()?))?,
+        };
+        let began = std::time::Instant::now();
+        let seen = Arc::new(scan::Seen::default());
+        TRYING.lock().unwrap().insert(a.data.clone(), seen.clone());
+        let whole = scan::try_out(&folders, &scan::skips(&a.work.settings().skip), Duration::from_secs(60), &seen, &a.work.trees);
+        let took_ms = began.elapsed().as_millis() as i64;
+        // Another one may have begun meanwhile.
+        let mut all = TRYING.lock().unwrap();
+        if all.get(&a.data).is_some_and(|s| Arc::ptr_eq(s, &seen)) { all.remove(&a.data); }
+        Ok(Json(TriedScan { videos: seen.videos.load(Relaxed), folders: seen.folders.load(Relaxed), took_ms, whole: whole? }))
+    }).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({}))]
 struct StartScan {
     /// Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for
     path: Option<String>,
     /// Also when a large part of the library is gone, which otherwise changes nothing
     #[serde(default)] force: bool,
+    /// Only in folders that changed since the last time, as Alcova does by itself. Not with a path
+    #[serde(default)] quick: bool,
 }
 /// Look for new, changed and missing files now
 #[utoipa::path(post, path = "/scans", tag = "Server", request_body = StartScan, responses((status = 202, description = "It starts as soon as a running one is done")))]
@@ -231,7 +280,7 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
             }
             None => None,
         };
-        a.db.write(|c| work::add(c, &work::scan(&work::Scan { mode: if path.is_some() { Mode::Path } else { Mode::Full }, path, force: b.force }, 0)?))?;
+        a.db.write(|c| work::add(c, &work::scan(&work::Scan { mode: if path.is_some() { Mode::Path } else if b.quick { Mode::Quick } else { Mode::Full }, path, force: b.force }, 0)?))?;
         a.work.changed();
         Ok(StatusCode::ACCEPTED)
     }).await
@@ -246,12 +295,12 @@ struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** 
     /** The plugin that does it, and what */ by: Option<By>, /** The scene it is about */ scene: Option<i64>, /** The performer it is about */ performer: Option<i64>, /** The worker machine that does it */ machine: Option<String>, /** About how many seconds are left, once that can be said */ left: Option<i64> }
 /// Whose work it is, when a plugin does it.
 #[derive(Serialize, ToSchema, Clone)]
-pub struct By { pub plugin: String, pub name: String, /** `moments`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
+pub struct By { pub plugin: String, pub name: String, /** `moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
 #[derive(Serialize, ToSchema)]
-struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held> }
+struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held>, /** With `cant_start`: what is wrong, and when it is tried again */ #[serde(skip_serializing_if = "Option::is_none")] cant: Option<crate::holds::Stuck> }
 #[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep }
+pub enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep, /** Its program can't start where it runs, or isn't set up there. It is tried again by itself */ CantStart }
 pub fn held(c: &rusqlite::Connection, plugin: &str) -> Result<Option<Held>> {
     let row: Option<(String, String)> = c.prepare_cached("SELECT state,place FROM plugins WHERE id=?1")?.query_row([plugin], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     let Some((state, place)) = row else { return Ok(Some(Held::Off)) };
@@ -300,18 +349,18 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
             }
             // Apply the same library scope before aggregating or limiting rows.
             let libraries = who.viewer.libraries.as_ref().map(serde_json::to_string).transpose()?;
-            let visible = format!("WITH named AS (SELECT *,{} part,CASE WHEN kind='plugin' AND json_extract(options,'$.kind')='moments' THEN 'pictures' ELSE kind END alike FROM jobs), visible AS (SELECT j.*,f.name FROM named j
+            let visible = format!("WITH named AS (SELECT *,{} part,CASE WHEN kind='plugin' AND json_extract(options,'$.kind') IN ('moments','frame-embeddings') THEN 'pictures' ELSE kind END alike FROM jobs), visible AS (SELECT j.*,f.name FROM named j
                 LEFT JOIN files f ON f.id=CASE j.alike WHEN 'read' THEN j.item WHEN 'pictures' THEN (SELECT file_id FROM scenes WHERE id=j.item) END
                 LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id
                 WHERE ?1 IS NULL OR j.alike NOT IN ('read','pictures') OR r.library_id IN (SELECT value FROM json_each(?1)))", work::PART);
             // A scan planned for later, when files have been written, isn't something to wait for now.
-            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,part,count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY 1,2 ORDER BY kind DESC,2"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, only: r.get(1)?, count: r.get(2)?, done: 0, by: None, held: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,part,count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY 1,2 ORDER BY kind DESC,2"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, only: r.get(1)?, count: r.get(2)?, done: 0, by: None, held: None, cant: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             // What has ended counts too, so progress shows; a batch whose last ones are running has nothing waiting.
             let mut waiting = waiting;
             for ((kind, only), done) in a.work.batches.lock().unwrap().iter() {
-                match waiting.iter_mut().find(|w| &w.kind == kind && &w.only == only) { Some(w) => w.done = *done, None => waiting.push(Waiting { kind: kind.clone(), only: only.clone(), count: 0, done: *done, by: None, held: None }) }
+                match waiting.iter_mut().find(|w| &w.kind == kind && &w.only == only) { Some(w) => w.done = *done, None => waiting.push(Waiting { kind: kind.clone(), only: only.clone(), count: 0, done: *done, by: None, held: None, cant: None }) }
             }
-            for w in &mut waiting { w.by = by(&w.kind, w.only.as_deref()); if w.count > 0 && let Some(b) = &w.by { w.held = held(c, &b.plugin)?; } }
+            for w in &mut waiting { w.by = by(&w.kind, w.only.as_deref()); if w.count > 0 && let Some(b) = &w.by { w.held = crate::holds::held(&a, c, &b.plugin)?; if w.held == Some(Held::CantStart) { w.cant = crate::holds::stuck(&a, c, &b.plugin)?; } } }
             waiting.sort_by(|x, y| y.kind.cmp(&x.kind).then(x.only.cmp(&y.only)));
             let rows: Vec<(i64, String, Option<String>, i64, Option<String>, String)> = c.prepare_cached(&format!("{visible} SELECT id,kind,part,item,name,coalesce(error,'') FROM visible WHERE state='failed' ORDER BY id DESC LIMIT 100"))?
                 .query_map([&libraries], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;

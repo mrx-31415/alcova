@@ -223,6 +223,8 @@ fn keep(a: &App, plugin: &str, scene: i64, file: &str, p: &Profile, spacing: i64
     unused(a, profile, w.n)?;
     // Now and then, and what is kept already stays kept if it doesn't work.
     if w.new && let Err(e) = compact(a, profile, w.n) { tracing::warn!("vectors couldn't be put closer together: {e:#}"); }
+    // The file before it is full now. A search would make its codes too, but then someone waits for it.
+    if w.new && w.n > 1 && let Err(e) = crate::visual_fast::prepare(a, profile, p.dims) { tracing::warn!("the quick search couldn't be prepared: {e:#}"); }
     Ok(())
 }
 /// Replaced and deleted videos leave holes in the files. Moves what is left of a file that is less than three quarters

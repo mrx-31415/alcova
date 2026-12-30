@@ -4,6 +4,7 @@
   import { called, KINDS, may, more as extra, old, update, hasProgram } from './lib/plugins'
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
+  import PluginCant from './PluginCant.svelte'
   import PluginLabels from './PluginLabels.svelte'
   import PluginTrial from './PluginTrial.svelte'
   /** The plugins on this server: what each may do and what it made, newer versions, and more of them from the sources the server names. */
@@ -73,6 +74,7 @@
         {@render tile(p.name ?? p.id)}<span><b>{p.name ?? p.id}{#if p.version}<small>{p.version}</small>{/if}</b><small>{p.problem ? 'It can’t be used as it is' : p.state === 'waiting' ? 'This version asks for more than you allowed' : p.asks!.adds.map(a => KINDS[a] ?? a).join('. ')}</small></span>
         <i class="pstate {p.problem ? 'bad' : p.state}">{p.problem ? 'Problem' : p.state === 'on' ? 'On' : p.state === 'waiting' ? 'Needs your OK' : 'Off'}</i></button></h3>
       {#if bad != null}<div class="pnews" role="note"><p><b>This version was withdrawn</b>{#if bad}<small>{bad}</small>{/if}<small>{p.state === 'on' ? 'It runs until you turn it off or update it.' : 'It is off.'}</small></p>{#if p.state === 'on'}<button class="do" disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{/if}</div>{/if}
+      {#if p.cant}<PluginCant plugin={p.id} name={p.name ?? p.id} cant={p.cant} stays={p.asks?.adds.includes('recommendations')} after={read} />{/if}
       {#if up}{@const wants = p.state === 'on' ? extra(up.asks, p.granted) : []}<div class="pnews">
         <p><b>{up.name} {up.version} is here</b>{#if up.changes}<small>{up.changes}</small>{/if}{#if wants.length}<small class="new1">It asks for more: {wants.join('. ')}</small>{/if}</p>
         <button class="do main" disabled={busy} onclick={() => get(up, !!wants.length)}>{getting === p.id ? 'Updating' : wants.length ? 'Allow and update' : 'Update'}</button></div>{/if}
@@ -91,6 +93,7 @@
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={called(k)} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else if p.choices?.[k]}<label class="fld pick1"><select aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: e.currentTarget.value } as never })}>{#each p.choices[k] as c (c)}<option>{c}</option>{/each}</select></label>
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}
+          {#if p.state === 'on' && p.asks.adds.includes('better-picture')}<div class="lines"><div id="s-{p.id}..small"><span><b>Small photos and covers</b><small>Make many sharper at once, and look through them before anything changes. A single one is made from its performer’s or scene’s Edit window, and a selection can be made in the lists</small></span><a class="do" href="#/results/sharper">Open</a></div></div>{/if}
           {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div class="wrap1" id="s-{p.id}..who"><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
             <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
             <div id="s-{p.id}..most"><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}

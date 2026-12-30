@@ -82,6 +82,8 @@ pub struct Worker {
     /// Jobs that are over, so their late lines are told apart from lines about jobs that never were.
     ended: VecDeque<String>,
     started: VecDeque<Instant>,
+    /// Reads its stderr, until the program is gone.
+    hears: Option<std::thread::JoinHandle<()>>,
     /// The last lines of its stderr, cut short, for the log.
     pub stderr: Arc<Mutex<VecDeque<String>>>,
     pub starts: usize,
@@ -107,7 +109,7 @@ fn lines(mut from: impl Read, max: usize, mut each: impl FnMut(Vec<u8>, bool) ->
 impl Worker {
     /// `dir` is where the program starts. It gets no environment and no arguments but `args`.
     pub fn new(program: &Path, args: &[String], dir: &Path, limits: Limits) -> Worker {
-        Worker { program: program.into(), args: args.to_vec(), dir: dir.into(), limits, running: None, next: 1, ended: VecDeque::new(), started: VecDeque::new(),
+        Worker { program: program.into(), args: args.to_vec(), dir: dir.into(), limits, running: None, next: 1, ended: VecDeque::new(), started: VecDeque::new(), hears: None,
             stderr: Default::default(), starts: 0, used: Instant::now() }
     }
 
@@ -132,6 +134,13 @@ impl Worker {
     }
     /// Rests if it had nothing to do for this long.
     pub fn rest_after(&mut self, idle: Duration) { if self.running.is_some() && self.used.elapsed() >= idle { self.rest("it had nothing to do") } }
+
+    /// The last thing the program said on stderr since it started last.
+    pub fn last_words(&self) -> Option<String> {
+        // It may be gone before its last words were read.
+        for _ in 0..50 { if self.running.is_some() || self.hears.as_ref().is_none_or(|h| h.is_finished()) { break } std::thread::sleep(Duration::from_millis(10)); }
+        self.stderr.lock().unwrap().iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()).map(Into::into)
+    }
 
     #[cfg(test)]
     pub(crate) fn is_running(&self) -> bool { self.running.is_some() }
@@ -158,13 +167,14 @@ impl Worker {
             lines(out, max, |l, over| if over { let _ = tx.send(Event::TooLong); false } else { tx.send(Event::Line(String::from_utf8_lossy(&l).into_owned())).is_ok() });
             let _ = tx.send(Event::Closed);
         });
+        self.stderr.lock().unwrap().clear();
         let stderr = self.stderr.clone();
-        std::thread::spawn(move || lines(err, 1200, |l, _| {
+        self.hears = Some(std::thread::spawn(move || lines(err, 1200, |l, _| {
             let mut s = stderr.lock().unwrap();
             if s.len() >= 50 { s.pop_front(); }
             s.push_back(cut(&String::from_utf8_lossy(&l), 300));
             true
-        }));
+        })));
         #[cfg(windows)] let _together = crate::system::Together::with(&child);
         self.running = Some(Running { child, stdin, rx, #[cfg(windows)] _together });
         let until = now + self.limits.ready;

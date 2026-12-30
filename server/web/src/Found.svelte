@@ -73,7 +73,7 @@
   // Going through many scenes: what has a tick is added, the rest isn't proposed again, and the next scene is there.
   const w = $derived(walk.now && app.path[2] === 'found' && walk.now.ids.includes(scene) ? walk.now : null), waiting = $derived((f?.moments.length ?? 0) + (f?.tags.length ?? 0))
   // What it waits for, so someone knows whether to stay or to do something.
-  const HELD = { off: () => `${f!.plugin} is off, so this waits`, no_machine: () => `No machine is chosen to run ${f!.plugin}, so this waits`, asleep: () => `The machine that runs ${f!.plugin} is asleep or off, so this waits` }
+  const HELD = { off: () => `${f!.plugin} is off, so this waits`, no_machine: () => `No machine is chosen to run ${f!.plugin}, so this waits`, asleep: () => `The machine that runs ${f!.plugin} is asleep or off, so this waits`, cant_start: () => `${f!.plugin} can’t start, so this waits. Background work in Settings says why` }
   const waitsFor = $derived(!f ? '' : f.held ? HELD[f.held]() : f.paused ? 'Work in the background is paused, so this waits' : f.ahead ? `Waiting for ${f.ahead} other ${f.ahead === 1 ? 'scene' : 'scenes'}` : `Waiting for ${f.plugin} to start`)
   let stopping = $state(false), halted = $state(false)
   $effect(() => { if (!looking) stopping = false })

@@ -1,18 +1,24 @@
 <script lang="ts">
   import { api, Problem, type Schemas } from './lib/api'
+  import { lookScene, sceneTexts, sceneTitle } from './lib/find-details'
+  import { untrack } from 'svelte'
+  import { demo } from './lib/demo.svelte'
+  import { tried } from './lib/tour.svelte'
+  import { show } from './lib/way'
   import Icon from './Icon.svelte'
   import Match from './Match.svelte'
   import Photo from './Photo.svelte'
   import Picture from './Picture.svelte'
+  import Improve from './Improve.svelte'
   /** One scene's details, changed by hand or filled in from a database. Empty fields take what was found; where there is
    *  something already, what was found is only offered beside it. */
-  let { s, ask, done, close }: { s: Schemas['Scene']; ask: boolean; done: (e: Schemas['Edited']) => void; close: () => void } = $props()
+  let { s, better = $bindable(null), changed = async () => {}, ask, done, close }: { s: Schemas['Scene']; /** How its cover's sharper version stands, where a plugin makes one */ better?: Schemas['BetterOne'] | null; changed?: () => Promise<unknown>; ask: boolean; done: (e: Schemas['Edited']) => void; close: () => void } = $props()
   type Pick = Schemas['Pick']
   type Item = { pick: Pick; name: string; picture?: string | null; got?: string; fresh?: boolean }
   type Texts = 'title' | 'date' | 'code' | 'director' | 'details'
   const TEXTS: [Texts, string, boolean][] = [['title', 'Title', false], ['date', 'Released', false], ['details', 'About', true], ['code', 'Code', false], ['director', 'Director', false]]
   const start = () => ({
-    title: s.title === s.file?.path.split('/').pop()?.replace(/\.\w{2,4}$/, '') ? '' : s.title, date: s.date ?? '', code: s.code ?? '', director: s.director ?? '', details: s.details ?? '',
+    title: sceneTitle(s), date: s.date ?? '', code: s.code ?? '', director: s.director ?? '', details: s.details ?? '',
     studio: s.studio ? ({ pick: s.studio.id, name: s.studio.name } as Item) : null, performers: s.cast.map(p => ({ pick: p.id, name: p.name, picture: p.picture }) as Item),
     tags: s.tags.map(t => ({ pick: t.id, name: t.name }) as Item), links: [...s.links],
   })
@@ -20,17 +26,19 @@
   let v = $state(start()), got = $state<Partial<Record<Texts | 'studio', string>>>({}), offer = $state<Schemas['Candidate'] | null>(null), cover = $state(false)
   let found = $state<Schemas['Looked'] | null>(null), words = $state(''), looking = $state(false), saving = $state(false), wrong = $state(''), bad = $state('')
   let box = $state<HTMLDialogElement>()
-  $effect(() => { box?.showModal() })
+  $effect(() => { if (box) show(box, untrack(() => !!demo.edit)) })
+  // In help, whoever is added when nobody chose them.
+  $effect(() => { const p = demo.edit?.who; if (p) untrack(() => add('performers', { pick: p.id, name: p.name, picture: p.picture })) })
 
   async function look(w?: string) {
     looking = true; wrong = ''
-    try { found = await api.post<Schemas['Looked']>(`/scenes/${s.id}/look-up`, { apply: false, ...(w ? { words: w } : {}) }) } catch (e) { wrong = (e as Error).message } finally { looking = false }
+    try { found = await lookScene(s.id, w) } catch (e) { wrong = (e as Error).message } finally { looking = false }
   }
   const none = (x: unknown) => x == null || x === '' || (Array.isArray(x) && !x.length)
   /** Fills what is empty from a match, and keeps the rest of it to offer. */
   function take(m: Schemas['Candidate']) {
     offer = m; got = {}
-    const from = m.service, their: Record<Texts, string | null | undefined> = { title: m.title, date: m.date, code: m.more.code, director: m.more.director, details: m.more.details }
+    const from = m.service, their = sceneTexts(m)
     for (const [k] of TEXTS) if (none(v[k]) && their[k]) { v[k] = their[k]!; got[k] = from }
     const st = m.more.studio
     if (!v.studio && st) { v.studio = st.here ? { pick: st.here.id, name: st.here.name, got: from } : { pick: { found: st.id }, name: st.name, got: from, fresh: true }; got.studio = from }
@@ -47,9 +55,10 @@
   }
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const undoField = (k: Texts) => { v[k] = (was[k] ?? '') as string; delete got[k] }
-  const their = (k: Texts) => offer && ({ title: offer.title, date: offer.date, code: offer.more.code, director: offer.more.director, details: offer.more.details })[k]
+  const their = (k: Texts) => offer && sceneTexts(offer)[k]
 
   async function save() {
+    if (demo.edit) return tried()
     saving = true; wrong = bad = ''
     const b: Record<string, unknown> = {}
     for (const [k] of TEXTS) if ((v[k] ?? '') !== (was[k] ?? '')) b[k] = v[k] || null
@@ -94,7 +103,7 @@
     {#if found}<div class="cands">{#each found.matches as m (m.id)}<Match {m} label="Use this" use={() => take(m)} />{:else}<p class="mock">Nothing found. Try other words, or paste a link to the scene.</p>{/each}</div>{/if}
     {#if offer}<p class="mock got1"><Icon name="check" />Filled in what was empty from {offer.service}. Check it, then save.</p>{/if}
     <div class="epic is-scene"><span class="pic">{#if cover && offer}<img src="/api/v1/matches/{offer.id}/picture" alt="" />{:else if s.cover}<Picture hash={s.cover} sizes="200px" />{/if}</span>
-      <div>{#if cover && offer}<small>From {offer.service}</small><button class="lnk" type="button" onclick={() => (cover = false)}>Keep my own</button>{:else if offer?.has_picture}<button class="lnk" type="button" onclick={() => (cover = true)}>Use the picture from {offer.service}</button>{/if}</div></div>
+      <div>{#if cover && offer}<small>From {offer.service}</small><button class="lnk" type="button" onclick={() => (cover = false)}>Keep my own</button>{:else if offer?.has_picture}<button class="lnk" type="button" onclick={() => (cover = true)}>Use the picture from {offer.service}</button>{/if}{#if better && s.cover && !cover}<Improve bind:one={better} id={s.id} of="scene" place="edit" {changed} began={() => { if (JSON.stringify(v) === JSON.stringify(was)) close() }} />{/if}</div></div>
     {#each TEXTS as [k, name, long] (k)}{@const t = their(k)}
       <div class="ef" class:got={got[k]} class:wrong1={bad === k}><label for="e-{k}">{name}{#if got[k]}<small>From {got[k]}</small>{/if}</label>
         <div>{#if long}<textarea id="e-{k}" rows="4" bind:value={v[k]}></textarea>{:else}<input id="e-{k}" type="text" autocomplete="off" placeholder={k === 'date' ? 'YYYY-MM-DD' : ''} bind:value={v[k]} />{/if}
@@ -103,7 +112,7 @@
     <div class="ef" class:got={got.studio} class:wrong1={bad === 'studio'}><label for="e-studio">Studio{#if got.studio}<small>From {got.studio}</small>{/if}</label><div>{@render chips('studio', v.studio ? [v.studio] : [], true)}</div></div>
     <div class="ef" class:wrong1={bad === 'performers'}><label for="e-performers">Performers</label><div>{@render chips('performers', v.performers, false)}</div></div>
     <div class="ef" class:wrong1={bad === 'tags'}><label for="e-tags">Tags</label><div>{@render chips('tags', v.tags, false)}{#if offer?.other_tags}<small class="hint2">{offer.other_tags === 1 ? "1 tag you don't have is" : `${offer.other_tags} tags you don't have are`} left out</small>{/if}</div></div>
-    <div class="ef" class:wrong1={bad === 'links'}><label for="e-links">Links</label><div><div class="cf">{#each v.links as l, i (l)}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
+    <div class="ef" class:wrong1={bad === 'links'}><label for="e-links">Links</label><div><div class="cf">{#each v.links as l, i}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
       <input id="e-links" type="url" placeholder="Paste a link" autocomplete="off" bind:value={link} onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); const l = link.trim(); if (l && !v.links.includes(l)) v.links.push(l); link = '' } }} /></div></div></div>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>
