@@ -408,6 +408,27 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
 })
 
+test('the filter panel stays where it is when the lists above become shorter', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), four = side.locator('.seg').getByRole('button', { name: '4K', exact: true }), long = side.getByLabel('Length from', { exact: true }), chips = side.locator('.chips').first()
+  const boat = side.getByRole('button', { name: /^Boat/ }); await expect(boat).toBeVisible(); await long.click(); await long.fill('900'); await four.evaluate(b => b.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300)
+  const at = (await four.boundingBox())!; await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down(); await page.waitForTimeout(90); await page.mouse.up()
+  await expect(chips).toContainText('4K'); await expect(chips).toContainText('Length 900 min or more')
+  // Nothing fits, so the lists above have become much shorter by now. What was pressed is still there.
+  await expect(side.locator('h2 .n')).toHaveText('0'); await expect(boat).toHaveCount(0); await page.waitForTimeout(300)
+  expect(Math.abs((await four.boundingBox())!.y - at.y)).toBeLessThan(60)
+})
+
+test('what one moves to in the filter panel is never behind its heading', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), long = side.getByLabel('Length from', { exact: true }), four = side.locator('.seg').getByRole('button', { name: '4K', exact: true }); await expect(side.getByRole('button', { name: /^Boat/ })).toBeVisible()
+  // From below, so that it comes in at the top.
+  for (const [it, go] of [[long, () => long.evaluate((e: HTMLElement) => e.focus())], [four, () => four.scrollIntoViewIfNeeded()]] as const) {
+    await side.evaluate(s => { s.scrollTop = s.scrollHeight }); await page.waitForTimeout(300); await go(); await page.waitForTimeout(300)
+    expect((await it.boundingBox())!.y).toBeGreaterThanOrEqual(await side.locator('.top').first().evaluate(e => e.getBoundingClientRect().bottom) - 1)
+  }
+})
+
 for (const at of ['scenes', 'moments']) test(`circles that share nothing stand apart, on ${at}`, async ({ page }) => {
   await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), venn = why.getByRole('img', { name: /^How the parts overlap/ }), rings = venn.locator('.ring')
