@@ -30,6 +30,7 @@
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import { still } from './lib/still'
   import { forget, listen as warmLinks } from './lib/pages'
   import { timePages } from './lib/timing'
   import Door from './Door.svelte'
@@ -143,7 +144,7 @@
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if listed === 'studios'}<StudiosPanel total={studiosTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
+    <aside id="side" aria-label="Filters" use:still onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if listed === 'studios'}<StudiosPanel total={studiosTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
     <main id="main">
       <ReviewTour />
       <div hidden={here !== 'scenes'}><Scenes bind:total bind:why /></div>

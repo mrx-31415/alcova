@@ -408,6 +408,27 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
 })
 
+test('the filter panel stays where it is when the lists above become shorter', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), four = side.locator('.seg').getByRole('button', { name: '4K', exact: true }), long = side.getByLabel('Length from', { exact: true }), chips = side.locator('.chips').first()
+  const boat = side.getByRole('button', { name: /^Boat/ }); await expect(boat).toBeVisible(); await long.click(); await long.fill('900'); await four.evaluate(b => b.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300)
+  const at = (await four.boundingBox())!; await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down(); await page.waitForTimeout(90); await page.mouse.up()
+  await expect(chips).toContainText('4K'); await expect(chips).toContainText('Length 900 min or more')
+  // Nothing fits, so the lists above have become much shorter by now. What was pressed is still there.
+  await expect(side.locator('h2 .n')).toHaveText('0'); await expect(boat).toHaveCount(0); await page.waitForTimeout(300)
+  expect(Math.abs((await four.boundingBox())!.y - at.y)).toBeLessThan(60)
+})
+
+test('what one moves to in the filter panel is never behind its heading', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), long = side.getByLabel('Length from', { exact: true }), four = side.locator('.seg').getByRole('button', { name: '4K', exact: true }); await expect(side.getByRole('button', { name: /^Boat/ })).toBeVisible()
+  // From below, so that it comes in at the top.
+  for (const [it, go] of [[long, () => long.evaluate((e: HTMLElement) => e.focus())], [four, () => four.scrollIntoViewIfNeeded()]] as const) {
+    await side.evaluate(s => { s.scrollTop = s.scrollHeight }); await page.waitForTimeout(300); await go(); await page.waitForTimeout(300)
+    expect((await it.boundingBox())!.y).toBeGreaterThanOrEqual(await side.locator('.top').first().evaluate(e => e.getBoundingClientRect().bottom) - 1)
+  }
+})
+
 for (const at of ['scenes', 'moments']) test(`circles that share nothing stand apart, on ${at}`, async ({ page }) => {
   await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), venn = why.getByRole('img', { name: /^How the parts overlap/ }), rings = venn.locator('.ring')
@@ -430,6 +451,33 @@ for (const at of ['scenes', 'moments']) test(`circles that share nothing stand a
   await put('Year from', ''); await side.getByLabel('Not watched yet', { exact: true }).last().uncheck()
   await put('Length from', '20'); await expect(venn.locator('text.main')).toHaveText(n(await count(four, { field: 'duration', op: 'gte', value: 1200 }))); expect(await gap()).toBeLessThan(0)
   await noSideScroll(page)
+})
+
+test('what each part does is asked for again when a count got lost', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), numbers = side.locator('.why .venn text.n1'), long = side.getByLabel('Length from', { exact: true })
+  await long.fill('20'); await long.press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await expect(side.getByRole('button', { name: 'See what each part does…' })).toBeVisible()
+  let lost = 0
+  await page.route('**/api/v1/scenes/query', route => (route.request().postDataJSON().limit === 0 && lost < 2 ? (lost++, route.abort()) : route.continue()))
+  await side.getByRole('button', { name: 'See what each part does…' }).click(); await expect(numbers).toHaveCount(3); expect(lost).toBe(2)
+  // One the server can't use is asked once: it says why, and leaves it.
+  let wrong = 0; await page.unroute('**/api/v1/scenes/query')
+  await page.route('**/api/v1/scenes/query', route => (wrong++, route.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Not like this', field: null } } })))
+  await long.fill('21'); await long.press('Tab'); await expect(side.locator('.why .wsay')).toContainText('Not like this'); await page.waitForTimeout(700); const n = wrong; await page.waitForTimeout(1500); expect(wrong).toBe(n)
+})
+
+test('a database that is dragged to another place stays there while the page reads its lists', async ({ page }) => {
+  // While scenes are linked, the page reads its lists every two seconds. The answer still has the order from before.
+  let order = ['https://one.example/graphql', 'https://two.example/graphql'], read = 0; const sent: string[][] = []
+  const known = (endpoint: string, i: number) => ({ endpoint, name: ['One', 'Two'][+endpoint.includes('two')], account: null, has_key: true, unlinked: 5, linked: null, linking: i ? null : { done: 1, of: 5 } })
+  await page.route(/\/api\/v1\/services$/, route => { read++; return route.fulfill({ json: order.map(known) }) })
+  await page.route(/\/api\/v1\/services\/order$/, route => { order = route.request().postDataJSON().endpoints; sent.push(order); return route.fulfill({ status: 204 }) })
+  await page.goto('/#/settings/metadata')
+  const rows = page.locator('.keys1 [data-keyed] b'), grips = page.locator('.keys1 .grip'); await expect(rows).toHaveText(['One', 'Two']); await grips.nth(1).scrollIntoViewIfNeeded(); await page.waitForTimeout(300)
+  const from = (await grips.nth(1).boundingBox())!, to = (await grips.nth(0).boundingBox())!, was = read
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(to.x + to.width / 2, to.y + 4, { steps: 5 }); await expect(rows).toHaveText(['Two', 'One'])
+  await expect.poll(() => read, { timeout: 10_000 }).toBeGreaterThan(was + 1); await expect(rows).toHaveText(['Two', 'One']); await page.mouse.up()
+  await expect.poll(() => sent).toEqual([['https://two.example/graphql', 'https://one.example/graphql']]); await expect(rows).toHaveText(['Two', 'One'])
 })
 
 for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whether any, all or none of it has to fit, on ${at}`, async ({ page }) => {
