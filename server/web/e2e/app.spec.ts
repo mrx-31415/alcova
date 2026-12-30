@@ -453,6 +453,19 @@ for (const at of ['scenes', 'moments']) test(`circles that share nothing stand a
   await noSideScroll(page)
 })
 
+test('what each part does is asked for again when a count got lost', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), numbers = side.locator('.why .venn text.n1'), long = side.getByLabel('Length from', { exact: true })
+  await long.fill('20'); await long.press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await expect(side.getByRole('button', { name: 'See what each part does…' })).toBeVisible()
+  let lost = 0
+  await page.route('**/api/v1/scenes/query', route => (route.request().postDataJSON().limit === 0 && lost < 2 ? (lost++, route.abort()) : route.continue()))
+  await side.getByRole('button', { name: 'See what each part does…' }).click(); await expect(numbers).toHaveCount(3); expect(lost).toBe(2)
+  // One the server can't use is asked once: it says why, and leaves it.
+  let wrong = 0; await page.unroute('**/api/v1/scenes/query')
+  await page.route('**/api/v1/scenes/query', route => (wrong++, route.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Not like this', field: null } } })))
+  await long.fill('21'); await long.press('Tab'); await expect(side.locator('.why .wsay')).toContainText('Not like this'); await page.waitForTimeout(700); const n = wrong; await page.waitForTimeout(1500); expect(wrong).toBe(n)
+})
+
 for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whether any, all or none of it has to fit, on ${at}`, async ({ page }) => {
   await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), drawing = why.getByRole('img', { name: /^The parts of the group/ }), group = side.locator('.grp')
