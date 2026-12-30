@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How many photos and covers are small, being made sharper, and waiting for an answer */
+        /** How many photos and covers are small, being made sharper, and made sharper */
         get: operations["overview"];
         put?: never;
         post?: never;
@@ -28,10 +28,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The sharper pictures that wait to be kept or left out, the first made first */
+        /** The pictures that a sharper one was made of, the last made first */
         get: operations["waiting"];
         put?: never;
-        /** Makes sharper pictures. They wait to be kept, and nothing changes until then */
+        /** Makes sharper pictures. Each is used as soon as it is made, and the original is kept: all asked for at once is one change that can be undone */
         post: operations["make"];
         /** Makes no more of those that wait for their turn. What is made already stays to be judged */
         delete: operations["stop"];
@@ -49,7 +49,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keeps sharper pictures, or leaves them out */
+        /** Uses sharper pictures that aren't in use, or throws them away */
         post: operations["answer"];
         delete?: never;
         options?: never;
@@ -98,7 +98,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A sharper picture that waits for an answer */
+        /** A sharper picture */
         get: operations["picture"];
         put?: never;
         post?: never;
@@ -3633,9 +3633,9 @@ export interface components {
             room: number;
         };
         BetterAnswer: {
-            /** @description These become the photo or cover */
+            /** @description The sharper one becomes the photo or cover */
             keep?: number[];
-            /** @description These stay as they are, and aren't offered again */
+            /** @description The original stays, and the sharper one is thrown away */
             leave?: number[];
         };
         /**
@@ -3647,8 +3647,10 @@ export interface components {
          *     }
          */
         BetterAsk: {
-            /** @description Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone */
+            /** @description Also those that were made before. What is in use stays until the new one is there */
             again?: boolean;
+            /** @description Of those that were made before, only the ones made with other settings or another version of the plugin */
+            changed?: boolean;
             /** @description Only say how many, and make nothing */
             count?: boolean;
             /** @description These, of any size. At most 20,000 */
@@ -3661,14 +3663,14 @@ export interface components {
         BetterCounts: {
             /**
              * Format: int64
+             * @description A sharper one was made, whether it is in use or not
+             */
+            made: number;
+            /**
+             * Format: int64
              * @description Being made, or waiting for it
              */
             making: number;
-            /**
-             * Format: int64
-             * @description Made, and waiting to be kept or left out
-             */
-            ready: number;
             /**
              * Format: int64
              * @description With a small picture, and nothing made from it yet
@@ -3688,12 +3690,16 @@ export interface components {
             total: number;
         };
         BetterOne: {
+            /** @description The plugin or its settings changed since: made again, it could come out different */
+            changed: boolean;
             /**
              * @description What the plugin says it is doing
              * @example Waiting for room on the graphics card
              */
             note?: string | null;
-            /** @description The sharper one, when it is ready */
+            /** @description The original it was made from, for `/pictures/{hash}` */
+            original?: string | null;
+            /** @description The sharper one, if there is one */
             src?: string | null;
             state: components["schemas"]["BetterState"];
             /**
@@ -3715,7 +3721,7 @@ export interface components {
             /** @description What those being made wait for, if more than their turn */
             waits?: string | null;
         };
-        /** @description A sharper picture that waits to be kept or left out. */
+        /** @description A picture that a sharper one was made of. One of the two is in use. */
         BetterPicture: {
             /** Format: int64 */
             height: number;
@@ -3723,21 +3729,23 @@ export interface components {
             id: number;
             /** @description The performer's name or the scene's title */
             name?: string | null;
-            /** @description The picture now, for `/pictures/{hash}` */
+            /** @description The original, for `/pictures/{hash}` */
             picture: string;
             /**
              * @description The sharper one
              * @example /api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6
              */
             src: string;
+            /** @description Whether the sharper one is in use */
+            used: boolean;
             /** Format: int64 */
             width: number;
         };
         BetterQueued: {
-            /** @description How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again */
+            /** @description How many were made before. Passed over, unless asked for again */
             before: number;
-            /** @description How many of those were kept */
-            kept: number;
+            /** @description How many of those with other settings or another version of the plugin */
+            changed: number;
             /** @description How many are made, or would be */
             queued: number;
             /** @description How many of those are smaller than 700 pixels */
@@ -4843,6 +4851,11 @@ export interface components {
              */
             seconds: number;
         };
+        /**
+         * @description Which new pictures are made sharper without being asked for
+         * @enum {string}
+         */
+        Fresh: "no" | "small" | "all";
         GaveTags: {
             /** @description Moments added before, without a tag, for these words */
             before: number;
@@ -7421,8 +7434,28 @@ export interface components {
         };
         /** @description Which performers get clips and in which order they are made, chosen like on the Performers page. */
         Selection: {
+            /**
+             * @description For a plugin that makes pictures sharper: which covers it does by itself, of those that come or change from now on
+             * @default no
+             */
+            covers: components["schemas"]["Fresh"];
+            /**
+             * Format: int64
+             * @description Since when it does covers. Alcova sets this
+             */
+            readonly covers_since?: number | null;
             /** @description At most this many, from the start of that order */
             limit?: number | null;
+            /**
+             * @description The same for photos of performers
+             * @default no
+             */
+            photos: components["schemas"]["Fresh"];
+            /**
+             * Format: int64
+             * @description Since when it does photos. Alcova sets this
+             */
+            readonly photos_since?: number | null;
             /**
              * @description Which performers, and in which order. `my.` fields, such as favourites, mean the administrator who chose it
              * @default {
@@ -8923,6 +8956,8 @@ export interface operations {
             query?: {
                 /** @description At most this many, 1 to 200 */
                 limit?: number | null;
+                /** @description Pass over this many */
+                offset?: number | null;
             };
             header?: never;
             path: {

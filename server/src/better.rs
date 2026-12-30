@@ -1,14 +1,14 @@
-//! Sharper photos and covers, made by a plugin from small ones (docs/v1/plugin-media.md). What it made waits until someone
-//! keeps it. Keeping is a change like any other, so it can be undone, and the original stays where pictures are kept.
+//! Sharper photos and covers, made by a plugin (docs/v1/plugin-media.md). What it made is used right away, as a change like
+//! any other, so it can be undone. The original stays where pictures are kept, and each can go back and forth between the two.
 //!
 //! They are in `plugin_media`: `photo` is the picture it was made from and `hash` the one made. An empty `hash` says
-//! there is nothing to offer for that picture: the plugin had nothing, or someone left it out.
+//! there is nothing to offer for that picture: the plugin had nothing, or someone threw it away.
 use crate::api::{S, blocking, found};
 use crate::auth::Who;
 use crate::db::now;
 use crate::index::Viewer;
 use crate::performers::PeopleQuery;
-use crate::plugins::{self, Input, Prepared, folder, kind_plugin, plain_name, working};
+use crate::plugins::{self, Fresh, Input, Prepared, folder, kind_plugin, plain_name, working};
 use crate::problem::{Json, Path, Problem, Query, R};
 use crate::scenes::SceneQuery;
 use crate::{App, lookup, pictures, work};
@@ -49,22 +49,54 @@ impl Of {
 
 // The plugin's side ---------------------------------------------------------------------------
 
-fn options(plugin: &str, of: Of) -> Value { json!({"plugin": plugin, "kind": KIND, "of": of.name()}) }
+/// `by` and `at`: who asked for it and when, which makes all that was asked for at once one change.
+fn options(plugin: &str, of: Of, by: i64, at: i64, many: bool) -> Value { json!({"plugin": plugin, "kind": KIND, "of": of.name(), "by": by, "at": at, "many": many}) }
+/// What the change is called that new pictures come in with by themselves.
+const ITSELF: &str = "New pictures made sharper";
+/// Those that come in within this time are one change.
+const TOGETHER_S: i64 = 12 * 3600;
+/// After all that anyone waits for. A new cover may be followed by a better one from a service, so it waits a moment.
+const NEW: i64 = 5;
+const SETTLED_S: i64 = 120;
+/// Asks for the covers and photos that came or changed since this was turned on, and that nothing was made from yet.
+pub fn by_itself(a: &App, plugin: &str, who: &Who, s: &plugins::Selection) -> Result<usize> {
+    let mut asked = 0;
+    for (of, which, since) in [(Of::Scene, s.covers, s.covers_since), (Of::Performer, s.photos, s.photos_since)] {
+        let Some(since) = since.filter(|_| which != Fresh::No) else { continue };
+        let (table, column, _) = of.table();
+        // A picture whose size isn't known yet comes with a later pass, and so does one that is only just there.
+        let least = if which == Fresh::Small { SMALL } else { i64::MAX };
+        let ids: Vec<i64> = a.db.read(|c| {
+            let ids: HashSet<i64> = c.prepare_cached(&format!("SELECT t.id FROM sources s JOIN {table} t ON t.id=s.item JOIN pictures x ON x.hash=t.{column}
+                WHERE s.kind=?1 AND s.field='{column}' AND s.at BETWEEN ?2 AND ?3 AND x.width>0 AND max(x.width,x.height)<?4
+                AND NOT EXISTS (SELECT 1 FROM plugin_media m WHERE m.item_kind=?1 AND m.item_id=t.id AND m.kind='{KIND}' AND t.{column} IN (m.photo,m.hash))
+                AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind='plugin' AND j.item=t.id AND (j.state<>'failed' OR j.created_at>=s.at) AND json_extract(j.options,'$.kind')='{KIND}' AND json_extract(j.options,'$.of')=?1)"))?
+                .query_map(params![of.name(), since, now() - SETTLED_S, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok(of.seen(a, c, &who.viewer, &ids).into_iter().collect())
+        })?;
+        if ids.is_empty() { continue }
+        let options = json!({"plugin": plugin, "kind": KIND, "of": of.name(), "by": who.id, "itself": true});
+        a.db.write(|c| { for i in &ids { work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options.clone(), priority: NEW, delay_s: 0 })?; } Ok(()) })?;
+        asked += ids.len();
+    }
+    if asked > 0 { a.work.changed(); }
+    Ok(asked)
+}
 fn of(options: &Value) -> Result<Of> { Ok(serde_json::from_value(options["of"].clone())?) }
 
 pub fn job(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
     let (id, of) = (kind_plugin(options), of(options)?);
     let Some((m, base, settings)) = working(a, &id, KIND)? else { return Ok(None) };
     let (table, column, _) = of.table();
-    let photo: Option<String> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {column} FROM {table} WHERE id=?1"))?.query_row([item], |r| r.get(0)).optional()?.flatten()))?;
+    // Made again, it is made from the original, never from what was made of it.
+    let photo: Option<String> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT coalesce(m.photo,t.{column}) FROM {table} t LEFT JOIN plugin_media m ON m.item_kind=?2 AND m.item_id=t.id AND m.kind='{KIND}' AND m.hash=t.{column} WHERE t.id=?1"))?.query_row(params![item, of.name()], |r| r.get(0)).optional()?.flatten()))?;
     let Some(photo) = photo else { return Ok(None) };
-    if a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 AND photo=?4")?.exists(params![of.name(), item, KIND, photo])?))? { return Ok(None) }
     let Some(path) = pictures::original(a, &photo) else { return Ok(None) };
     let size = pictures::measure(&path)?;
     let bytes = std::fs::metadata(&path)?.len();
     let fields = json!({"kind": KIND, "picture_hash": photo}).as_object().cloned().unwrap_or_default();
     let files = vec![Input { name: "picture".into(), path, hash: photo.clone(), bytes }];
-    Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx: json!({"photo": photo, "base": base, "of": of.name(), "size": [size.0, size.1]}) }))
+    Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx: json!({"photo": photo, "base": base, "of": of.name(), "size": [size.0, size.1], "by": options["by"], "at": options["at"], "many": options["many"], "itself": options["itself"]}) }))
 }
 
 pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
@@ -74,7 +106,10 @@ pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &s
         c.execute("INSERT OR REPLACE INTO plugin_media VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0,?12)", params![of.name(), item, id, KIND, photo, base, hash, kind, bytes as i64, w, h, now()])?;
         Ok(())
     });
-    if result["media"].is_null() { return put("", "", 0, (0, 0)) }
+    let (table, column, _) = of.table();
+    // What was made of the same picture before, and whether that is in use.
+    let old: Option<(String, String, bool)> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT m.plugin,m.hash,m.hash=t.{column} FROM plugin_media m JOIN {table} t ON t.id=m.item_id WHERE m.item_kind=?1 AND m.item_id=?2 AND m.kind='{KIND}' AND m.hash<>''"))?.query_row(params![of.name(), item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
+    if result["media"].is_null() { return if old.is_some_and(|o| o.2) { Ok(()) } else { put("", "", 0, (0, 0)) } }
     let name = result["media"]["file"].as_str().filter(|n| plain_name(n)).ok_or_else(|| anyhow!("Its result named no file in its folder"))?;
     let file = dir.join(name);
     let bytes = std::fs::metadata(&file).map_err(|_| anyhow!("The file {name} it named isn't there"))?.len();
@@ -89,7 +124,28 @@ pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &s
     std::fs::create_dir_all(to.parent().ok_or_else(|| anyhow!("no folder"))?)?;
     std::fs::write(to.with_extension("part"), &made)?;
     std::fs::rename(to.with_extension("part"), &to)?;
-    put(&hash, kind, bytes, (w, h))
+    put(&hash, kind, bytes, (w, h))?;
+    // It is used right away. The original stays, and comes back with one press.
+    if let Some(by) = ctx["by"].as_i64() {
+        let new = pictures::Kept::new(a, &made)?;
+        let set = a.db.write(|c| {
+            new.note(c)?;
+            let now: Option<String> = c.query_row(&format!("SELECT {column} FROM {table} WHERE id=?1"), [item], |r| r.get(0)).optional()?.flatten();
+            // Someone may have chosen another meanwhile: that stays.
+            let ours = old.as_ref().is_some_and(|o| o.2 && now.as_deref() == Some(&o.1));
+            if !ours && now.as_deref() != Some(photo) { return Ok(false) }
+            // Undone, it goes back to the original and not to the one made before.
+            if ours { c.execute(&format!("UPDATE {table} SET {column}=?2 WHERE id=?1"), params![item, photo])?; }
+            Ok(true)
+        })?;
+        let (what, at) = if ctx["itself"] == true {
+            let last: Option<i64> = a.db.read(|c| Ok(c.prepare_cached("SELECT at FROM runs WHERE person_id=?1 AND what=?2 AND undone_at IS NULL AND at>?3 ORDER BY id DESC LIMIT 1")?.query_row(params![by, ITSELF, now() - TOGETHER_S], |r| r.get(0)).optional()?))?;
+            (ITSELF, Some(last.unwrap_or_else(now)))
+        } else { (if ctx["many"] == true { "Sharper pictures" } else { "Sharper picture" }, ctx["at"].as_i64()) };
+        if set { change(a, by, of, what, &[(item, new.hash.clone())], at)?; }
+    }
+    if let Some((plugin, before, _)) = old.filter(|o| o.1 != hash) && !a.db.read(|c| Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM plugin_media WHERE plugin=?1 AND hash=?2)", [&plugin, &before], |r| r.get::<_, bool>(0))?))? { let _ = std::fs::remove_file(file_of(a, &plugin, &before)); }
+    Ok(())
 }
 fn file_of(a: &App, plugin: &str, hash: &str) -> std::path::PathBuf { folder(a, plugin).join("media").join(&hash[..2]).join(format!("{hash}.picture")) }
 
@@ -110,20 +166,21 @@ fn queued(c: &Connection, of: Of) -> Result<HashSet<i64>> {
     Ok(c.prepare_cached("SELECT item FROM jobs WHERE kind='plugin' AND state IN ('waiting','running') AND json_extract(options,'$.kind')=?1 AND json_extract(options,'$.of')=?2")?.query_map([KIND, of.name()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// A sharper picture that waits to be kept or left out.
+/// A picture that a sharper one was made of. One of the two is in use.
 #[derive(Serialize, ToSchema)]
 pub struct BetterPicture {
     pub id: i64, /** The performer's name or the scene's title */ pub name: Option<String>,
-    /** The picture now, for `/pictures/{hash}` */ pub picture: String,
+    /** The original, for `/pictures/{hash}` */ pub picture: String,
     /** The sharper one */ #[schema(example = "/api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6")] pub src: String,
-    pub width: i64, pub height: i64,
+    pub width: i64, pub height: i64, /** Whether the sharper one is in use */ pub used: bool,
 }
-fn ready(a: &App, c: &Connection, who: &Viewer, of: Of) -> Result<Vec<BetterPicture>> {
+/// The last made first.
+fn all_made(a: &App, c: &Connection, who: &Viewer, of: Of) -> Result<Vec<BetterPicture>> {
     let (table, column, name) = of.table();
-    let all: Vec<BetterPicture> = c.prepare_cached(&format!("SELECT t.id,t.{name},t.{column},m.hash,m.width,m.height FROM plugin_media m JOIN {table} t ON t.id=m.item_id AND t.{column}=m.photo
-        WHERE m.item_kind=?1 AND m.kind='{KIND}' AND m.hash<>'' ORDER BY m.made_at,t.id"))?.query_map([of.name()], |r| {
+    let all: Vec<BetterPicture> = c.prepare_cached(&format!("SELECT t.id,t.{name},m.photo,m.hash,m.width,m.height,t.{column}=m.hash FROM plugin_media m JOIN {table} t ON t.id=m.item_id AND t.{column} IN (m.photo,m.hash)
+        WHERE m.item_kind=?1 AND m.kind='{KIND}' AND m.hash<>'' ORDER BY m.made_at DESC,t.id DESC"))?.query_map([of.name()], |r| {
             let (id, hash): (i64, String) = (r.get(0)?, r.get(3)?);
-            Ok(BetterPicture { id, name: r.get(1)?, picture: r.get(2)?, src: format!("/api/v1/better-pictures/{}/{id}/{hash}", of.name()), width: r.get(4)?, height: r.get(5)? })
+            Ok(BetterPicture { id, name: r.get(1)?, picture: r.get(2)?, src: format!("/api/v1/better-pictures/{}/{id}/{hash}", of.name()), width: r.get(4)?, height: r.get(5)?, used: r.get(6)? })
         })?.collect::<rusqlite::Result<_>>()?;
     let seen = of.seen(a, c, who, &all.iter().map(|b| b.id).collect());
     Ok(all.into_iter().filter(|b| seen.contains(&b.id)).collect())
@@ -132,7 +189,7 @@ fn ready(a: &App, c: &Connection, who: &Viewer, of: Of) -> Result<Vec<BetterPict
 // Requests -------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-pub struct BetterCounts { /** With a small picture, and nothing made from it yet */ pub small: i64, /** Being made, or waiting for it */ pub making: i64, /** Made, and waiting to be kept or left out */ pub ready: i64 }
+pub struct BetterCounts { /** With a small picture, and nothing made from it yet */ pub small: i64, /** Being made, or waiting for it */ pub making: i64, /** A sharper one was made, whether it is in use or not */ pub made: i64 }
 #[derive(Serialize, ToSchema)]
 pub struct BetterOverview {
     /** The plugin that makes them. Without one that is on there is nothing to do */ pub by: Option<String>,
@@ -140,7 +197,7 @@ pub struct BetterOverview {
     /** Pictures waiting for the background size check */ pub unknown: i64,
     /** What those being made wait for, if more than their turn */ pub waits: Option<String>,
 }
-/// How many photos and covers are small, being made sharper, and waiting for an answer
+/// How many photos and covers are small, being made sharper, and made sharper
 #[utoipa::path(get, path = "/better-pictures", tag = "Better pictures", responses((status = 200, body = BetterOverview)))]
 async fn overview(State(a): S, who: Who) -> R<Json<BetterOverview>> {
     who.must_edit()?;
@@ -150,7 +207,7 @@ async fn overview(State(a): S, who: Who) -> R<Json<BetterOverview>> {
         a.db.read(|c| {
             let count = |of: Of| -> Result<BetterCounts> {
                 let now = queued(c, of)?;
-                Ok(BetterCounts { small: small(&a, c, &who.viewer, of)?.iter().filter(|i| !now.contains(i)).count() as i64, making: of.seen(&a, c, &who.viewer, &now).len() as i64, ready: ready(&a, c, &who.viewer, of)?.len() as i64 })
+                Ok(BetterCounts { small: small(&a, c, &who.viewer, of)?.iter().filter(|i| !now.contains(i)).count() as i64, making: of.seen(&a, c, &who.viewer, &now).len() as i64, made: all_made(&a, c, &who.viewer, of)?.len() as i64 })
             };
             let (performers, scenes) = (count(Of::Performer)?, count(Of::Scene)?);
             let waits = match &maker { Some(m) if performers.making + scenes.making > 0 => waits(c, &m.plugin)?, _ => None };
@@ -160,17 +217,17 @@ async fn overview(State(a): S, who: Who) -> R<Json<BetterOverview>> {
 }
 
 #[derive(Deserialize, IntoParams)]
-struct Most { /** At most this many, 1 to 200 */ limit: Option<usize> }
+struct Most { /** At most this many, 1 to 200 */ limit: Option<usize>, /** Pass over this many */ offset: Option<usize> }
 #[derive(Serialize, ToSchema)]
 pub struct BetterList { pub items: Vec<BetterPicture>, pub total: usize }
-/// The sharper pictures that wait to be kept or left out, the first made first
+/// The pictures that a sharper one was made of, the last made first
 #[utoipa::path(get, path = "/better-pictures/{of}", tag = "Better pictures", params(("of" = inline(Of), Path), Most), responses((status = 200, body = BetterList)))]
 async fn waiting(State(a): S, who: Who, Path(of): Path<Of>, Query(q): Query<Most>) -> R<Json<BetterList>> {
     who.must_edit()?;
     blocking(move || a.db.read(|c| {
-        let mut items = ready(&a, c, &who.viewer, of)?;
+        let items = all_made(&a, c, &who.viewer, of)?;
         let total = items.len();
-        items.truncate(q.limit.unwrap_or(60).clamp(1, 200));
+        let items = items.into_iter().skip(q.offset.unwrap_or(0)).take(q.limit.unwrap_or(60).clamp(1, 200)).collect();
         Ok(Json(BetterList { items, total }))
     })).await
 }
@@ -184,12 +241,13 @@ pub struct BetterAsk {
     /** For covers: everything this finds, as for `/scenes/query`. `offset` and `limit` don't count */ #[serde(default)] pub scenes: Option<SceneQuery>,
     /** For photos: everyone this lists, as for `/performers/query` */ #[serde(default)] pub performers: Option<PeopleQuery>,
     /** Only those smaller than 700 pixels */ #[serde(default)] pub small: bool,
-    /** Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone */ #[serde(default)] pub again: bool,
+    /** Also those that were made before. What is in use stays until the new one is there */ #[serde(default)] pub again: bool,
+    /** Of those that were made before, only the ones made with other settings or another version of the plugin */ #[serde(default)] pub changed: bool,
     /** Only say how many, and make nothing */ #[serde(default)] pub count: bool,
 }
 #[derive(Serialize, ToSchema)]
-pub struct BetterQueued { /** How many are made, or would be */ pub queued: usize, /** How many of those are smaller than 700 pixels */ pub small: usize, /** How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again */ pub before: usize, /** How many of those were kept */ pub kept: usize, /** Passed over: they have no picture */ pub without: usize }
-/// Makes sharper pictures. They wait to be kept, and nothing changes until then
+pub struct BetterQueued { /** How many are made, or would be */ pub queued: usize, /** How many of those are smaller than 700 pixels */ pub small: usize, /** How many were made before. Passed over, unless asked for again */ pub before: usize, /** How many of those with other settings or another version of the plugin */ pub changed: usize, /** Passed over: they have no picture */ pub without: usize }
+/// Makes sharper pictures. Each is used as soon as it is made, and the original is kept: all asked for at once is one change that can be undone
 #[utoipa::path(post, path = "/better-pictures/{of}", tag = "Better pictures", params(("of" = inline(Of), Path)), request_body = BetterAsk, responses((status = 200, body = BetterQueued)))]
 async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk>) -> R<Json<BetterQueued>> {
     who.must_edit()?;
@@ -204,48 +262,40 @@ async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk
             _ => a.db.read(|c| small(&a, c, &who.viewer, of))?,
         };
         let (table, column, _) = of.table();
-        // Of each with a picture: the longest side of its original, whether something was made of it before, and that original
-        // if the sharper one is in use now.
-        type Fact = (i64, bool, Option<String>);
-        let facts: HashMap<i64, Fact> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT t.id,coalesce(max(o.width,o.height),max(x.width,x.height),0),m.photo IS NOT NULL,CASE WHEN m.hash=t.{column} THEN m.photo END
+        let base: String = a.db.read(|c| Ok(c.query_row("SELECT base FROM plugins WHERE id=?1", [&m.plugin], |r| r.get(0))?))?;
+        // Of each with a picture: the longest side of its original, and whether something was made of it before, and with the same settings.
+        type Fact = (i64, Option<bool>);
+        let facts: HashMap<i64, Fact> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT t.id,coalesce(max(o.width,o.height),max(x.width,x.height),0),m.base=?2
             FROM {table} t JOIN pictures x ON x.hash=t.{column}
             LEFT JOIN plugin_media m ON m.item_kind=?1 AND m.item_id=t.id AND m.kind='{KIND}' AND t.{column} IN (m.photo,m.hash)
             LEFT JOIN pictures o ON o.hash=m.photo"))?
-            .query_map([of.name()], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?.collect::<rusqlite::Result<_>>()?))?;
-        let mut said = BetterQueued { queued: 0, small: 0, before: 0, kept: 0, without: 0 };
-        let (mut now, mut back) = (vec![], vec![]);
+            .query_map([of.name(), &base], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?))?;
+        let mut said = BetterQueued { queued: 0, small: 0, before: 0, changed: 0, without: 0 };
+        let mut now = vec![];
         for i in ids {
-            let Some((size, made, first)) = facts.get(&i) else { said.without += 1; continue };
-            said.before += *made as usize;
-            said.kept += first.is_some() as usize;
-            if *made && !b.again { continue }
+            let Some((size, made)) = facts.get(&i) else { said.without += 1; continue };
+            said.before += made.is_some() as usize;
+            said.changed += (*made == Some(false)) as usize;
+            if made.is_some_and(|same| !b.again && (same || !b.changed)) { continue }
             let tiny = (1..SMALL).contains(size);
             said.small += tiny as usize;
-            if tiny || !b.small {
-                now.push(i);
-                if let Some(first) = first { back.push((i, first.clone())); }
-            }
+            if tiny || !b.small { now.push(i); }
         }
         said.queued = now.len();
         if b.count || now.is_empty() { return Ok(Json(said)) }
-        // Made from the original, never from what was made of it.
-        change(&a, who.id, of, if back.len() == 1 { "Original picture" } else { "Original pictures" }, &back)?;
         // A few that someone waits for come before all others.
         let priority = if b.ids.is_some() && now.len() <= 20 { 70 } else { 20 };
-        let gone = a.db.write(|c| {
-            let mut gone = vec![];
+        let options = options(&m.plugin, of, who.id, crate::db::now(), now.len() > 1);
+        a.db.write(|c| {
+            let waiting = queued(c, of)?;
             for i in &now {
-                gone.extend(c.prepare_cached("DELETE FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 RETURNING plugin,hash")?.query_map(params![of.name(), i, KIND], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?);
-                work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options(&m.plugin, of), priority, delay_s: 0 })?;
+                if waiting.contains(i) { c.prepare_cached("UPDATE jobs SET priority=max(priority,?4) WHERE kind='plugin' AND state='waiting' AND item=?1 AND json_extract(options,'$.kind')=?2 AND json_extract(options,'$.of')=?3")?.execute(params![i, KIND, of.name(), priority])?; continue }
+                // What went wrong before is over: it is tried again.
+                c.prepare_cached("DELETE FROM jobs WHERE kind='plugin' AND state='failed' AND item=?1 AND json_extract(options,'$.kind')=?2 AND json_extract(options,'$.of')=?3")?.execute(params![i, KIND, of.name()])?;
+                work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options.clone(), priority, delay_s: 0 })?;
             }
-            // Two with the same picture share one file.
-            gone.retain(|(_, h)| !h.is_empty());
-            let mut used = c.prepare_cached("SELECT 1 FROM plugin_media WHERE plugin=?1 AND hash=?2")?;
-            let mut alone = vec![];
-            for g in gone { if !used.exists(params![g.0, g.1])? { alone.push(g); } }
-            Ok(alone)
+            Ok(())
         })?;
-        for (plugin, hash) in gone { let _ = std::fs::remove_file(file_of(&a, &plugin, &hash)); }
         a.work.changed();
         Ok(Json(said))
     }).await
@@ -283,10 +333,10 @@ async fn stop(State(a): S, who: Who, Path(of): Path<Of>, Query(q): Query<StopOnl
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct BetterAnswer { /** These become the photo or cover */ #[serde(default)] pub keep: Vec<i64>, /** These stay as they are, and aren't offered again */ #[serde(default)] pub leave: Vec<i64> }
+pub struct BetterAnswer { /** The sharper one becomes the photo or cover */ #[serde(default)] pub keep: Vec<i64>, /** The original stays, and the sharper one is thrown away */ #[serde(default)] pub leave: Vec<i64> }
 #[derive(Serialize, ToSchema)]
 pub struct BetterDone { /** To undo it, as with any change. None if nothing changed */ pub run: Option<i64>, pub kept: usize }
-/// Keeps sharper pictures, or leaves them out
+/// Uses sharper pictures that aren't in use, or throws them away
 #[utoipa::path(post, path = "/better-pictures/{of}/answer", tag = "Better pictures", params(("of" = inline(Of), Path)), request_body = BetterAnswer, responses((status = 200, body = BetterDone)))]
 async fn answer(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAnswer>) -> R<Json<BetterDone>> {
     who.must_edit()?;
@@ -317,16 +367,19 @@ async fn answer(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterA
         let kept = new.len();
         let set = new.iter().map(|(id, k)| (*id, k.hash.clone())).collect::<Vec<_>>();
         a.db.write(|c| { for (_, k) in &new { k.note(c)?; } Ok(()) })?;
-        Ok(Json(BetterDone { run: change(&a, who.id, of, if kept == 1 { "Sharper picture" } else { "Sharper pictures" }, &set)?, kept }))
+        Ok(Json(BetterDone { run: change(&a, who.id, of, if kept == 1 { "Sharper picture" } else { "Sharper pictures" }, &set, None)?, kept }))
     }).await
 }
-/// Gives each its picture, as one change.
-fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)]) -> Result<Option<i64>> {
+/// Gives each its picture, as one change. With `at`, it joins the change of that moment: what was asked for at once comes in one by one.
+fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)], at: Option<i64>) -> Result<Option<i64>> {
     if set.is_empty() { return Ok(None) }
     let (table, column, _) = of.table();
     let run = a.db.write(|c| {
-        let r = lookup::new_run(c, Some(who), what)?;
-        let from = format!("person {who}");
+        let who = c.query_row("SELECT id FROM people WHERE id=?1", [who], |r| r.get::<_, i64>(0)).optional()?;
+        let joined = match at { Some(at) => c.query_row("SELECT id FROM runs WHERE person_id IS ?1 AND what=?2 AND at=?3 AND undone_at IS NULL", params![who, what, at], |r| r.get(0)).optional()?, None => None };
+        let r = match joined { Some(r) => r, None => lookup::new_run(c, who, what)? };
+        if let Some(at) = at { c.execute("UPDATE runs SET at=?2 WHERE id=?1", [r, at])?; }
+        let from = format!("person {}", who.unwrap_or(0));
         let run = lookup::Run { c, id: r, from: &from };
         for (id, hash) in set {
             run.set(of.name(), *id, column, json!(hash))?;
@@ -344,9 +397,9 @@ fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)]) -> Resul
 
 #[derive(Serialize, ToSchema, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-pub enum BetterState { /** It has no picture, or no plugin is on */ None, /** It is small, and can be made sharper */ Small, /** It is large enough, and can be made sharper all the same */ Fine, Making, /** Making it went wrong */ Failed, /** Made, and waiting to be kept */ Ready, /** Left out before */ Left, /** The sharper one is in use */ Kept }
+pub enum BetterState { /** It has no picture, or no plugin is on */ None, /** It is small, and can be made sharper */ Small, /** It is large enough, and can be made sharper all the same */ Fine, Making, /** Making it went wrong */ Failed, /** Made, and the original is in use */ Ready, /** Nothing better came of it, or it was thrown away */ Left, /** The sharper one is in use */ Kept }
 #[derive(Serialize, ToSchema)]
-pub struct BetterOne { pub state: BetterState, /** What it waits for, if more than its turn */ #[schema(example = "The computer that makes it is setting up the plugin. That takes a while the first time")] pub waits: Option<String>, /** What the plugin says it is doing */ #[schema(example = "Waiting for room on the graphics card")] pub note: Option<String>, /** The sharper one, when it is ready */ pub src: Option<String> }
+pub struct BetterOne { pub state: BetterState, /** What it waits for, if more than its turn */ #[schema(example = "The computer that makes it is setting up the plugin. That takes a while the first time")] pub waits: Option<String>, /** What the plugin says it is doing */ #[schema(example = "Waiting for room on the graphics card")] pub note: Option<String>, /** The sharper one, if there is one */ pub src: Option<String>, /** The original it was made from, for `/pictures/{hash}` */ pub original: Option<String>, /** The plugin or its settings changed since: made again, it could come out different */ pub changed: bool }
 /// Where one performer's photo or scene's cover stands
 #[utoipa::path(get, path = "/better-pictures/{of}/{id}", tag = "Better pictures", params(("of" = inline(Of), Path), ("id" = i64, Path)), responses((status = 200, body = BetterOne)))]
 async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<BetterOne>> {
@@ -355,25 +408,26 @@ async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<B
         let maker = maker(&a)?;
         let (table, column, _) = of.table();
         let now: Option<String> = a.db.read(|c| { of.sees(&a, c, &who.viewer, id)?; Ok(c.query_row(&format!("SELECT {column} FROM {table} WHERE id=?1"), [id], |r| r.get(0))?) })?;
-        let Some(now) = now else { return Ok(Json(BetterOne { state: BetterState::None, waits: None, note: None, src: None })) };
+        let Some(now) = now else { return Ok(Json(BetterOne { state: BetterState::None, waits: None, note: None, src: None, original: None, changed: false })) };
         let size: Option<i64> = a.db.read(|c| Ok(c.query_row("SELECT max(width,height) FROM pictures WHERE hash=?1", [&now], |r| r.get(0)).optional()?.flatten()))?;
         let size = size.or_else(|| pictures::original(&a, &now).and_then(|p| pictures::measure(&p).ok()).map(|s| s.0.max(s.1) as i64)).unwrap_or(0);
         a.db.read(|c| {
-            let row: Option<(String, String)> = c.prepare_cached("SELECT photo,hash FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 AND ?4 IN (photo,hash)")?.query_row(params![of.name(), id, KIND, now], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+            let row: Option<(String, String, bool)> = c.prepare_cached("SELECT m.photo,m.hash,p.base<>m.base FROM plugin_media m JOIN plugins p ON p.id=m.plugin WHERE m.item_kind=?1 AND m.item_id=?2 AND m.kind=?3 AND ?4 IN (m.photo,m.hash)")?.query_row(params![of.name(), id, KIND, now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
             let (job, at): (Option<String>, Option<i64>) = c.prepare_cached("SELECT state,id FROM jobs WHERE kind='plugin' AND item=?1 AND json_extract(options,'$.kind')=?2 AND json_extract(options,'$.of')=?3 ORDER BY state='failed' LIMIT 1")?.query_row(params![id, KIND, of.name()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unzip();
             let state = match (&row, job.as_deref()) {
-                (Some((_, hash)), _) if *hash == now => BetterState::Kept,
-                (Some((_, hash)), _) if !hash.is_empty() => BetterState::Ready,
                 (_, Some("waiting" | "running")) => BetterState::Making,
+                (Some((_, hash, _)), _) if *hash == now => BetterState::Kept,
+                (Some((_, hash, _)), _) if !hash.is_empty() => BetterState::Ready,
                 _ if maker.is_none() => BetterState::None,
                 (Some(_), _) => BetterState::Left,
                 (None, Some("failed")) => BetterState::Failed,
                 _ => if (1..SMALL).contains(&size) { BetterState::Small } else { BetterState::Fine },
             };
-            let src = row.filter(|_| state == BetterState::Ready).map(|r| format!("/api/v1/better-pictures/{}/{id}/{}", of.name(), r.1));
+            let changed = maker.is_some() && row.as_ref().is_some_and(|r| r.2);
+            let (original, src) = row.filter(|r| !r.1.is_empty()).map(|r| (r.0, format!("/api/v1/better-pictures/{}/{id}/{}", of.name(), r.1))).unzip();
             let waits = match &maker { Some(m) if job.as_deref() == Some("waiting") && state == BetterState::Making => waits(c, &m.plugin)?, _ => None };
             let note = at.filter(|_| state == BetterState::Making).and_then(|j| a.work.now.lock().unwrap().get(&j).and_then(|n| n.note.clone()));
-            Ok(Json(BetterOne { state, waits, note, src }))
+            Ok(Json(BetterOne { state, waits, note, src, original, changed }))
         })
     }).await
 }
@@ -388,11 +442,11 @@ async fn original(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<J
             of.sees(&a, c, &who.viewer, id)?;
             Ok(c.query_row(&format!("SELECT m.photo FROM plugin_media m JOIN {table} t ON t.id=m.item_id AND t.{column}=m.hash WHERE m.item_kind=?1 AND m.item_id=?2 AND m.kind='{KIND}'"), params![of.name(), id], |r| r.get::<_, String>(0)).optional()?)
         })?;
-        Ok(Json(BetterDone { run: change(&a, who.id, of, "Original picture", &[(id, found(photo)?)])?, kept: 0 }))
+        Ok(Json(BetterDone { run: change(&a, who.id, of, "Original picture", &[(id, found(photo)?)], None)?, kept: 0 }))
     }).await
 }
 
-/// A sharper picture that waits for an answer
+/// A sharper picture
 #[utoipa::path(get, path = "/better-pictures/{of}/{id}/{hash}", tag = "Better pictures", params(("of" = inline(Of), Path), ("id" = i64, Path), ("hash" = String, Path)), responses((status = 200, description = "The picture. It never changes, so keep it", content_type = "image/webp")))]
 async fn picture(State(a): S, who: Who, Path((of, id, hash)): Path<(Of, i64, String)>, req: Request) -> R<axum::response::Response> {
     who.must_edit()?;
