@@ -58,6 +58,18 @@ test('the help for filters builds an example, draws it, and puts your own filter
   await next(); await next(); await next()
   await expect(page.locator('.tour')).toHaveCount(0); await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet']); await expect(side.locator('.why')).toHaveCount(0)
 })
+test('help keeps still while something is pressed', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const tour = page.locator('.tour'), go = tour.getByRole('button', { name: 'Next' }), y = () => page.evaluate(() => scrollY)
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: Choosing a match' }).click(); await expect(tour).toContainText('Say this just came in'); await expect(go).toBeVisible()
+  // A moment after it has begun, it brings back what has left the screen. That is when Next is held here.
+  const box = (await go.boundingBox())!; await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down()
+  await page.evaluate(() => { const lit = document.querySelector('.tour .hole')!.getBoundingClientRect(); scrollBy({ top: lit.top - 20, behavior: 'instant' }) }); const was = await y()
+  await page.waitForTimeout(1300); expect(await y()).toBe(was)
+  // Let go, it goes on as before: the light is on what the next step is about.
+  await page.mouse.up(); await go.click(); await expect(tour).toContainText('Is it this one?')
+  await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector('.tour .hole')!.getBoundingClientRect().top + 6 - document.querySelector('.iti .cand')!.getBoundingClientRect().top))).toBeLessThan(2)
+})
 test('help shows its examples live, and whatever is pressed there changes nothing', async ({ page }) => {
   test.setTimeout(240_000)
   const sent: string[] = [], tour = page.locator('.tour'), press = (name: string | RegExp) => page.getByRole('button', { name }).first().click(), next = async () => { await still(page); await tour.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }, at = (title: string) => expect(tour).toContainText(title, { timeout: 15000 })
