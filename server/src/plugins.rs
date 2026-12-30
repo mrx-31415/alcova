@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, plugin_api, recommend, screens, sources, trial, visual, work};
+use crate::{App, better, found, pages, plugin_api, recommend, screens, sources, trial, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -25,9 +25,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 4] = ["performer.photo", found::VIDEO, recommend::LIBRARY, crate::visual_api::READ];
+const READS: [&str; 5] = ["performer.photo", better::READS, found::VIDEO, recommend::LIBRARY, crate::visual_api::READ];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 7] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
+const ADDS: [&str; 8] = [PORTRAIT, better::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
 /// What needs no jobs, and so no command.
 const WITHOUT_JOBS: [&str; 2] = [screens::KIND, plugin_api::KIND];
 
@@ -35,7 +35,7 @@ const WITHOUT_JOBS: [&str; 2] = [screens::KIND, plugin_api::KIND];
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
 pub const RULES: ClipRules = ClipRules { most_bytes: 1536 << 10, sides: (256, 800), seconds: (2.0, 20.0), fps: (10.0, 30.0), shape: 0.02 };
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list)).routes(routes!(change, remove)).routes(routes!(free)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list)).routes(routes!(change, remove)).routes(routes!(free)).routes(routes!(try_now)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(clip)) }
 
 // Manifests and permissions -------------------------------------------------------------------
@@ -76,7 +76,7 @@ impl RawPermissions {
         if self.adds.is_empty() { return Err("It adds nothing".into()) }
         let adds = |k: &str| self.adds.iter().any(|a| a == k);
         if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
-        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
+        for (k, reads) in [(PORTRAIT, "performer.photo"), (better::KIND, better::READS), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
             if adds(k) && !self.reads.iter().any(|r| r == reads) { return Err(format!("To add {k} it has to ask to read {reads}")) }
         }
         let store = self.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
@@ -278,6 +278,8 @@ pub struct Plugin {
     #[schema(example = "python-3.12")] pub runtime: Option<String>,
     /// Whether it can try how fast it is with each choice: see `/plugins/{id}/trial`
     pub trial: bool,
+    /// Set while its work waits because its program can't start
+    pub cant: Option<crate::holds::Stuck>,
 }
 
 fn bytes_in(dir: &std::path::Path) -> u64 {
@@ -295,6 +297,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
     let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
     let (source, before) = sources::history(a, id);
     Ok(Plugin {
+        cant: if state == "on" { a.db.read(|c| crate::holds::stuck(a, c, id))? } else { None },
         trial: m.as_ref().is_ok_and(|m| m.trial), source, before, runtime: m.as_ref().ok().and_then(|m| m.runtime.clone()),
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
         asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(), choices: m.as_ref().map(|m| m.choices.clone()).unwrap_or_default(),
@@ -370,6 +373,7 @@ pub fn settle(a: &App, id: &str, allow: bool) -> Result<Plugin> {
             Ok(())
         })?;
     }
+    retry(a, id);
     pass(a, id)?;
     recommend::passes(a)?;
     describe(a, id, &found.into_iter().find(|f| f.0 == id).map(|f| f.1).unwrap_or(Err(String::new())))
@@ -420,9 +424,23 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
         if b.on == Some(false) { a.plugins.stop(&id); }
         // With other settings the program starts again.
         if b.on == Some(false) || b.settings.is_some() { a.serving.stop(&id, "turned off, or set differently"); }
+        retry(&a, &id);
         let found = sync(&a)?;
         pass(&a, &id)?;
         Ok(Json(describe(&a, &id, &found.into_iter().find(|f| f.0 == id).map(|f| f.1).unwrap_or(Err(String::new())))?))
+    }).await
+}
+
+/// What kept it from starting may be over: its waiting work is tried at once.
+fn retry(a: &App, id: &str) { a.plugins.holds.clear(id); a.work.changed(); }
+/// Try again now to start a plugin whose work waits because it can't start
+#[utoipa::path(post, path = "/plugins/{id}/try", tag = "Plugins", params(("id" = String, Path)), responses((status = 204, description = "It is tried with its next job")))]
+async fn try_now(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::StatusCode> {
+    who.must_administer()?;
+    blocking(move || {
+        if manifest(&a, &id)?.is_none() { return Err(Problem::not_found().into()) }
+        retry(&a, &id);
+        Ok(axum::http::StatusCode::NO_CONTENT)
     }).await
 }
 
@@ -470,7 +488,7 @@ async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::
 
 /// The workers that are running, one per plugin.
 #[derive(Default)]
-pub struct Running { all: Mutex<HashMap<String, Arc<Mutex<Worker>>>>, /** Those whose files are being exchanged */ changing: Mutex<HashSet<String>>, changed: Condvar, /** Held while one is installed */ pub installing: Mutex<()> }
+pub struct Running { /** Those that can't start */ pub holds: crate::holds::Holds, all: Mutex<HashMap<String, Arc<Mutex<Worker>>>>, /** Those whose files are being exchanged */ changing: Mutex<HashSet<String>>, changed: Condvar, /** Held while one is installed */ pub installing: Mutex<()> }
 impl Running {
     /// None while its files are being exchanged.
     fn get(&self, a: &App, m: &Manifest) -> Result<Option<Arc<Mutex<Worker>>>> {
@@ -501,6 +519,8 @@ impl Running {
     pub fn rest_after(&self, idle: Duration) { for w in self.all.lock().unwrap().values() { if let Ok(mut w) = w.try_lock() { w.rest_after(idle); } } }
     #[cfg(test)]
     pub(crate) fn running(&self) -> usize { self.all.lock().unwrap().values().filter(|w| w.lock().unwrap().is_running()).count() }
+    /// Forgets a program that couldn't start, so the next try looks for it anew.
+    fn forget(&self, id: &str) { self.all.lock().unwrap().remove(id); }
     pub fn stop(&self, id: &str) { if let Some(w) = self.all.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
 }
 
@@ -545,6 +565,8 @@ pub(crate) fn start_of(program: &std::path::Path, dir: &std::path::Path) -> Resu
     // Windows would read and write in its own old alphabet otherwise, and garble names.
     Ok((python, ["-X", "utf8", "-u"].map(String::from).into_iter().chain([program.to_string_lossy().into_owned()]).collect()))
 }
+/// Whether what it runs on is there. Alcova sets that up on worker machines only, so here someone has to have done it.
+fn set_up(dir: &std::path::Path, m: &Manifest) -> bool { m.runtime.is_none() || m.setup.is_none() || dir.join("venv").exists() }
 /// Where a Python environment keeps its programs.
 pub(crate) fn venv_programs(dir: &std::path::Path) -> PathBuf { dir.join("venv").join(if cfg!(windows) { "Scripts" } else { "bin" }) }
 /// Tests run inside a program of their own, where one of the tests plays the plugin.
@@ -638,16 +660,16 @@ pub struct Prepared {
 }
 pub struct Input { pub name: String, pub path: PathBuf, pub hash: String, pub bytes: u64 }
 /// The most a result's files may take in all, by kind.
-pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, visual::KIND => visual::MOST_BYTES, _ => 0 } }
+pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, better::KIND => better::MOST_BYTES, visual::KIND => visual::MOST_BYTES, _ => 0 } }
 pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwrap_or_default().to_string() }
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), better::KIND => better::job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), better::KIND => better::result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.
@@ -667,7 +689,7 @@ fn portrait_job(a: &App, performer: i64, options: &Value) -> Result<Option<Prepa
     let Some((photo, pw, ph)) = photo else { return Ok(None) };
     let current = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND photo=?4 AND base=?5")?.exists(params![performer, id, PORTRAIT, photo, base])?))?;
     if current { return Ok(None) }
-    let original = crate::stash::picture(&a.folders.path("pictures"), &photo);
+    let Some(original) = crate::stash_pictures::original(a, &photo) else { return Ok(None) };
     let Ok(meta) = std::fs::metadata(&original) else { return Ok(None) };
     let fields = json!({"kind": PORTRAIT, "photo_hash": photo}).as_object().cloned().unwrap_or_default();
     // A picture is kept under the hash of its bytes already.
@@ -685,7 +707,9 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     let Some(Prepared { plugin: id, m, fields, files, settings, ctx }) = prepare(a, item, options)? else { return Ok(()) };
     let dir = folder(a, &id);
     std::fs::create_dir_all(dir.join("store"))?;
-    let Some(w) = a.plugins.get(a, &m)? else { return make(a, job, item, options) };
+    let cant = |why: String, last: Option<String>, missing: bool| crate::holds::CantStart { why, last, missing, worker: None };
+    if !set_up(&dir, &m) { return Err(cant(format!("It needs {}, which isn't set up for it here", m.runtime.as_deref().unwrap_or_default().replace("python-", "Python ")), None, true).into()) }
+    let Some(w) = a.plugins.get(a, &m).map_err(|e| cant(format!("{e:#}"), None, true))? else { return make(a, job, item, options) };
     let mut w = w.lock().unwrap();
     let out = dir.join("work").join(w.next_job());
     let _ = std::fs::remove_dir_all(&out);
@@ -725,10 +749,13 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         if s.note.is_some() || s.picture.is_some() { let _ = a.work.events.send(work::Event::Work); }
         !stopped(a, job) && on(a)
     });
+    let last = if let Status::Unavailable(_) = &status { w.last_words() } else { None };
     drop(w);
     // Also if it was done before it heard: what it found before stays.
     if stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     if matches!(status, Status::Cancelled) && a.plugins.is_changing(&id) { let _ = std::fs::remove_dir_all(&out); return make(a, job, item, options) }
+    if let Status::Unavailable(why) = status { let _ = std::fs::remove_dir_all(&out); a.plugins.forget(&id); return Err(cant(why, last, false).into()) }
+    a.plugins.holds.started(&id, None);
     let kept = match status {
         Status::Done(v) => accept(a, &id, item, kind_of(options), &ctx, &v, &out),
         Status::Failed(e) | Status::Unavailable(e) => Err(anyhow!("{e}")),

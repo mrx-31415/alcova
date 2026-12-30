@@ -61,7 +61,8 @@ Times are seconds since 1970, ratings 1–100. A plugin should refuse a `format`
 | `why` | `performer`, `studio`, `tag`: it has this one. `like_performer`, `like_scene`: it is like this one. `liked_before`: the person liked the scene itself |
 
 One mistake fails the whole answer, and the lists before it stay. Every time lists are shown, Alcova leaves out scenes the
-person can't see now, scenes without a file, scenes played since the lists were made, and reasons about anything hidden.
+person can't see now, scenes without a file, scenes played since the lists were made, and reasons about anything hidden. While no list has a
+scene, as for someone who just started, *For you* keeps its simple order.
 
 The file may also have `pages`: [pages of the plugin's own](plugin-pages.md), if it asked to add them.
 

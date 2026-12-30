@@ -73,7 +73,8 @@ with tempfile.TemporaryDirectory() as folder:
                  ('With a performer', '/scenes/query', lambda: page(filter={'field': 'performers', 'op': 'any', 'value': [random.choice(people)]})),
                  ('Searching for a word', '/scenes/query', lambda: page(q=random.choice(words))),
                  ('Searching for the start of a word', '/scenes/query', lambda: page(q=random.choice(words)[:3])),
-                 ('Counts beside the filters', '/scenes/facets', lambda: {'filter': one(), 'limit': 5000})]
+                 ('Counts beside the filters', '/scenes/filter-lists', lambda: {'filter': one(), 'lists': [{'list': l, 'limit': 12} for l in ('tags', 'performers', 'performers.tags', 'studio', 'collections', 'folder')]}),
+                 ('Every count there is, for programs', '/scenes/facets', lambda: {'filter': one(), 'limit': 5000})]
         for what, path, make in KINDS:
             show(what, [ask('POST', path, make())[1] for _ in range(200)])
         ids = [i for i, in db('SELECT id FROM scenes ORDER BY random() LIMIT 200')]

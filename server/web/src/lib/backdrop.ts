@@ -4,7 +4,7 @@ export const FIELD = { w: 1600, h: 1000 }
 export function dice(seed: number): () => number {
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 }
-const mix = (a: string, share: number, b: string) => `color-mix(in oklab,${a} ${Math.round(share)}%,${b})`
+export const mix = (a: string, share: number, b: string) => `color-mix(in oklab,${a} ${Math.round(share)}%,${b})`
 /** The main colour melts into the second from corner to corner, with a touch of the third in the last one: more of it, often a yellow, turns a dark page
  *  muddy. `much` is how far from the page's own colour, of what the mode allows (--deep). */
 export function hue(x: number, y: number, much: number): string {
@@ -43,7 +43,7 @@ export function stars(cols = 13, rows = 8): { dots: { x: number; y: number; r: n
   dots.forEach((a, i) => dots.slice(i + 1).forEach(b => { const far = Math.hypot(a.x - b.x, a.y - b.y); if (far < 150) lines.push({ d: `M${a.x} ${a.y}L${b.x} ${b.y}`, near: +(1 - far / 150).toFixed(2) }) }))
   return { dots, lines }
 }
-const round = (x: number, y: number, r: number) => `M${Math.round(x - r)} ${Math.round(y)}a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${+(2 * r).toFixed(1)} 0a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${-(2 * r).toFixed(1)} 0z`
+export const round = (x: number, y: number, r: number) => `M${Math.round(x - r)} ${Math.round(y)}a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${+(2 * r).toFixed(1)} 0a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${-(2 * r).toFixed(1)} 0z`
 export function rings(n = 11): Shape[] {
   return Array.from({ length: n }, (_, k) => { const left = 1 - k / n; return { d: round(FIELD.w * 0.93, FIELD.h * -0.06, 1950 * left), fill: hue(FIELD.w * left, FIELD.h * left, 0.12 + 0.88 * (k / (n - 1)) ** 1.2) } })
 }

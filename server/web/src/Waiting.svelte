@@ -27,7 +27,7 @@
 {/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 <style>
-  .unanswered { display: grid; gap: 10px; margin-bottom: 20px; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--bg2); }
+  .unanswered { display: grid; gap: 10px; margin-bottom: 20px; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--pane); }
   h2 { margin: 0; } h2 { font-size: 17px; }
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
   li a { display: flex; align-items: center; gap: 10px; min-height: 56px; color: inherit; text-decoration: none; }
