@@ -5,7 +5,7 @@ test('sets joined by or, and one performer who fits everything', async ({ page }
   const side = page.locator('#side')
   await side.getByLabel('Performer’s cup from').selectOption({ label: 'DD / E' })
   await expect(total(page)).toHaveText('30') // Cleo Marsh
-  await side.getByRole('button', { name: 'Or something else…' }).click()
+  await side.getByRole('button', { name: 'Or a second filter…' }).click()
   await side.getByRole('button', { name: /^Dora Vale/ }).click()
   await expect(total(page)).toHaveText('60')
   await page.locator('.head').getByRole('button', { name: 'Remove Dora Vale' }).click()

@@ -45,9 +45,10 @@ Start at **Scenes**, and press **Filter** if the filters aren't at the side alre
 Press **Tags**, **Performers** or another line to open it. A number on it says how much is chosen there.
 
 1. Press a tag, performer or studio to see only scenes with it. The minus beside it leaves those scenes out instead.
-2. Choose more. Everything has to fit, and the numbers show how many scenes each choice would leave.
-3. To say "or", press **Or something else…** and choose again: a scene now has to fit the first choices or the second.
-   For "or" inside a filter, press **Add a group…**: one of the choices in the group is enough, and the group has to fit with the rest.
+2. Choose more. Everything has to fit, which the word "and" between them says, and the numbers show how many scenes each choice would leave.
+3. When one of several is enough, press the word "and" between two choices: it becomes "or". Press it again to turn it back.
+   To add one, press the choice with **or…** after it, choose the other, and press **Done**. The rest still has to fit.
+   To start over beside what you have, press **Or a second filter…**: a scene now has to fit the first filter or the second.
 4. To find anything by name, such as the codec of the file or a tag, type it in **Find a filter** at the top.
 
 What you chose is shown above the list. Press one to change it. If nothing is left, **See why** shows which choice keeps the most away.
