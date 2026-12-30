@@ -82,6 +82,7 @@
 
 {#snippet editor()}{#if field}
     {#if !rows || own.includes(field.field)}<h4 class="cnd-head">{#if !was && !rows}<button aria-label="Another field" onclick={() => (field = null)}><Icon name="back" /></button>{/if}{look(field).name}{#if unit(field)}<small>in {unit(field)}</small>{/if}</h4>{/if}
+    {#if field.field === 'cover_size'}<p class="hint2">Longest side of the original cover, in pixels.</p>{/if}
     <div class="two cnd-how" class:alone={!way?.needs || field.kind === 'choice'}>
       <select aria-label="How" bind:value={w} use:focus onkeydown={keys}>{#each ways(field) as x, i (i)}<option value={i}>{x.label}</option>{/each}</select>
       {#if way && way.needs && field.kind !== 'choice'}

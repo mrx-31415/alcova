@@ -4,7 +4,7 @@ export const FIELD = { w: 1600, h: 1000 }
 export function dice(seed: number): () => number {
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 }
-const mix = (a: string, share: number, b: string) => `color-mix(in oklab,${a} ${Math.round(share)}%,${b})`
+export const mix = (a: string, share: number, b: string) => `color-mix(in oklab,${a} ${Math.round(share)}%,${b})`
 /** The main colour melts into the second from corner to corner, with a touch of the third in the last one: more of it, often a yellow, turns a dark page
  *  muddy. `much` is how far from the page's own colour, of what the mode allows (--deep). */
 export function hue(x: number, y: number, much: number): string {
@@ -43,7 +43,7 @@ export function stars(cols = 13, rows = 8): { dots: { x: number; y: number; r: n
   dots.forEach((a, i) => dots.slice(i + 1).forEach(b => { const far = Math.hypot(a.x - b.x, a.y - b.y); if (far < 150) lines.push({ d: `M${a.x} ${a.y}L${b.x} ${b.y}`, near: +(1 - far / 150).toFixed(2) }) }))
   return { dots, lines }
 }
-const round = (x: number, y: number, r: number) => `M${Math.round(x - r)} ${Math.round(y)}a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${+(2 * r).toFixed(1)} 0a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${-(2 * r).toFixed(1)} 0z`
+export const round = (x: number, y: number, r: number) => `M${Math.round(x - r)} ${Math.round(y)}a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${+(2 * r).toFixed(1)} 0a${+r.toFixed(1)} ${+r.toFixed(1)} 0 1 0 ${-(2 * r).toFixed(1)} 0z`
 export function rings(n = 11): Shape[] {
   return Array.from({ length: n }, (_, k) => { const left = 1 - k / n; return { d: round(FIELD.w * 0.93, FIELD.h * -0.06, 1950 * left), fill: hue(FIELD.w * left, FIELD.h * left, 0.12 + 0.88 * (k / (n - 1)) ** 1.2) } })
 }
@@ -74,3 +74,8 @@ export function halftone(step = 27, bands = 8): Shape[] {
 }
 /** The ones made of shapes, by name. The gradient is only colours, and the constellation has points too. */
 export const DRAWN: Record<string, () => Shape[]> = { facets, layers, rings, silk, bokeh, beams, halftone }
+/** Glowing specks: where each starts, how far it goes, and how long it takes. From a fire they rise and spread; adrift they wander. */
+export function specks(kind: 'rise' | 'drift', n: number) {
+  const r = dice(kind === 'rise' ? 77 : 78), rise = kind === 'rise'
+  return Array.from({ length: n }, () => { const takes = Math.round((rise ? 11 : 16) + r() * 14); return { x: Math.round(rise ? 1085 + (r() - 0.5) * 130 : r() * FIELD.w), y: Math.round(rise ? 610 - r() * 50 : 360 + r() * 560), size: +((rise ? 2.2 : 3.6) + r() * r() * 3).toFixed(1), dx: Math.round((r() - (rise ? 0.6 : 0.5)) * (rise ? 420 : 170)), dy: Math.round(rise ? -180 - r() * 380 : -40 - r() * 130), see: +(0.35 + r() * 0.55).toFixed(2), takes, from: Math.round(r() * takes) } })
+}

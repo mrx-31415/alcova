@@ -66,6 +66,15 @@ fn fake_portrait_plugin() {
         if input["kind"] == "frame-embeddings" { say(&crate::visual_tests::plays(input, settings, &out).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
         // Asked about pictures: looks at their colour.
         if input["kind"] == "picture-answers" { say(&crate::vision_tests::plays(input, settings).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
+        // Asked for a sharper picture: the same three times as large, or what the setting says.
+        if input["kind"] == "better-picture" {
+            let from = image::ImageReader::open(input["picture"].as_str().unwrap_or("")).unwrap().with_guessed_format().unwrap().decode().unwrap();
+            let (w, h) = (from.width(), from.height());
+            let (w, h) = match mode.as_str() { "smaller" => (w / 2, h / 2), "square" => (w * 3, w * 3), _ => (w * 3, h * 3) };
+            from.resize_exact(w, h, image::imageops::FilterType::Nearest).save(out.join("picture.png")).unwrap();
+            say(&match mode.as_str() { "nothing" => result(Value::Null), "junk" => { std::fs::write(out.join("picture.png"), b"no picture").unwrap(); result(json!({"file": "picture.png"})) } _ => result(json!({"file": "picture.png"})) });
+            continue
+        }
         // Asked how fast it is: says what the setting tells it to, with a video and nothing else about it.
         if input["kind"] == "trial" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
@@ -495,10 +504,121 @@ async fn a_worker_that_starts_wrongly_is_not_used() {
         std::fs::write(a.data.join("plugins/fake/work/startup"), startup).unwrap();
         turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
         run(&a);
-        let f = failures(&a);
-        assert!(f.len() == 1 && f[0].contains(says), "{startup}: {f:?}");
+        // Its job waits again, untouched, and one message says why.
+        let w = cant(&admin).await;
+        assert!(w["count"] == 1 && w["held"] == "cant_start" && w["cant"]["why"].as_str().unwrap().contains(says) && w["cant"]["machine"].is_null(), "{startup}: {w}");
+        assert_eq!(w["cant"]["last"], if startup == "early-exit" { json!("the model file is missing") } else { Value::Null }, "{startup}");
+        assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT attempts FROM jobs WHERE kind='plugin'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 0);
+        assert_eq!(failures(&a), Vec::<String>::new());
         admin.ask("PUT", "/plugins/fake", Some(json!({"on": false}))).await;
     }
+}
+
+/// The waiting work of plugins, as the Work page gets it.
+async fn cant(c: &Client<'_>) -> Value { c.ask("GET", "/jobs", None).await.json()["waiting"].as_array().unwrap().iter().find(|w| w["kind"] == "plugin").cloned().unwrap_or_default() }
+#[tokio::test]
+async fn work_waits_while_its_plugin_cannot_start_and_goes_on_by_itself() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let startup = a.data.join("plugins/fake/work/startup");
+    std::fs::create_dir_all(startup.parent().unwrap()).unwrap();
+    std::fs::write(&startup, "early-exit").unwrap();
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let n = cant(&admin).await["count"].as_i64().unwrap();
+    assert!(n > 1, "{n}");
+    // The first try holds all of them, and each later one waits longer.
+    let mut waits = vec![];
+    for _ in 0..8 {
+        run(&a);
+        let w = cant(&admin).await;
+        assert_eq!((w["count"].as_i64().unwrap(), &w["held"]), (n, &json!("cant_start")), "{w}");
+        waits.push((w["cant"]["next"].as_i64().unwrap() - crate::db::now() + 5) / 10 * 10);
+        a.plugins.holds.pass();
+    }
+    assert_eq!(waits, [30, 60, 120, 300, 900, 1800, 1800, 1800]);
+    run(&a);
+    let j = admin.ask("GET", "/jobs", None).await.json();
+    assert_eq!((&j["failed_total"], j["recent"].as_array().unwrap().iter().any(|d| d["by"]["plugin"] == "fake" && d["ok"] == json!(false) && d["error"].as_str().is_some_and(|e| e.contains("before it was ready")))), (&json!(0), false), "{j}");
+    let p = admin.ask("GET", "/plugins", None).await.json()[0]["cant"].clone();
+    assert_eq!((&p["last"], &p["missing"]), (&json!("the model file is missing"), &json!(false)), "its settings say the same: {p}");
+    // The queue outlives the server, and what was running then isn't lost or doubled.
+    a.db.write(|c| Ok(c.execute("UPDATE jobs SET state='running' WHERE id=(SELECT min(id) FROM jobs WHERE kind='plugin')", [])?)).unwrap();
+    crate::work::Work::new(&a.db).unwrap();
+    assert_eq!(cant(&admin).await["count"], n);
+    // Repaired: Try now does all of it, without waiting for the pause.
+    std::fs::remove_file(&startup).unwrap();
+    run(&a);
+    assert_eq!(cant(&admin).await["count"], n, "still in its pause");
+    assert_eq!(admin.ask("POST", "/plugins/fake/try", None).await.status, 204);
+    assert_eq!(cant(&admin).await["held"], Value::Null);
+    run(&a);
+    assert_eq!((cant(&admin).await, failures(&a)), (Value::Null, vec![]));
+    assert!(clip_of(&admin, 1).await.is_object());
+    // One that starts and then fails on a job fails only that job, and holds nothing up.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"settings": {"mode": "crash"}}))).await;
+    run(&a);
+    assert_eq!(failures(&a).len() as i64, n);
+}
+#[tokio::test]
+async fn a_plugin_that_is_not_set_up_here_is_not_started() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    install(&a, "fake", &manifest("fake", "0.1.0", "runtime = \"python-3.12\"\nsetup = \"setup.sh\""));
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    run(&a);
+    let w = cant(&admin).await;
+    assert_eq!((&w["held"], &w["cant"]["missing"], &w["cant"]["why"], a.plugins.running()), (&json!("cant_start"), &json!(true), &json!("It needs Python 3.12, which isn't set up for it here"), 0), "{w}");
+    // Another choice of where it runs is tried at once: nothing is known against that yet.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await;
+    assert_eq!(cant(&admin).await["held"], "no_machine");
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
+    std::fs::create_dir_all(a.data.join("plugins/fake/venv")).unwrap();
+    run(&a);
+    assert_eq!((cant(&admin).await, failures(&a)), (Value::Null, vec![]));
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn work_waits_while_its_plugin_cannot_start_on_a_worker_machine() {
+    use crate::machine::{Machine, Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "Attic").await;
+    let n = cant(&admin).await["count"].as_i64().unwrap();
+    let base = served(&a).await;
+    let home = t.path().join("machine");
+    let startup = home.join("plugins/fake/work/startup");
+    std::fs::create_dir_all(startup.parent().unwrap()).unwrap();
+    std::fs::write(&startup, "early-exit").unwrap();
+    let m = std::sync::Arc::new(std::sync::Mutex::new(Machine::new(&home, Server::new(&base, &key))));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    assert_eq!(round(1).await.unwrap(), 1);
+    let w = cant(&admin).await;
+    assert_eq!((&w["count"], &w["held"], &w["cant"]["machine"], &w["cant"]["last"]), (&json!(n), &json!("cant_start"), &json!("Attic"), &json!("the model file is missing")), "{w}");
+    assert!(claim(&Client::new(&a), &key).await.is_null(), "it gets no more of them for now");
+    // Asleep, the reason stays in sight until someone asks to try.
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET seen_at=1", [])?)).unwrap();
+    let w = cant(&admin).await;
+    assert_eq!((&w["held"], &w["cant"]["asleep"]), (&json!("cant_start"), &json!(true)), "{w}");
+    admin.ask("POST", "/plugins/fake/try", None).await;
+    assert_eq!(cant(&admin).await["held"], "asleep");
+    // Repaired, it goes on.
+    std::fs::remove_file(&startup).unwrap();
+    a.plugins.holds.pass();
+    assert_eq!(round(n as usize).await.unwrap(), n as usize);
+    assert_eq!((cant(&admin).await, failures(&a)), (Value::Null, vec![]));
+    // One that the machine can't set up: its work says so, until the machine managed.
+    install(&a, "fake", &manifest("fake", "0.2.0", "runtime = \"python-3.12\""));
+    a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media", [])?)).unwrap(); plugins::passes(&a).unwrap();
+    assert_eq!(round(0).await.unwrap(), 0);
+    let w = cant(&admin).await;
+    assert!(w["held"] == "cant_start" && w["cant"]["missing"] == json!(true) && w["cant"]["next"].is_null() && w["cant"]["last"].as_str().unwrap().contains("uv is missing"), "{w}");
+    install(&a, "fake", &manifest("fake", "0.3.0", ""));
+    assert_eq!(round(0).await.unwrap(), 0);
+    assert_eq!(cant(&admin).await["held"], Value::Null);
 }
 
 #[tokio::test]
@@ -772,7 +892,11 @@ async fn a_sleeping_machine_is_woken_when_a_job_needs_it_and_says_how_that_went(
     sql("UPDATE plugins SET place='either'");
     look();
     sql("UPDATE plugins SET place='away'");
+    // Nor for a plugin that couldn't start there, until someone asks for that.
+    for worker in [1, 2] { a.plugins.holds.note("fake", &crate::holds::CantStart { why: "It stopped before it was ready".into(), last: None, missing: false, worker: Some(worker) }); }
+    look();
     assert_eq!(woken(), 0);
+    assert_eq!(admin.ask("POST", "/plugins/fake/try", None).await.status, 204);
     // The job needs it: it is woken once, and has a while to answer.
     look(); look();
     assert_eq!((woken(), first().await["waking"].as_str()), (1, Some("Waking it")));
@@ -1526,4 +1650,258 @@ fn a_worker_machine_runs_as_a_users_service_that_starts_again() {
     assert_eq!(std::fs::read_to_string(units.join("alcova-worker.service")).unwrap(), unit);
     let restarted: Vec<String> = said.lock().unwrap().iter().filter(|s| s.contains("restart")).cloned().collect();
     assert!(restarted.len() == 2 && restarted[0].contains("alcova-worker-") && restarted[1].ends_with(" alcova-worker.service"), "{restarted:?}");
+}
+
+/// The made-up library with small photos and covers that are there, and a fake plugin that makes them sharper.
+async fn sharper(t: &Path) -> Arc<App> {
+    let a = library(t, 5);
+    let put = |w: u32, h: u32, c: u8| {
+        let mut b = std::io::Cursor::new(vec![]);
+        image::RgbImage::from_pixel(w, h, image::Rgb([c, 90, 60])).write_to(&mut b, image::ImageFormat::Png).unwrap();
+        let k = crate::pictures::Kept::new(&a, b.get_ref()).unwrap();
+        a.db.write(|c| k.note(c)).unwrap();
+        k.hash
+    };
+    let (small, large, cover) = (put(40, 60, 10), put(800, 600, 20), put(64, 36, 30));
+    a.db.write(|c| {
+        c.execute("UPDATE performers SET picture=CASE id WHEN 1 THEN ?1 WHEN 2 THEN ?2 END", [&small, &large])?;
+        c.execute("UPDATE scenes SET cover=CASE WHEN id=(SELECT min(id) FROM scenes) THEN ?1 END", [&cover])?;
+        // As from Stash, which doesn't say how large they are.
+        c.execute("UPDATE pictures SET width=NULL,height=NULL", [])?;
+        Ok(())
+    }).unwrap();
+    assert_eq!(crate::pictures::fill_sizes(&a).unwrap(), 3);
+    install(&a, "fake", &manifest("fake", "0.1.0", "").replace("portrait-clip", "better-picture").replace("performer.photo", "picture"));
+    a
+}
+
+#[tokio::test]
+async fn a_sharper_picture_is_used_right_away_and_can_go_back() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let before = admin.ask("GET", "/performers/1", None).await.json()["picture"].clone();
+    // Nothing to do without a plugin.
+    let o = admin.ask("GET", "/better-pictures", None).await.json();
+    assert!(o["by"].is_null(), "{o}");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "none");
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.status, 400);
+
+    turn_on(&admin, json!({})).await;
+    let o = admin.ask("GET", "/better-pictures", None).await.json();
+    assert_eq!((&o["performers"]["small"], &o["scenes"]["small"], &o["unknown"]), (&json!(1), &json!(1), &json!(0)), "{o}");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/2", None).await.json()["state"], "fine");
+    // Chosen by hand it may be any size, and it says first how many. One without a photo is passed over.
+    let many = async |b: Value| admin.ask("POST", "/better-pictures/performer", Some(b)).await.json();
+    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "changed": 0, "without": 0}));
+    assert_eq!(many(json!({"ids": [1, 2], "count": true, "small": true})).await["queued"], 1);
+    assert_eq!(many(json!({"performers": {}, "count": true})).await["queued"], 2);
+    let o = admin.ask("POST", "/better-pictures/scene", Some(json!({"scenes": {}, "count": true}))).await.json();
+    assert!(o["queued"] == 1 && o["without"].as_i64() > Some(0), "{o}");
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"performers": {}}))).await.status, 400);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+    // Stopped before it began, then asked again.
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 1);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
+    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 1, "made": 0}));
+    assert_eq!(admin.ask("DELETE", "/better-pictures/performer", None).await.status, 204);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+    admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await;
+    run(&a);
+    assert_eq!(failures(&a), Vec::<String>::new());
+
+    // Made, and in use. Both are there to compare.
+    let picture = async || admin.ask("GET", "/performers/1", None).await.json()["picture"].clone();
+    let one = async || admin.ask("GET", "/better-pictures/performer/1", None).await.json();
+    let now = picture().await;
+    assert_ne!(now, before);
+    let l = admin.ask("GET", "/better-pictures/performer", None).await.json();
+    assert_eq!((&l["total"], &l["items"][0]["width"], &l["items"][0]["picture"], &l["items"][0]["used"]), (&json!(1), &json!(120), &before, &json!(true)), "{l}");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer?offset=1", None).await.json()["items"], json!([]));
+    let src = l["items"][0]["src"].as_str().unwrap().trim_start_matches("/api/v1").to_string();
+    assert_eq!(admin.ask("GET", &src, None).await.status, 200);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1/0123456789abcdef0123456789abcdef", None).await.status, 404);
+    let o = one().await;
+    assert_eq!((&o["state"], &o["original"], &o["changed"]), (&json!("kept"), &before, &json!(false)), "{o}");
+    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 0, "made": 1}));
+
+    // Back and forth, as often as one likes. Pressed twice, such as in two windows, nothing more happens.
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 200);
+    assert_eq!((picture().await, one().await["state"].clone()), (before.clone(), json!("ready")));
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 404);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer", None).await.json()["items"][0]["used"], false);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json()["kept"], 1);
+    assert_eq!(picture().await, now);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json(), json!({"run": null, "kept": 0}));
+
+    // Asked for again it is passed over, until the plugin's settings are others. What is in use stays meanwhile.
+    assert_eq!(many(json!({"ids": [1], "changed": true})).await, json!({"queued": 0, "small": 0, "before": 1, "changed": 0, "without": 0}));
+    turn_on(&admin, json!({"mode": "good"})).await;
+    a.db.write(|c| Ok(c.execute("UPDATE plugin_media SET base='of other settings'", [])?)).unwrap();
+    assert_eq!(one().await["changed"], true);
+    assert_eq!(many(json!({"ids": [1], "count": true})).await["queued"], 0);
+    assert_eq!(many(json!({"ids": [1], "changed": true, "small": true})).await, json!({"queued": 1, "small": 1, "before": 1, "changed": 1, "without": 0}), "by the size of its original");
+    assert_eq!((picture().await, one().await["state"].clone()), (now.clone(), json!("making")));
+    // Asked twice, it is made once.
+    many(json!({"ids": [1], "again": true})).await;
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='plugin'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 1);
+    run(&a);
+    assert_eq!(failures(&a), Vec::<String>::new());
+    let o = one().await;
+    assert_eq!((&o["state"], &o["original"], &o["changed"]), (&json!("kept"), &before, &json!(false)), "made from the original, and not from itself: {o}");
+    // Undone, that gives the original and not the one made before.
+    let last: i64 = a.db.read(|c| Ok(c.query_row("SELECT max(id) FROM runs", [], |r| r.get(0))?)).unwrap();
+    crate::lookup::undo(&a, last, None, None, false).unwrap();
+    assert_eq!(picture().await, before);
+
+    // Nothing better came of it this time: what was made before stays, in use or not.
+    admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await;
+    turn_on(&admin, json!({"mode": "nothing"})).await;
+    many(json!({"ids": [1], "again": true})).await;
+    run(&a);
+    assert_eq!((picture().await, one().await["state"].clone()), (now.clone(), json!("kept")));
+
+    // Thrown away: it isn't made again with the others, but can still be asked for.
+    turn_on(&admin, json!({"mode": "good"})).await;
+    admin.ask("POST", "/better-pictures/performer/1/original", None).await;
+    assert!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"leave": [1]}))).await.json()["run"].is_null());
+    assert_eq!(one().await["state"], "left");
+    assert_eq!(admin.ask("GET", &src, None).await.status, 404);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 0);
+    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
+
+    // Someone chose another photo while it was made: that one stays.
+    a.db.write(|c| Ok(c.execute("UPDATE performers SET picture=(SELECT picture FROM performers WHERE id=2) WHERE id=1", [])?)).unwrap();
+    let other = picture().await;
+    a.db.write(|c| { let o: String = c.query_row("SELECT options FROM jobs WHERE kind='plugin'", [], |r| r.get(0))?; let ctx = json!({"photo": before, "base": "", "of": "performer", "size": [60, 80], "by": 1, "at": 1, "many": serde_json::from_str::<Value>(&o)?["many"]}); c.execute("DELETE FROM jobs", [])?; Ok(ctx) })
+        .map(|ctx| { let d = t.path().join("made"); std::fs::create_dir_all(&d).unwrap(); image::RgbImage::from_pixel(120, 160, image::Rgb([9, 90, 200])).save(d.join("new.png")).unwrap(); crate::better::result(&a, "fake", 1, &ctx, &json!({"media": {"file": "new.png"}}), &d).unwrap() }).unwrap();
+    assert_eq!(picture().await, other);
+}
+
+#[tokio::test]
+async fn sharper_pictures_asked_for_at_once_are_one_change() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    turn_on(&admin, json!({})).await;
+    let photos = || a.db.read(|c| Ok(c.prepare("SELECT picture FROM performers WHERE id IN (1,2) ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let runs = || a.db.read(|c| Ok(c.prepare("SELECT id FROM runs WHERE what='Sharper pictures'")?.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let before = photos();
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({"ids": [1, 2]}))).await.json()["queued"], 2);
+    assert_eq!(runs(), Vec::<i64>::new(), "nothing changed yet");
+    run(&a);
+    let after = photos();
+    assert!(after[0] != before[0] && after[1] != before[1]);
+    assert_eq!(runs().len(), 1);
+    crate::lookup::undo(&a, runs()[0], None, None, false).unwrap();
+    assert_eq!(photos(), before);
+    // What was asked for before the server knew who: it is made, and changes nothing.
+    a.db.write(|c| { c.execute("DELETE FROM plugin_media", [])?; crate::work::add(c, &crate::work::NewJob { kind: "plugin", item: 1, options: json!({"plugin": "fake", "kind": "better-picture", "of": "performer"}), priority: 50, delay_s: 0 }) }).unwrap();
+    run(&a);
+    assert_eq!((photos(), admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"].clone()), (before, json!("ready")));
+}
+
+#[tokio::test]
+async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let (admin, member) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn_on(&admin, json!({})).await;
+    let s: i64 = a.db.read(|c| Ok(c.query_row("SELECT min(id) FROM scenes", [], |r| r.get(0))?)).unwrap();
+    for (mode, why) in [("smaller", "is smaller than"), ("square", "another shape"), ("junk", "couldn't be read")] {
+        turn_on(&admin, json!({"mode": mode})).await;
+        admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await;
+        a.db.write(|c| Ok(c.execute("UPDATE jobs SET attempts=9", [])?)).unwrap();
+        run(&a);
+        assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "failed", "{mode}");
+        let f = failures(&a);
+        assert!(f.len() == 1 && f[0].contains(why), "{mode}: {f:?}");
+    }
+    turn_on(&admin, json!({"mode": "nothing"})).await;
+    admin.ask("POST", "/better-pictures/scene", Some(json!({}))).await;
+    run(&a);
+    assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "left");
+    turn_on(&admin, json!({"mode": "good"})).await;
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await.json()["before"], 1);
+    admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s], "again": true}))).await;
+    run(&a);
+    let cover = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT cover FROM scenes WHERE id=?1", [s], |r| r.get::<_, String>(0))?)).unwrap();
+    let sharp = cover(&a);
+    assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "kept");
+    let last: i64 = a.db.read(|c| Ok(c.query_row("SELECT max(id) FROM runs", [], |r| r.get(0))?)).unwrap();
+    crate::lookup::undo(&a, last, None, None, false).unwrap();
+    assert_ne!(cover(&a), sharp);
+    // Who can't edit gets nothing, and a scene that isn't there doesn't exist.
+    assert_eq!(member.ask("GET", "/better-pictures", None).await.status, 403);
+    assert_eq!(admin.ask("GET", "/better-pictures/scene/99999", None).await.status, 404);
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [99999]}))).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_sharper_picture_says_what_it_waits_for() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    turn_on(&admin, json!({})).await;
+    assert_eq!(admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await.status, 200);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({"ids": [1]}))).await.json()["queued"], 1);
+    let says = async || { let o = admin.ask("GET", "/better-pictures/performer/1", None).await.json(); assert_eq!(o["state"], "making"); assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["waits"], o["waits"]); o["waits"].as_str().unwrap_or("").to_string() };
+    assert!(says().await.starts_with("No computer is chosen"));
+    let worker = |id: i64, state: &str, seen: i64| a.db.write(|c| { c.execute("INSERT OR REPLACE INTO workers(id,name,created_at,state,seen_at,system) VALUES(?1,'Box',0,?2,?3,'{}')", rusqlite::params![id, state, seen])?; c.execute("INSERT OR IGNORE INTO plugin_workers(plugin,worker) VALUES('fake',?1)", [id])?; Ok(()) }).unwrap();
+    let now = crate::db::now();
+    worker(1, "Setting up fake", now);
+    assert!(says().await.contains("is setting up the plugin"));
+    worker(1, "Needs attention: other couldn't be set up (no); fake couldn't be set up (its disk is full)", now);
+    assert!(says().await.starts_with("The disk of the computer"));
+    worker(1, "Needs attention: fake couldn't be set up (setup.sh: no models here)", now);
+    assert!(says().await.starts_with("The plugin couldn't be set up"));
+    worker(1, "Ready", 1);
+    assert!(says().await.contains("isn't answering"));
+    // One that is ready is enough: then it is only its turn.
+    worker(2, "Ready", now);
+    assert_eq!(says().await, "");
+    // Stopping another one's leaves it.
+    admin.ask("DELETE", "/better-pictures/performer?id=2", None).await;
+    assert_eq!(says().await, "");
+    assert_eq!(admin.ask("DELETE", "/better-pictures/performer?id=1", None).await.status, 204);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+}
+
+#[tokio::test]
+async fn new_pictures_are_made_sharper_by_themselves_only_when_that_was_chosen() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    assert_eq!(admin.ask("PUT", "/plugins/fake", Some(json!({"on": true}))).await.status, 200);
+    let waiting = || a.db.read(|c| Ok(c.prepare("SELECT json_extract(options,'$.of')||item FROM jobs WHERE kind='plugin' AND state='waiting' ORDER BY 1")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let sql = |s: &str| a.db.write(|c| Ok(c.execute_batch(s)?)).unwrap();
+    let scene: i64 = a.db.read(|c| Ok(c.query_row("SELECT min(id) FROM scenes", [], |r| r.get(0))?)).unwrap();
+    // All three came an hour ago. That nobody asked for it means that nothing is made.
+    let came = |ago: i64| sql(&format!("INSERT OR REPLACE INTO sources VALUES('performer',1,'picture','x',unixepoch()-{ago}),('performer',2,'picture','x',unixepoch()-{ago}),('scene',{scene},'cover','file',unixepoch()-{ago})"));
+    came(3600); plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+
+    // Turned on, it counts from now: what was there stays as it is. A client can't say another time.
+    let set = async |s: Value| { let r = admin.ask("PUT", "/plugins/fake", Some(json!({"selection": s}))).await; assert_eq!(r.status, 200); r.json()["selection"].clone() };
+    let s = set(json!({"covers": "all", "photos": "small", "covers_since": 5})).await;
+    assert!(s["covers_since"].as_i64().unwrap() > 1000 && s["photos_since"].is_i64(), "{s}");
+    plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+    // Only the small photo, and the cover. One that is only just there waits a moment, as a service may bring a better one.
+    sql("UPDATE plugins SET selection=json_set(selection,'$.covers_since',unixepoch()-7200,'$.photos_since',unixepoch()-7200)");
+    came(1); plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+    came(3600); plugins::passes(&a).unwrap(); plugins::passes(&a).unwrap();
+    assert_eq!(waiting(), ["performer1".to_string(), format!("scene{scene}")]);
+    // Chosen again, the time it counts from stays.
+    let s = set(json!({"covers": "all", "photos": "all"})).await;
+    assert!(s["covers_since"].as_i64().unwrap() < crate::db::now() - 7000, "{s}");
+    run(&a); assert_eq!(failures(&a), Vec::<String>::new());
+    plugins::passes(&a).unwrap(); run(&a); assert_eq!(failures(&a), Vec::<String>::new());
+
+    // What came in by itself is one change. Taken back, it isn't made again.
+    let runs: Vec<(i64, i64)> = a.db.read(|c| Ok(c.prepare("SELECT id,(SELECT count(*) FROM run_people WHERE run_id=r.id)+(SELECT count(*) FROM run_scenes WHERE run_id=r.id) FROM runs r WHERE what='New pictures made sharper'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+    assert_eq!(runs.iter().map(|r| r.1).collect::<Vec<_>>(), [3]);
+    assert_eq!(admin.ask("POST", &format!("/runs/{}/undo", runs[0].0), Some(json!({}))).await.status, 200);
+    came(1800); plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+    // Off again, nothing is kept of it.
+    let s = set(json!({})).await; assert_eq!((&s["covers"], &s["covers_since"]), (&Value::Null, &Value::Null), "{s}");
 }

@@ -1,7 +1,8 @@
 /** Your own theme, as a small TOML file. Nothing in it reaches the page unless the whole file passes:
  *  colours are plain hex values, everything else is a number in a range or a word from a short list,
  *  so a file can neither load anything from another site nor carry CSS of its own. */
-import { BACKDROPS, CARDS, THEMES, type Cards, type Texture, type Theme } from './themes'
+import { setting, type Tune } from './tune'
+import { BACKDROPS, THEMES, type Texture, type Theme } from './themes'
 
 export const VERSION = 1
 /** The colours a file may set, with the words the editor uses for them. */
@@ -16,8 +17,8 @@ export type Palette = Record<Colour, string>
 export type Mode = 'dark' | 'light'
 export const HEADINGS = { normal: '100%', condensed: '74%', narrow: '62%' } as const
 export const FONTS = { archivo: 'Archivo,system-ui,sans-serif', serif: "ui-serif,'Iowan Old Style',Charter,Georgia,serif", mono: "ui-monospace,'SF Mono',Menlo,Consolas,monospace" } as const
-export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean, cards?: Exclude<Cards, 'theme'>, backdrop?: Texture }
-export interface Custom { name: string, by?: string, base: Theme, dark: Partial<Palette>, light: Partial<Palette>, shape: Shape }
+export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean, backdrop?: Texture }
+export interface Custom { name: string, by?: string, base: Theme, dark: Partial<Palette>, light: Partial<Palette>, shape: Shape, /** How its backdrop is set. */ tune?: Tune }
 /** `skipped` is what a newer version's file has that this one doesn't know: left out and said, so the rest still works. */
 type Result = { ok: true, theme: Custom, skipped: string[] } | { ok: false, problems: string[] }
 
@@ -57,7 +58,7 @@ export function parse(text: string): Result {
   if (by !== undefined && (typeof by !== 'string' || by.length > 40)) problems.push('by needs to be some text, at most 40 characters')
   const base = known('based-on', top['based-on'] ?? 'alcova', THEMES.map(t => t.id)) ?? 'alcova'
   for (const k of Object.keys(top)) if (!['alcova-theme', 'name', 'by', 'based-on'].includes(k)) skipped.push(k)
-  for (const s of Object.keys(v)) if (!['', 'dark', 'light', 'shape'].includes(s)) skipped.push(`[${s}]`)
+  for (const s of Object.keys(v)) if (!['', 'dark', 'light', 'shape', 'backdrop'].includes(s)) skipped.push(`[${s}]`)
   const palette = (mode: Mode) => {
     const out: Partial<Palette> = {}
     for (const [k, c] of Object.entries(v[mode] ?? {})) {
@@ -75,11 +76,16 @@ export function parse(text: string): Result {
     } else if (k === 'headings') shape.headings = known('[shape] headings', x, Object.keys(HEADINGS) as (keyof typeof HEADINGS)[])
     else if (k === 'font') shape.font = known('[shape] font', x, Object.keys(FONTS) as (keyof typeof FONTS)[])
     else if (k === 'backdrop') shape.backdrop = known('[shape] backdrop', x, BACKDROPS.map(b => b.id).filter((b): b is Texture => b !== 'theme'))
-    else if (k === 'cards') shape.cards = known('[shape] cards', x, CARDS.map(c => c.id).filter((c): c is Exclude<Cards, 'theme'> => c !== 'theme'))
+    else if (k === 'cards') continue // Up to 0.4 a theme could name a layout. Files that do still open.
     else if (k === 'capitals') { if (typeof x === 'boolean') shape.capitals = x; else problems.push('[shape] capitals is true or false') }
     else skipped.push(`[shape] ${k}`)
   }
-  return problems.length ? { ok: false, problems } : { ok: true, theme: { name: (name as string).trim(), ...(by ? { by: by as string } : {}), base, dark, light, shape }, skipped }
+  let tune: Tune = {}
+  for (const [k, x] of Object.entries(v.backdrop ?? {})) {
+    const s = setting(k, x)
+    if (!s) skipped.push(`[backdrop] ${k}`); else if ('ok' in s) tune = { ...tune, ...s.ok }; else problems.push(`[backdrop] ${k} ${s.needs}`)
+  }
+  return problems.length ? { ok: false, problems } : { ok: true, theme: { name: (name as string).trim(), ...(by ? { by: by as string } : {}), base, dark, light, shape, ...(Object.keys(tune).length ? { tune } : {}) }, skipped }
 }
 
 /** Back to a file, for downloading and for the editor, which keeps the file as what it saves. */
@@ -91,6 +97,8 @@ export function write(t: Custom): string {
   }
   const s = Object.entries(t.shape).filter(([, x]) => x !== undefined)
   if (s.length) lines.push('', '[shape]', ...s.map(([k, x]) => `${k} = ${typeof x === 'string' ? `"${x}"` : x}`))
+  const tune = Object.entries(t.tune ?? {}).filter(([, x]) => x !== undefined)
+  if (tune.length) lines.push('', '[backdrop]', ...tune.map(([k, x]) => `${k} = ${x}`))
   return lines.join('\n') + '\n'
 }
 

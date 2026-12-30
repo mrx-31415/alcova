@@ -55,3 +55,5 @@ export function tint(name: string): (typeof TINTS)[number] {
   for (const c of name) n = (n * 31 + c.codePointAt(0)!) >>> 0
   return TINTS[n % TINTS.length]
 }
+/** What the trash still means, after what was moved there. */
+export const inTrash = (n: number) => `. ${n === 1 ? 'It takes' : 'They take'} up space until you empty it.`

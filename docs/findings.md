@@ -261,6 +261,11 @@ against the release before, always on one computer with nothing else busy. A ste
 10 ms more, twice in a row; `--than` marks the first half of that. Not as a check on pull requests: GitHub's computers differ
 more from run to run than most changes do.
 
+**0.4.0 against 0.3.0** (2026-12-29, the program from the release image, 12 rounds, twice). Other work on the computer moved most
+steps by up to 50 ms from run to run, both ways. One was slower every time: a jump down the list, warm, took 22 and 35 ms instead of 7.
+That is the moving sky of Aurora, the new main theme, drawn without a graphics card: with a plain background it took 8 ms. Not measured
+with a graphics card.
+
 ### Where that time goes
 For [P6](https://github.com/mrx-31415/alcova/issues/106): the same steps, with the browser's own record of what it worked on.
 
