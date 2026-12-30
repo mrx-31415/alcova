@@ -949,7 +949,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
 
     // Filter
     await page.goto('/#/scenes'); const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); if ((await tags.getAttribute('open')) == null) await tags.locator('summary').click(); await press(/^Beach/, side); await expect(total(page)).not.toHaveText(all!); await press('Exclude Boat', side)
-    await press('Or something else…', side); await press(/^Forest/, side); await expect(page.locator('#main .head .or').first()).toHaveText('or')
+    await press('Or a second filter…', side); await press(/^Forest/, side); await expect(page.locator('#main .head .or').first()).toHaveText('or')
 
     // Save a filter. The list stays open after saving, and closes when one is used.
     const listed = async () => { const t = side.locator('.saved .toggle'); if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click() }

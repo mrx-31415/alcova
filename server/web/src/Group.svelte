@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DEEPEST, parts, say, type Choice } from './lib/filter'
+  import { DEEPEST, joined, parts, say, type Choice } from './lib/filter'
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
@@ -22,8 +22,8 @@
       <button class="turn" aria-pressed={!!g.not} title="Leave out what fits the group" onclick={() => change(() => { g.not = !g.not || undefined })}><Icon name="minus" />Not</button>
       <div class="seg" role="group" aria-label="How the group's parts go together"><button aria-pressed={any} onclick={() => change(() => { g.mode = 'any' })}>Any of</button><button aria-pressed={!any} onclick={() => change(() => { g.mode = undefined })}>All of</button></div>
     </div>
-    {#if own.length}<div class="chips"><Chips parts={own} /></div>{/if}
-    {#each g.groups ?? [] as x (x.id)}<Self g={x} depth={depth + 1} />{/each}
+    {#if own.length}<div class="chips"><Chips joined={joined(g)} /></div>{/if}
+    {#each g.groups ?? [] as x, i (x.id)}{#if i || own.length}<small class="by">{any ? 'or' : 'and'}</small>{/if}<Self g={x} depth={depth + 1} />{/each}
     {#if !some}<small>{on ? 'Empty: choose filters below' : 'Empty, so it changes nothing'}</small>{/if}
     {#if on && depth < DEEPEST}<button class="addor" onclick={() => app.group()}>A group inside this one…</button>{/if}
   {/if}
@@ -49,6 +49,7 @@
   .turn :global(svg) { width: 15px; height: 15px; stroke-width: 2.6; }
   .turn[aria-pressed=true] { background: var(--bad); color: var(--bg); box-shadow: none; }
   .grp.on .seg { background: var(--bg2); }
+  .grp > .by { margin: 6px 0 -2px; font-weight: 600; font-size: 13px; }
   small { display: block; padding: 2px 4px; }
   @media (pointer: coarse) { .gtop button { min-width: 42px; height: 42px; } .gways .seg button { height: 38px; } .turn { height: 44px; } }
 </style>

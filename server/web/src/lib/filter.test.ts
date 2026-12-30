@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, type Choice, whole } from './filter'
+import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, joined, type Chip, type Choice, type Joined, whole } from './filter'
 const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
 const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
 describe('a set as a question', () => {
@@ -203,4 +203,22 @@ describe('the tags of the scene a moment is in', () => {
     expect(node(s, 'scene.tags')).toEqual({ all: [is('tags', 1), { not: is('scene.tags', 1) }] })
     expect(parts(s).map(p => p.text)).toEqual(['Kite', 'Scene: Sunset', 'Scene: Kite'])
   })
+})
+
+it('says between what is chosen what the question asks', () => {
+  const chip = (kind: Chip['kind'], id: number, not = false): Chip => ({ kind, id, name: kind + id, not }), said = (j: Joined): string => j.all.map(x => ('all' in x ? `(${said(x)})` : x.text)).join(` ${j.by} `)
+  const set = (chips: Chip[], more: Partial<Choice> = {}): Choice => ({ ...none(), chips, ...more })
+  // Both tags have to fit, but a scene has one studio, so any of those will do, wherever they were chosen.
+  expect(said(joined(set([chip('studio', 1), chip('tags', 1), chip('studio', 2), chip('tags', 2)])))).toBe('(studio1 or studio2) and tags1 and tags2')
+  expect(said(joined(set([chip('tags', 1), chip('tags', 2), chip('performers', 1)], { any: { tags: true } })))).toBe('(tags1 or tags2) and performers1')
+  expect(said(joined(set([chip('studio', 1), chip('studio', 2)])))).toBe('studio1 or studio2')
+  // It stays together when a group comes after it.
+  expect(said(joined(set([chip('studio', 1), chip('studio', 2)], { groups: [none()] })))).toBe('(studio1 or studio2)')
+  expect(say(set([chip('studio', 1), chip('studio', 2), chip('tags', 1)]))).toBe('((studio1 or studio2) and tags1)')
+  // What is left out is left out for each.
+  expect(said(joined(set([chip('studio', 1, true), chip('studio', 2, true)])))).toBe('studio1 and studio2')
+  // In a group where any is enough, what is asked of one performer stays together.
+  expect(said(joined(set([chip('studio', 1), chip('tags', 1), chip('studio', 2)], { mode: 'any' })))).toBe('studio1 or studio2 or tags1')
+  expect(said(joined(set([chip('tags', 1), chip('w.hair', 1), chip('w.hair', 2)], { mode: 'any', r: { wage: ['20', ''] } })))).toBe('tags1 or ((Performer: w.hair1 or Performer: w.hair2) and Performer’s age 20 or more)')
+  expect(joined(none()).all).toEqual([])
 })

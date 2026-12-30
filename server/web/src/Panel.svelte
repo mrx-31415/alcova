@@ -5,7 +5,7 @@
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
-  import { around, cleared, isAny, LACKS, MOMENT_HAS, none, parts, question, RANGES, say, type RangeKey } from './lib/filter'
+  import { around, cleared, isAny, joined, LACKS, MOMENT_HAS, none, parts, question, RANGES, say, type RangeKey } from './lib/filter'
   import { ADDED, called, inPart, lost, partOf, search, taken, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
@@ -139,8 +139,8 @@
       {#each view.sets as s, i (i)}
         <div class="set" class:on={many && i === view.cur}>
           {#if many}<button class="which" aria-pressed={i === view.cur} onclick={() => { if (app.grouping) app.grouped(true); view.cur = i; app.changed() }}>{i ? 'or' : 'Either'}{#if i !== view.cur}<small>Edit</small>{/if}</button>{/if}
-          <div class="chips">{#if parts(s).some(p => !p.group)}<Chips parts={parts(s).filter(p => !p.group)} />{:else if !s.groups?.length}<small>Choose filters below</small>{/if}</div>
-          {#each s.groups ?? [] as g (g.id)}{#if !many || i === view.cur}<Group {g} />{:else}<small class="gsum word">{g.not ? 'Not ' : ''}{say(g)}</small>{/if}{/each}
+          <div class="chips">{#if parts(s).some(p => !p.group)}<Chips joined={joined(s)} />{:else if !s.groups?.length}<small>Choose filters below</small>{/if}</div>
+          {#each s.groups ?? [] as g, n (g.id)}{#if n || parts(s).some(p => !p.group)}<small class="by">and</small>{/if}{#if !many || i === view.cur}<Group {g} />{:else}<small class="gsum word">{g.not ? 'Not ' : ''}{say(g)}</small>{/if}{/each}
         </div>
       {/each}
     </div>
@@ -148,7 +148,7 @@
   {#if app.grouping}<div class="ging" role="status"><span>Choices go into the group</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
 </div>
 {#if some && !app.grouping}<Help of="filters" title="There is more to filters" says="Want a quick look at how to combine and save them?" />{/if}
-{#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Add a group…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}</div>{/if}
+{#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Any of these…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>{many ? 'Or another filter…' : 'Or a second filter…'}</button>{/if}</div>{/if}
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 {#if app.page === 'scenes' && app.me?.can_edit && total && (some || view.q) && !app.grouping}<button class="do putall" onclick={() => (collecting = true)}><Icon name="plus" />Put {total === 1 ? 'this scene' : `all ${num(total)}`} in a collection…</button>{/if}
 {#if collecting && total}<Collect n={total} what={{ query: question(view) }} close={() => (collecting = false)} done={() => { collecting = false; app.panel = false }} />{/if}
@@ -184,6 +184,7 @@
 {/if}
 <style>
   .ffind { margin: 10px 0 6px; }
+  .set > .by { display: block; margin: 6px 0 -2px; padding: 0 4px; color: var(--dim); font-size: 13px; font-weight: 600; }
   .comb { display: flex; flex-wrap: wrap; gap: 0 12px; }
   /* What can be done with all that was found is a button, unlike what changes the filter. */
   .putall { width: 100%; min-height: 44px; margin: 6px 0 10px; } .putall :global(svg) { color: var(--accent); } .putall:hover :global(svg) { color: inherit; }

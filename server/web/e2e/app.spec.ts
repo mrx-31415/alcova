@@ -321,7 +321,7 @@ test('gaps in scenes are found from the panel, and by how many tags or performer
 for (const at of ['scenes', 'moments']) test(`groups of filters are built, cancelled, folded, saved and removed on ${at}`, async ({ page }, info) => {
   test.slow() // The longest one: on a busy machine WebKit needs more than the usual time for all of its steps.
   await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!; await filters(page)
-  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, group = side.locator('.grp'), done = side.getByRole('button', { name: 'Done', exact: true }), start = side.getByRole('button', { name: 'Add a group…' })
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, group = side.locator('.grp'), done = side.getByRole('button', { name: 'Done', exact: true }), start = side.getByRole('button', { name: 'Any of these…' })
   const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en')
   const over = async (min: string, max: string) => { await side.getByLabel('Length from', { exact: true }).fill(min); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill(max); await side.getByLabel('Length to', { exact: true }).press('Tab') }
   const long = (a: number, b: number) => [{ field: 'duration', op: 'gte', value: a * 60 }, { field: 'duration', op: 'lt', value: b * 60 + 60 }]
@@ -352,7 +352,7 @@ for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing i
   await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, title = `Finds nothing ${at} ${info.project.name} ${info.retry} ${info.repeatEachIndex}`, why = side.getByRole('region', { name: 'What each part does' }), says = why.getByRole('status')
   // A length the wrong way round, beside 4K, in a group; saved by the page's own Save.
-  await filters(page); await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByRole('button', { name: 'All of', exact: true }).click()
+  await filters(page); await side.getByRole('button', { name: 'Any of these…' }).click(); await side.getByRole('button', { name: 'All of', exact: true }).click()
   await side.getByLabel('Length from', { exact: true }).fill('30'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill('5'); await side.getByLabel('Length to', { exact: true }).press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByRole('button', { name: 'Done', exact: true }).click(); await expect(n).toHaveText('0')
   const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true'); await button('Saved filters').click(); await closeFilters(page)
@@ -485,7 +485,7 @@ for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whethe
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), drawing = why.getByRole('img', { name: /^The parts of the group/ }), group = side.locator('.grp')
   const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 0 } })).json()) as { total: number }).total
   const four = { field: 'height', op: 'gte', value: 2000 }, long = { field: 'duration', op: 'gte', value: 20 * 60 }, n = (x: number) => x.toLocaleString('en')
-  await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByLabel('Length from', { exact: true }).fill('20'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  await side.getByRole('button', { name: 'Any of these…' }).click(); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByLabel('Length from', { exact: true }).fill('20'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   const [a, b, both, everything] = [await count(four), await count(long), await count({ all: [four, long] }), await count(null)], areas = [n(a - both), n(b - both), n(both)].sort()
   const numbers = (which: string) => expect.poll(async () => (await drawing.locator('text.n1' + which).allTextContents()).sort())
   // Any of them: every circle is coloured. Each has its name on it.
@@ -522,7 +522,7 @@ for (const at of ['scenes', 'moments']) test(`a filter is changed by tapping it,
   // Taken away while it is open, there is nothing left to change.
   await side.getByRole('button', { name: 'Not Number of tags at most 3', exact: true }).click(); await expect(box).toBeVisible(); await side.getByRole('button', { name: 'Remove Number of tags at most 3' }).click(); await expect(box).toHaveCount(0); await expect(chips).toHaveText(['Year 2021 or more'])
   // In a group it is the group's own that is changed.
-  await side.getByRole('button', { name: 'Add a group…' }).click(); await from.fill('2015'); await from.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  await side.getByRole('button', { name: 'Any of these…' }).click(); await from.fill('2015'); await from.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   await side.locator('.grp').getByRole('button', { name: 'Year 2015 or more', exact: true }).click(); await expect(from).toHaveValue('2015'); await expect(from).toBeFocused(); await page.keyboard.type('2016'); await page.keyboard.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(side.locator('.grp .chip')).toHaveText(['Year 2016 or more']); await expect(side.locator('.set > .chips .chip')).toHaveText(['Year 2021 or more']); await noSideScroll(page)
   // A group opens too, also a folded one that is left out, and stays as it is.
@@ -647,7 +647,7 @@ test('the parts of the filter panel are one line each until they are opened, and
   await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
   await expect(part('Performers')).toBeVisible(); await expect(side.locator('details[open]')).toHaveCount(0); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(side.getByLabel('Favourites', { exact: true })).toBeHidden(); await noSideScroll(page)
   // What is asked for most comes first, what I watched right after the video, and a group is started where it will be shown.
-  await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watched and rated'); await expect(side.getByRole('button', { name: 'Add a group…' })).toBeInViewport()
+  await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watched and rated'); await expect(side.getByRole('button', { name: 'Any of these…' })).toBeInViewport()
   await part('Watched and rated').locator('summary').click(); await expect(part('Watched and rated').getByRole('checkbox')).toHaveCount(2); await side.getByLabel('Favourites', { exact: true }).check(); await expect(part('Watched and rated').getByLabel('1 chosen')).toBeVisible(); await part('Watched and rated').locator('summary').click()
   await side.locator('.chip').getByRole('button', { name: 'Favourites', exact: true }).click(); await expect(side.getByLabel('Favourites', { exact: true })).toBeFocused(); await part('Watched and rated').locator('summary').click(); await side.getByRole('button', { name: 'Remove Favourites' }).click()
   await part('Video').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('10'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: '720p', exact: true }).click()

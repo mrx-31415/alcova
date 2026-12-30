@@ -57,6 +57,25 @@ export function parts(s: Choice): Part[] {
   for (const g of s.groups ?? []) if (parts(g).length) out.push({ key: 'group:' + g.id, off: !!g.off, turn: () => { g.off = !g.off }, text: say(g), not: !!g.not, group: g, edit: true, of: s, drop: () => { s.groups = s.groups!.filter(x => x !== g) } })
   return out
 }
+/** Things with "and" or "or" between them. Those inside belong together first. */
+export type Joined = { by: 'and' | 'or'; all: (Part | Joined)[] }
+/** How what is chosen in a set goes together, the same way as `node` asks for it. Its groups have a place of their own, so they are left out. */
+export function joined(s: Choice, some = parts(s).filter(p => !p.group)): Joined {
+  const by = s.mode === 'any' ? 'or' : 'and', whole: Joined = { by, all: [] }, /** One and the same performer has to fit all of this */ someone: Joined = { by: 'and', all: [] }, lists = new Map<string, Joined>()
+  for (const p of some) {
+    const kind = p.key.split(':')[0] as Kind, person = kind.startsWith('w.') || ['wage', 'wcm', 'wcup', 'whips'].includes(kind)
+    const into = person ? someone : whole
+    if (person && !someone.all.length) whole.all.push(someone)
+    if (p.not || !p.key.includes(':') || !isAny(s, kind)) { into.all.push(p); continue }
+    let list = lists.get(kind)
+    if (!list) { lists.set(kind, (list = { by: 'or', all: [] })); into.all.push(list) }
+    list.all.push(p)
+  }
+  // One thing needs no word, and what is joined alike needs no second frame.
+  const plain = (j: Joined): Joined => ({ by: j.by, all: j.all.flatMap(x => { if (!('all' in x)) return [x]; const y = plain(x); return y.all.length < 2 || y.by === j.by ? y.all : [y] }) })
+  const all = plain(whole), one = all.all[0]
+  return all.all.length === 1 && 'all' in one && !s.groups?.length ? one : all
+}
 const BACKWARDS = 'The first is more than the last, so nothing fits'
 const backwards = ([a, b]: unknown[]) => a !== '' && b !== '' && (typeof a === 'string' && Number.isNaN(+a) ? a > String(b) : +(a as number) > +(b as number))
 /** Whether it asks for anything. An empty group doesn't, and neither does one with everything in it switched off. */
@@ -76,9 +95,9 @@ export function whole(v: View): View {
 export const switchedOff = (s: Choice): Part[] => parts(s).flatMap(p => (p.off ? [p] : p.group ? switchedOff(p.group) : []))
 /** What is chosen in a group, in words, without saying whether it is turned around. */
 export function say(s: Choice): string {
-  const all = parts(s).filter(p => !p.off).map(p => (p.not ? 'not ' : '') + p.text)
-  if (!all.length) return '(nothing, all of it is off)'
-  return all.length === 1 ? all[0] : `(${all.join(s.mode === 'any' ? ' or ' : ' and ')})`
+  const text = (x: Part | Joined): string => ('all' in x ? (x.all.length === 1 ? text(x.all[0]) : `(${x.all.map(text).join(` ${x.by} `)})`) : (x.not ? 'not ' : '') + x.text)
+  const all = joined(s, parts(s).filter(p => !p.off))
+  return all.all.length ? text(all) : '(nothing, all of it is off)'
 }
 /** Every group in it, also those inside others, with how deep each is. */
 export const groups = (s: Choice, depth = 1): [Choice, number][] => (s.groups ?? []).flatMap(g => [[g, depth] as [Choice, number], ...groups(g, depth + 1)])

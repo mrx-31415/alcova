@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { tick } from 'svelte'
-  import type { Part } from './lib/filter'
+  import type { Joined, Part } from './lib/filter'
   import { app } from './lib/state.svelte'
   /** What was pressed goes away with what it removed: the focus moves to the next chip, else to the panel it was in, else to Filter. */
   export async function onwards(from: HTMLElement) {
@@ -21,13 +21,20 @@
 </script>
 <script lang="ts">
   import Icon from './Icon.svelte'
-  let { parts }: { parts: Part[] } = $props()
+  let { parts = [], joined }: { parts?: Part[]; /** With the words between them */ joined?: Joined } = $props()
   /** Among moments it is the scene that is a favourite, not the moment. */
   const say = (p: Part) => (p.key === 'fav' && app.page === 'moments' ? 'Favourite scenes' : p.text)
 </script>
-{#each parts as p (p.key)}
+{#snippet chip(p: Part)}
   <span class="chip" class:not={p.not} class:away={p.off}>
     {#if p.edit}<button title="Change" onclick={() => open(p)}>{p.not ? 'Not ' : ''}{say(p)}</button>{:else}<span class="fixed">{p.not ? 'Not ' : ''}{say(p)}</span>{/if}
     <button class="rm" aria-label="Remove {say(p)}" onclick={e => { const it = e.currentTarget; p.drop(); app.changed(); onwards(it) }}><Icon name="close" /></button>
   </span>
-{/each}
+{/snippet}
+{#snippet tree(j: Joined)}{#each j.all as x, i ('all' in x ? 'of:' + i : x.key)}{#if i}<small class="by">{j.by}</small>{/if}{#if 'all' in x}<span class="both">{@render tree(x)}</span>{:else}{@render chip(x)}{/if}{/each}{/snippet}
+{#if joined}{@render tree(joined)}{:else}{#each parts as p (p.key)}{@render chip(p)}{/each}{/if}
+<style>
+  .by { align-self: center; padding: 0; color: var(--dim); font-size: 13px; font-weight: 600; }
+  /* What belongs together first. */
+  .both { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; margin: -4px 0; padding: 4px; border-radius: calc(11px * var(--rs)); box-shadow: inset 0 0 0 1.5px var(--line); }
+</style>
