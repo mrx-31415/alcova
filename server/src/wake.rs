@@ -85,11 +85,13 @@ pub fn look(a: &App) -> Result<()> {
     let still: Vec<i64> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM workers WHERE seen_at<unixepoch()-?1")?.query_map([QUIET], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
     a.waking.lock().unwrap().retain(|id, _| still.contains(id));
     if still.is_empty() || a.work.settings().paused { return Ok(()) }
+    // What couldn't start there before won't by being woken.
+    let known = a.plugins.holds.known();
     let needed: Vec<(i64, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name FROM workers w WHERE w.hash IS NOT NULL AND w.seen_at<unixepoch()-?1 AND EXISTS(
         SELECT 1 FROM plugin_workers pw JOIN plugins p ON p.id=pw.plugin AND p.state='on' AND p.place='away'
-        WHERE pw.worker=w.id AND EXISTS(SELECT 1 FROM jobs j WHERE j.kind='plugin' AND j.state='waiting' AND j.run_after<=unixepoch() AND json_extract(j.options,'$.plugin')=p.id)
+        WHERE pw.worker=w.id AND EXISTS(SELECT 1 FROM jobs j WHERE j.kind='plugin' AND j.state='waiting' AND j.run_after<=unixepoch() AND json_extract(j.options,'$.plugin')=p.id) AND w.id||':'||p.id NOT IN (SELECT value FROM json_each(?2))
           AND NOT EXISTS(SELECT 1 FROM plugin_workers o JOIN workers ow ON ow.id=o.worker WHERE o.plugin=p.id AND ow.seen_at>=unixepoch()-?1)) ORDER BY w.id")?
-        .query_map([QUIET], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
+        .query_map(rusqlite::params![QUIET, known], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
     if needed.is_empty() { return Ok(()) }
     let commands = commands(&a.data)?;
     for (id, name) in needed {

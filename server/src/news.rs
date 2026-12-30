@@ -67,7 +67,7 @@ async fn new_scenes(State(a): S, who: Who) -> R<Json<NewScenes>> {
 /// The scenes a run changed. None if some of them are hidden from this person, who then can't undo it.
 fn all_of(a: &App, who: &Who, c: &rusqlite::Connection, run: i64) -> Result<Option<Vec<i64>>> {
     // One that is gone, or part of another scene now, is nobody's to see.
-    let mut all: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene' AND item IN (SELECT id FROM scenes)")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut all: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene' AND EXISTS(SELECT 1 FROM scenes WHERE id=item)")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     all.extend(crate::found::scenes_of(c, run)?);
     Ok(all.iter().all(|s| a.index.can_see(&who.viewer, *s)).then_some(all))
 }
@@ -273,17 +273,17 @@ async fn link(State(a): S, who: Who, Json(b): Json<LinkThis>) -> R<Json<Vec<Know
 }
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-struct Of { /** Someone in it, by their id at the service. The scene itself if left out */ #[serde(default)] person: Option<String> }
+struct Of { /** Someone in it, by their id at the service. The scene itself if left out */ #[serde(default)] person: Option<String>, /** Which of its pictures, by an id in `pictures`. The best one if left out */ #[serde(default)] image: Option<String> }
 /// The picture of a match, loaded from the service by the server
 #[utoipa::path(get, path = "/matches/{id}/picture", tag = "New scenes", params(("id" = i64, Path), Of), responses((status = 200, description = "The picture", content_type = "image/webp")))]
 async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Of>) -> R<Response> {
     who.must_edit()?;
-    let turn = a.drawing.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
+    let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;
     let b = blocking(move || {
         let _turn = turn;
         let (kind, item): (String, i64) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT kind,item FROM matches WHERE id=?1")?.query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?)?;
         if kind == "performer" { found(a.db.read(|c| Ok(a.index.name(c, &who.viewer, "performers", item)))?)?; } else { seen(&a, &who, &[item])?; }
-        Ok(std::fs::read(found(lookup::picture(&a, id, q.person.as_deref())?)?)?)
+        Ok(std::fs::read(found(lookup::picture(&a, id, q.person.as_deref(), q.image.as_deref())?)?)?)
     }).await?;
     Ok(([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response())
 }

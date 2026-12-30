@@ -10,13 +10,13 @@ export function portions(from: number, count: number, total: number, most = 500)
   return out
 }
 /** A finger that stays on a card, and doesn't scroll. The tap that would follow is swallowed. */
-export function holds(on: () => boolean, held: (card: HTMLElement) => void) {
+export function holds(on: () => boolean, held: (card: HTMLElement) => void, selector = '.card[data-id]') {
   return (box: HTMLElement) => {
     let wait = 0, id = -1, x = 0, y = 0, done = false
     const off = () => clearTimeout(wait)
     const down = (e: PointerEvent) => {
       off(); done = false
-      const card = (e.target as Element).closest<HTMLElement>('.card[data-id]')
+      const card = (e.target as Element).closest<HTMLElement>(selector)
       if (!on() || !card || !box.contains(card) || e.pointerType === 'mouse' || !e.isPrimary) return
       id = e.pointerId; x = e.clientX; y = e.clientY; wait = window.setTimeout(() => { done = true; held(card) }, 450)
     }

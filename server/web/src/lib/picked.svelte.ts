@@ -6,9 +6,9 @@ import { ONLY, open, USES, type Uses } from './tag-filter'
 import * as studio from './studio-filter'
 import { keep as keepStudios, look as studios } from './studios.svelte'
 /** What is chosen on Performers, on Tags and on Studios, as text with a way to take it away, as parts() in filter.ts does for scenes. */
-const RANGES: Record<string, [string, string]> = { age: ['Age', ''], height_cm: ['Height', ' cm'], weight_kg: ['Weight', ' kg'], bust: ['Bust', '″'], cup: ['Cup', ''], waist: ['Waist', '″'], hips: ['Hips', '″'], scenes: ['Scenes', ''], rating: ['My rating', '/10'], active: ['Active in', ''] }
+const RANGES: Record<string, [string, string]> = { age: ['Age', ''], photo_size: ['Photo size', ' px'], height_cm: ['Height', ' cm'], weight_kg: ['Weight', ' kg'], bust: ['Bust', '″'], cup: ['Cup', ''], waist: ['Waist', '″'], hips: ['Hips', '″'], scenes: ['Scenes', ''], rating: ['My rating', '/10'], active: ['Active in', ''] }
 const LISTS: Record<string, string> = { breast_type: 'Breasts', breasts: 'Breast size', butt: 'Butt', shape: 'Shape', build: 'Height group', hair: 'Hair', eyes: 'Eyes', ethnicity: 'Ethnicity', country: 'Country', missing: 'Missing' }
-const YES: Record<string, [string, string]> = { tattoos: ['Tattoos', 'No tattoos'], piercings: ['Piercings', 'No piercings'], alive: ['Alive', 'Died'], linked: ['Linked to a database', 'Not linked to a database'], photo: ['Has a photo', 'No photo'] }
+const YES: Record<string, [string, string]> = { photo_size_unknown: ['Photo size unknown', 'Exclude photos of unknown size'], tattoos: ['Tattoos', 'No tattoos'], piercings: ['Piercings', 'No piercings'], alive: ['Alive', 'Died'], linked: ['Linked to a database', 'Not linked to a database'], photo: ['Has a photo', 'No photo'] }
 /** Names of tags that performers have; a choice is kept as its number. */
 export const tagNames = $state<Record<number, string>>({})
 const land = new Intl.DisplayNames(['en'], { type: 'region' })
