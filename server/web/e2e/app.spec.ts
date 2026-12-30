@@ -2539,7 +2539,7 @@ test('performers are found by the studio, tags and more of a scene they are in',
   // Saved, and the same after a reload.
   const title = `In scenes ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(n).toHaveText(total)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
   await page.reload(); await filters(page); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
   for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
@@ -2561,7 +2561,9 @@ for (const at of ['studios', 'tags'] as const) test(`${at} are found by the scen
   await part('With a performer who is…').getByLabel('Performer’s age from').fill('20'); await part('With a performer who is…').getByLabel('Performer’s age from').press('Tab'); await expect(chip).toHaveCount(3); await expect(n).toHaveText(await want({ all: [one, { field: 'date', op: 'gte', value: '2018' }, { performer: { age: [20, null] } }] })); const total = (await n.textContent())!, chips = await chip.allInnerTexts()
   const title = `Scenes of ${at} ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(n).toHaveText(everything); await button(title).click(); await expect(n).toHaveText(total)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everything)
+  // The numbers can be the same with and without it, so what was chosen is waited for.
+  await button(title).click(); await expect(chip).toHaveText(chips); await expect(n).toHaveText(total)
   await page.reload(); await expect(n).toHaveText(total); await filters(page); await expect(chip).toHaveText(chips)
   for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
