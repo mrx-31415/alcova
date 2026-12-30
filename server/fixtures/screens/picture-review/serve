@@ -33,9 +33,12 @@ def undo(db, person, request, receipt):
 
 def answer(db, name, person, q):
     if name == "kinds":
-        return {"kinds": [{"id": "toys", "name": "Toys"}, {"id": "colours", "name": "Colours"}, *({"id": r, "name": n} for r, n in db.execute("SELECT request, name FROM kinds ORDER BY rowid"))]}
+        return {"kinds": [{"id": i, "name": n, "tag": t} for i, n, t in db.execute("SELECT request, name, tag FROM kinds ORDER BY rowid")]}
     if name == "add-kind":
-        db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?)", (q["request"], q["name"]))
+        db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?, ?)", (q["request"], q["name"], q.get("tag")))
+        return {}
+    if name == "link-kind":
+        db.execute("UPDATE kinds SET tag=? WHERE request=?", (q["tag"], q["id"]))
         return {}
     if name in ("choices", "cut-choices"):
         kind = "sort" if name == "choices" else "cuts"
@@ -53,7 +56,9 @@ say(type="ready", protocol=1)
 start = json.loads(sys.stdin.readline())
 db = sqlite3.connect(start["store"] + "/answers.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind TEXT, scene INTEGER, at REAL, says TEXT, PRIMARY KEY(person, request))")
-db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER)")
+db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL)", [("toys", "Toys"), ("colours", "Colours")])
+db.commit()
 for line in sys.stdin:
     q = json.loads(line)
     with db:

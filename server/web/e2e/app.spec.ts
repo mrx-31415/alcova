@@ -3779,6 +3779,42 @@ test('a list of a plugin that is still empty can be added to from its page', asy
   const more = page.getByRole('button', { name: 'Add to Kind' }); await more.focus(); await page.keyboard.press('Enter'); await form.getByLabel('New name').fill('Kites'); await page.keyboard.press('Enter')
   await expect(list.locator('option:checked')).toHaveText('Kites'); await expect(list.locator('option')).toHaveCount(3); await noSideScroll(page)
 })
+test('a list of a plugin goes with the tags: found in their tree, linked only when asked', async ({ page }, info) => {
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const tag = (id: number, name: string, parents: number[], children: number[], more = {}) => ({ id, name, parents, children, aliases: [], picture: null, category: 'Wear', group: 'SCENE', scenes: 3, total: 3, moments: 0, performers: 0, ...more })
+  const tags = [tag(1, 'Clothes', [], [2]), tag(2, 'Hats', [1], [3, 4]), tag(3, 'Red hat', [2], [], { aliases: ['Crimson cap'] }), tag(4, 'Straw hat', [2], []), tag(5, 'Kites', [], [], { category: null, group: null })]
+  const kinds: { id: string; name: string; tag: number | null; parents: string[] }[] = [['a', 'Clothes'], ['b', 'Crimson cap'], ['c', 'Kites'], ['d', 'Mine']].map(([id, name]) => ({ id, name, tag: null, parents: id === 'd' ? ['a'] : [] })), links: unknown[] = []
+  await page.route('**/api/v1/tags', route => route.fulfill({ json: { tags, categories: [] } }))
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => { const kind = route.request().postDataJSON().values.kind; return route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: kind ? { kind } : {}, controls: [{ block: 'pick', id: 'controls.0', title: 'Kind', value: 'kind', from: { ask: 'kinds', list: 'kinds', id: 'id', name: 'name', new: 'add-kind', tag: 'tag', parents: 'parents', link: 'link-kind' }, now: kind ?? null }], main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save' }, key: 'choice', with: kind ? { kind } : {}, waits: !kind }] } }) })
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON()
+    if (name === 'kinds') return route.fulfill({ json: { kinds } })
+    if (name === 'add-kind') { kinds.push({ id: b.request, name: b.name, tag: b.tag ?? null, parents: [] }); return route.fulfill({ json: {} }) }
+    if (name === 'link-kind') { links.push([b.id, b.tag]); kinds.find(k => k.id === b.id)!.tag = b.tag; return route.fulfill({ json: {} }) }
+    return route.fulfill({ json: name === 'next' ? { items: [] } : { groups: [], sets: [] } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  const now = page.getByRole('button', { name: /^Kind:/ }), box = page.getByRole('dialog', { name: 'Kind' }), find = box.getByRole('textbox'), mine = box.getByRole('tree', { name: 'In the list' }), theirs = box.getByRole('tree', { name: 'Tags' }), at = (t: Locator, n: string) => t.getByRole('treeitem').filter({ hasText: n })
+  await press(now); await expect(mine.getByRole('treeitem')).toHaveCount(3); await press(mine.getByRole('button', { name: 'Open Clothes' })); await expect(at(mine, 'Mine')).toBeVisible()
+  // The same name is linked together, but for what is taken out. Nothing was linked before.
+  expect(links).toEqual([]); await press(box.getByRole('button', { name: 'Check' })); await expect(box.getByRole('checkbox')).toHaveCount(2); const kites = box.getByRole('checkbox', { name: /Kites/ }); await kites.focus(); await page.keyboard.press('Space')
+  await press(box.getByRole('button', { name: 'Link 1' })); await expect(mine).toBeVisible(); expect(links).toEqual([['a', 1]])
+  // The tags in their tree, under their categories. One by another name is asked about first.
+  await press(box.getByRole('button', { name: 'All tags' })); for (const n of ['Scene', 'Wear', 'Clothes', 'Hats']) await press(theirs.getByRole('button', { name: `Open ${n}`, exact: true }))
+  await expect(at(theirs, 'Clothes')).toContainText('In the list'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tree-${info.project.name}.png` })
+  await noSideScroll(page); await press(theirs.getByRole('button', { name: 'Red hat' })); await expect(box.getByText('Is it the same as the tag', { exact: false })).toContainText('Clothes › Hats › Red hat'); await press(box.getByRole('button', { name: 'Yes, link them' }))
+  await expect(now).toContainText('Crimson cap'); await expect(page.getByText('Stands for the tag')).toContainText('Clothes › Hats › Red hat'); expect(links).toEqual([['a', 1], ['b', 3]])
+  // It is under the item of the nearest tag above it.
+  await press(now); await expect(at(mine, 'Crimson cap')).toHaveAttribute('style', /--d: ?1/)
+  // A tag nobody added: typed, seen where it is, and added with its tag.
+  await find.fill('straw'); await expect(at(theirs, 'Hats')).toBeVisible(); await press(theirs.getByRole('button', { name: 'Straw hat' })); await expect(now).toContainText('Straw hat'); expect(kinds.at(-1)).toMatchObject({ name: 'Straw hat', tag: 4 })
+  // One of their own without a tag gets one later, and gives it back.
+  await press(now); await find.fill('Mine'); await press(mine.getByRole('button', { name: 'Mine' })); await expect(page.getByText('Not linked to a tag')).toBeVisible(); await press(page.getByRole('button', { name: 'Link…' }))
+  const give = page.getByRole('dialog', { name: 'A tag for Mine' }); await give.getByRole('textbox').fill('hats'); await press(give.getByRole('button', { name: 'Hats', exact: true })); await expect(page.getByText('Stands for the tag')).toContainText('Clothes › Hats')
+  await press(page.getByRole('button', { name: 'Unlink' })); await expect(page.getByText('Not linked to a tag')).toBeVisible(); expect(links.slice(-2)).toEqual([['d', 2], ['d', null]])
+  await press(now); await find.fill('Something else'); await press(box.getByRole('button', { name: 'Add “Something else” without a tag' })); await expect(now).toContainText('Something else'); expect(kinds.at(-1)!.tag).toBe(null); await noSideScroll(page)
+})
 test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
   // Played here, like the page above. The pictures are drawn boxes.
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }

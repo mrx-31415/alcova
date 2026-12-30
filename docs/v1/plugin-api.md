@@ -103,6 +103,9 @@ minute it rests until the minute is over.
 | `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5 | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds` |
 | `visual.at` | `profile`, and up to 1,000 `times` with `scene` and `at` | `frames`, in that order: `id`, `seconds` and `vector` in base64 of the frame nearest to each time, or `null` |
 
+With `reads = ["tags"]` it may ask `tags.tree`, with `{}`. That gives `tags`, those this person can see, each with `id`, `name` and `parents`, the ids
+of what it is right under. `mark` changes when any of it does. Tags can be in a circle.
+
 - `id` is the program's own, and `for` is the request it answers. Until 30 seconds after its answer it may still ask, such as to
   learn from what was said. After that, or for a request there wasn't, it is `too_late`.
 - `visual.at` gives the nearest frame, however far. There can be a cut between, so compare `seconds` with the time.

@@ -19230,6 +19230,14 @@
             "description": "What to keep of each",
             "example": "class"
           },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request that says which tag one stands for, with `request`, the id and the tag, or null for none",
+            "example": "link-class"
+          },
           "list": {
             "type": "string",
             "description": "The list in the answer",
@@ -19247,6 +19255,22 @@
             ],
             "description": "The request that adds one, with `request` and what it is called under `name`",
             "example": "save-class"
+          },
+          "parents": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each says what it is under, by id",
+            "example": "parents"
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this",
+            "example": "tag"
           }
         },
         "additionalProperties": false

@@ -30,6 +30,19 @@
        "name": {
         "type": "string",
         "maxLength": 64
+       },
+       "tag": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "parents": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "maxLength": 64
+        }
        }
       }
      }
@@ -55,6 +68,45 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 40
+    },
+    "tag": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
+ "link-kind": {
+  "summary": "Say which tag a kind stands for",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "id",
+    "tag"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "id": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "tag": {
+     "type": [
+      "integer",
+      "null"
+     ]
     }
    }
   },

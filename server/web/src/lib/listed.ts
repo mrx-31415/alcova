@@ -1,0 +1,49 @@
+import type { Leaf } from './tag-tree'
+/** What a plugin lists to choose from, when its items can stand for tags. docs/v1/plugin-screens.md describes it. */
+export type Item = { id: string; name: string; tag: number | null; parents: string[] }
+type Tag = { id: number; name: string; aliases: string[]; parents: number[] }
+const low = (s: string) => s.trim().toLowerCase()
+export const itemOf = (x: Record<string, unknown>, from: { id: string; name: string; tag?: string | null; parents?: string | null }): Item => {
+  const tag = from.tag ? x[from.tag] : null, parents = from.parents ? x[from.parents] : null
+  return { id: String(x[from.id]), name: String(x[from.name]), tag: typeof tag === 'number' ? tag : null, parents: Array.isArray(parents) ? parents.map(String) : [] }
+}
+/** The items of the nearest tags above a tag: tags without an item are passed through. */
+export function nearest(tag: number, tags: Map<number, Tag>, items: Map<number, Item>): string[] {
+  const out = new Set<string>(), been = new Set([tag]), todo = [...(tags.get(tag)?.parents ?? [])]
+  while (todo.length) {
+    const p = todo.pop()!
+    if (been.has(p)) continue
+    been.add(p)
+    const i = items.get(p)
+    if (i) out.add(i.id); else todo.push(...(tags.get(p)?.parents ?? []))
+  }
+  return [...out]
+}
+export const byTag = (items: Item[]) => new Map(items.flatMap(i => (i.tag == null ? [] : [[i.tag, i] as const])))
+/** The items as a tree: under what the plugin says, and under the items of the tags above theirs. */
+export function leaves(items: Item[], tags: Map<number, Tag>): Map<string, Leaf & { id: string; item: Item }> {
+  const linked = byTag(items), there = new Set(items.map(i => i.id))
+  const all = new Map(items.map(i => [i.id, { id: i.id, name: i.name, item: i, children: [] as string[], parents: [...new Set([...i.parents, ...(i.tag == null ? [] : nearest(i.tag, tags, linked))])].filter(p => there.has(p) && p !== i.id) }]))
+  for (const l of all.values()) for (const p of l.parents) all.get(p)!.children.push(l.id)
+  return all
+}
+/** An item that may be this tag, though nobody said so: the same name first, else one of the tag's other names. */
+export function maybe(tag: Tag, items: Item[]): { item: Item; exact: boolean } | undefined {
+  const free = items.filter(i => i.tag == null), exact = free.find(i => low(i.name) === low(tag.name))
+  if (exact) return { item: exact, exact: true }
+  const item = free.find(i => tag.aliases.some(a => low(a) === low(i.name)))
+  return item && { item, exact: false }
+}
+/** Items and tags with the same name that aren't linked. A name that two tags have says nothing. */
+export function pairs<T extends Tag>(items: Item[], tags: T[]): { item: Item; tag: T }[] {
+  const linked = byTag(items), named = new Map<string, T | null>()
+  for (const t of tags) named.set(low(t.name), named.has(low(t.name)) ? null : t)
+  return items.flatMap(item => { const tag = item.tag == null ? named.get(low(item.name)) : null; return tag && !linked.has(tag.id) ? [{ item, tag }] : [] })
+}
+/** Where a tag is, from the top down, along the first parent. */
+export function pathOf(id: number, tags: Map<number, Tag>): string {
+  const out: string[] = [], been = new Set([id])
+  let t = tags.get(id)
+  while (t?.parents.length) { const p = Math.min(...t.parents); if (been.has(p)) break; been.add(p); t = tags.get(p); if (t) out.unshift(t.name) }
+  return out.join(' › ')
+}

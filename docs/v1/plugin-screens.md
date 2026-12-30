@@ -101,7 +101,7 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 | | Now |
 |---|---|
 | Shapes | `read`, `explore`, `review` |
-| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value`. `listed`: one of what a request of the plugin lists. With `new`, the request that adds one, people can add their own: it gets `request` and the name, and the list is asked again |
+| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value`. `listed`: one of what a request of the plugin lists. With `new`, the request that adds one, people can add their own: it gets `request` and the name, and the list is asked again. [More](#lists-that-go-with-tags) with `tag`, `parents` and `link` |
 | Sources | `visual.search`: `like`, `unlike`, `filter`. `scenes`: `filter`, `sort`, `desc`, and `where`, a condition as in `/scenes/query` that always counts |
 | Blocks | `text`, `chosen`, `filter`, `choice`, `pick` for a `listed` value, `review`, `moments` with up to 4 actions in `more`, `scenes` |
 | Actions | `add` to a list of times. It leaves the other lists of the page. Opening it is always there and needs no words |
@@ -129,7 +129,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 ```json
 {
   "id": "sort", "name": "Sort pictures", "shape": "review",
-  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind"}},
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind", "tag": "tag", "parents": "parents", "link": "link-kind"}},
   "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}],
   "main": [{"block": "review", "with": {"kind": "$kind"},
     "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
@@ -152,6 +152,16 @@ The answer has the values as they are then and the blocks to draw. `more` with a
   a reload, so the plugin has to know a `request` it had before. An answer that is refused comes back with its picture.
 - What was judged is exactly what was shown: a picture that isn't there yet, or can't be shown, can't be answered.
 - An app that can't draw `review` says so. Half an answer would be a wrong one.
+
+### Lists that go with tags
+
+A list whose items can stand for Alcova's tags names where: `"tag": "tag", "parents": "parents", "link": "link-class"`. People then choose in a window
+with a search and two trees: what is in the list, and all their tags. A tag nobody added yet is added with `new`, which gets its name and `tag`.
+
+- `tag` is where each item has the id of its tag, or `null`. `parents` is where it has the ids of the items it is under.
+- In the tree an item with a tag is also under the items of the nearest tags above it. The plugin asks `tags.tree` to know the same.
+- `link` says which tag an item stands for. It gets `request`, the id under its own name, and the tag, or `null` for none. Alcova never links by itself:
+  for an item with the name of a tag it asks first. One item for each tag is for the plugin to watch over.
 
 The example is [server/fixtures/screens/picture-review](../../server/fixtures/screens/picture-review), with two pages
 that have nothing in common.
