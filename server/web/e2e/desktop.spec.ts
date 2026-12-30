@@ -136,16 +136,23 @@ test('a worker machine joins with the program itself, and stops once removed', a
 })
 
 test('nothing in the bar lies over anything else, however wide the window is', async ({ page }) => {
+  // As full as it gets: many new scenes, a filter in use and, on a tag's page, the Filter button at every width.
+  await page.route('**/api/v1/new-scenes/count', r => r.fulfill({ json: { scenes: 120 } }))
   await page.setViewportSize({ width: 800, height: 900 }); await open(page); await page.locator('#filter').click(); await page.locator('#side').getByLabel('Favourites', { exact: true }).check(); await page.locator('#side .x').click()
-  await expect(page.locator('#bar #count')).toHaveText('1')
-  for (const width of [761, 768, 810, 834, 900, 1000, 1079, 1080, 1200, 1279, 1280, 1366, 1440, 1599, 1600]) {
-    await page.setViewportSize({ width, height: 900 })
-    // The names themselves too: a link can be narrower than its word.
-    expect(await page.locator('#bar').evaluate(bar => {
-      const inside = bar.getBoundingClientRect(), all = [...bar.querySelectorAll('a,button,label')].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = document.createRange(); r.selectNodeContents(e); const [a, b] = [e.getBoundingClientRect(), r.getBoundingClientRect()]; return { name: e.textContent!.trim() || e.getAttribute('aria-label'), left: Math.min(a.left, b.left || a.left), right: Math.max(a.right, b.right) } })
-      return all.flatMap((a, i) => [...(a.right > inside.right + 1 ? [a.name + ' sticks out'] : []), ...all.slice(i + 1).filter(b => a.left < b.right - 1 && b.left < a.right - 1).map(b => `${a.name} over ${b.name}`)])
-    }), `at ${width}`).toEqual([])
-    expect((await page.locator('#bar .search').boundingBox())!.width, `search at ${width}`).toBeGreaterThan(90)
+  await expect(page.locator('#bar #count')).toHaveText('1'); await expect(page.locator('#bar .newn')).toHaveText('99+')
+  for (const where of ['scenes', 'tag/1']) {
+    await page.goto('/#/' + where); await expect(page.locator('html')).toHaveAttribute('data-page', where.split('/')[0])
+    for (const width of [761, 768, 810, 834, 900, 1000, 1079, 1080, 1200, 1279, 1280, 1366, 1440, 1599, 1600]) {
+      await page.setViewportSize({ width, height: 900 })
+      // The names themselves too: a link can be narrower than its word. Not in the search, which cuts its own off.
+      expect(await page.locator('#bar').evaluate(bar => {
+        const inside = bar.getBoundingClientRect(), all = [...bar.querySelectorAll('a,button,label')].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = document.createRange(); r.selectNodeContents(e); const a = e.getBoundingClientRect(), b = e.matches('label') ? a : r.getBoundingClientRect(); return { name: e.textContent!.trim() || e.getAttribute('aria-label'), left: Math.min(a.left, b.left || a.left), right: Math.max(a.right, b.right) } })
+        const word = bar.querySelector('.newn')!.previousElementSibling!.getBoundingClientRect(), count = bar.querySelector('.newn')!.getBoundingClientRect()
+        if (count.left < word.right - 1) return ['the count over New']
+        return all.flatMap((a, i) => [...(a.right > inside.right + 1 ? [a.name + ' sticks out'] : []), ...all.slice(i + 1).filter(b => a.left < b.right - 1 && b.left < a.right - 1).map(b => `${a.name} over ${b.name}`)])
+      }), `${where} at ${width}`).toEqual([])
+      expect((await page.locator('#bar .search').boundingBox())!.width, `search at ${width}`).toBeGreaterThan(90)
+    }
   }
 })
 
@@ -161,4 +168,15 @@ test('two fingers on a touchpad slide through a video, and a mouse turns through
   // A quarter turn with the mouse, which isn't a click: what plays or waits goes on doing so.
   const still = await video.evaluate((v: HTMLVideoElement) => v.paused); await page.mouse.move(x, y); await page.mouse.down(); for (let i = 0; i <= 5; i++) await page.mouse.move(x + 25 * Math.cos(i * Math.PI / 10), y + 25 * Math.sin(i * Math.PI / 10)); await expect(hud).toContainText('Fine'); await page.mouse.up(); await expect(hud).toBeHidden()
   expect(await at() - was).toBeCloseTo(2.5, 0); expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(still)
+})
+
+test('a slow server never shows the sign-in to someone who is in', async ({ page }) => {
+  await page.addInitScript(() => { const w = window as any; w.doors = 0; new MutationObserver(() => { if (document.querySelector('.door')) w.doors++ }).observe(document, { childList: true, subtree: true }) })
+  await page.route('**/api/v1/me', async r => { await new Promise(done => setTimeout(done, 1500)); await r.continue() })
+  await open(page)
+  expect(await page.evaluate(() => (window as any).doors)).toBe(0)
+  // Someone who has to sign in still sees where.
+  await page.route('**/api/v1/status', async r => { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...(await answer.json()), sign_in: true, signed_in: false } }) })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 })
