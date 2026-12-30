@@ -7338,6 +7338,8 @@ export interface components {
              * @example class
              */
             key: string;
+            /** @description Goes with `next` only. Another value means other pictures */
+            next_with: Record<string, never>;
             /** @description Something has to be chosen above first */
             waits: boolean;
             /** @description Goes with every request but `undo` */

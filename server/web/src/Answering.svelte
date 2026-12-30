@@ -23,7 +23,7 @@
   $effect(() => { const s = store; untrack(() => { try { jobs = left(localStorage.getItem(s)) } catch { jobs = [] } if (jobs.length) send() }) })
   // What to look at and what can be said, again when something else is chosen above.
   // By its text: a new address with the same in it is not something else.
-  const about = $derived(`${plugin} ${more}`)
+  const about = $derived(`${plugin} ${more} ${JSON.stringify(block.next_with ?? {})}`)
   $effect(() => { void about; untrack(begin) })
   async function begin() {
     const mine = ++run
@@ -37,7 +37,7 @@
     const mine = run, waiting = [...queue.map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
     loading = true
     try {
-      const r = await ask<{ items: Item[]; unavailable?: boolean }>(block.ask.next, { ...block.with, count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
+      const r = await ask<{ items: Item[]; unavailable?: boolean }>(block.ask.next, { ...block.with, ...block.next_with, count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
       if (mine !== run) return
       const got = fresh(r.items, waiting.map(v => v.scene))
       queue = [...queue, ...got]; ended = !got.length; unavailable = !!r.unavailable
