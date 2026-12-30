@@ -11,7 +11,7 @@ export function rows(p: Schemas['Plugin']): { id: string; name: string; words: s
     ...(adds.includes('moments') ? [row('new', 'Run on new scenes by itself', 'automatic scan added'), row('keep', 'Moments and tags it finds', 'ask me add what it is sure of everything save results'), row('many', 'Run on many scenes', 'scan select studio collection batch')] : []),
     ...(p.trial && on ? [row('speed', 'What suits this hardware', 'benchmark speed test try measure fast slow performance recommended settings computer')] : []),
     ...(adds.includes('portrait-clip') ? [row('who', 'For which performers', 'list selection'), row('most', 'At most', 'limit number of performers')] : []),
-    ...(adds.includes('better-picture') && on ? [row('small', 'Small photos and covers', 'improve sharper upscale larger portraits quality resolution')] : []),
+    ...(adds.includes('better-picture') && on ? [row('small', 'Small photos and covers', 'improve sharper upscale larger portraits quality resolution'), row('covers', 'New covers', 'improve sharper automatic by itself added scenes'), row('photos', 'New photos of performers', 'improve sharper automatic by itself added portraits')] : []),
     ...(p.asks && !adds.includes('recommendations') && hasProgram(p) ? [row('where', 'Where it runs', 'here elsewhere either server worker machine computer')] : []),
     ...(adds.includes('moments') && on ? [row('words', 'What its words mean', 'tags labels titles')] : []),
     ...(p.asks && on ? [row('may', 'What it may do', `permissions allowed ${may(p.asks).join(' ')}`)] : []),

@@ -1830,3 +1830,41 @@ async fn a_sharper_picture_says_what_it_waits_for() {
     assert_eq!(admin.ask("DELETE", "/better-pictures/performer?id=1", None).await.status, 204);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
 }
+
+#[tokio::test]
+async fn new_pictures_are_made_sharper_by_themselves_only_when_that_was_chosen() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    assert_eq!(admin.ask("PUT", "/plugins/fake", Some(json!({"on": true}))).await.status, 200);
+    let waiting = || a.db.read(|c| Ok(c.prepare("SELECT json_extract(options,'$.of')||item FROM jobs WHERE kind='plugin' AND state='waiting' ORDER BY 1")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let sql = |s: &str| a.db.write(|c| Ok(c.execute_batch(s)?)).unwrap();
+    let scene: i64 = a.db.read(|c| Ok(c.query_row("SELECT min(id) FROM scenes", [], |r| r.get(0))?)).unwrap();
+    // All three came an hour ago. That nobody asked for it means that nothing is made.
+    let came = |ago: i64| sql(&format!("INSERT OR REPLACE INTO sources VALUES('performer',1,'picture','x',unixepoch()-{ago}),('performer',2,'picture','x',unixepoch()-{ago}),('scene',{scene},'cover','file',unixepoch()-{ago})"));
+    came(3600); plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+
+    // Turned on, it counts from now: what was there stays as it is. A client can't say another time.
+    let set = async |s: Value| { let r = admin.ask("PUT", "/plugins/fake", Some(json!({"selection": s}))).await; assert_eq!(r.status, 200); r.json()["selection"].clone() };
+    let s = set(json!({"covers": "all", "photos": "small", "covers_since": 5})).await;
+    assert!(s["covers_since"].as_i64().unwrap() > 1000 && s["photos_since"].is_i64(), "{s}");
+    plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+    // Only the small photo, and the cover. One that is only just there waits a moment, as a service may bring a better one.
+    sql("UPDATE plugins SET selection=json_set(selection,'$.covers_since',unixepoch()-7200,'$.photos_since',unixepoch()-7200)");
+    came(1); plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+    came(3600); plugins::passes(&a).unwrap(); plugins::passes(&a).unwrap();
+    assert_eq!(waiting(), ["performer1".to_string(), format!("scene{scene}")]);
+    // Chosen again, the time it counts from stays.
+    let s = set(json!({"covers": "all", "photos": "all"})).await;
+    assert!(s["covers_since"].as_i64().unwrap() < crate::db::now() - 7000, "{s}");
+    run(&a); assert_eq!(failures(&a), Vec::<String>::new());
+    plugins::passes(&a).unwrap(); run(&a); assert_eq!(failures(&a), Vec::<String>::new());
+
+    // What came in by itself is one change. Taken back, it isn't made again.
+    let runs: Vec<(i64, i64)> = a.db.read(|c| Ok(c.prepare("SELECT id,(SELECT count(*) FROM run_people WHERE run_id=r.id)+(SELECT count(*) FROM run_scenes WHERE run_id=r.id) FROM runs r WHERE what='New pictures made sharper'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+    assert_eq!(runs.iter().map(|r| r.1).collect::<Vec<_>>(), [3]);
+    assert_eq!(admin.ask("POST", &format!("/runs/{}/undo", runs[0].0), Some(json!({}))).await.status, 200);
+    came(1800); plugins::passes(&a).unwrap(); assert_eq!(waiting(), Vec::<String>::new());
+    // Off again, nothing is kept of it.
+    let s = set(json!({})).await; assert_eq!((&s["covers"], &s["covers_since"]), (&Value::Null, &Value::Null), "{s}");
+}

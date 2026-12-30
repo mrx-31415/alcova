@@ -14169,6 +14169,15 @@
           }
         }
       },
+      "Fresh": {
+        "type": "string",
+        "description": "Which new pictures are made sharper without being asked for",
+        "enum": [
+          "no",
+          "small",
+          "all"
+        ]
+      },
       "GaveTags": {
         "type": "object",
         "required": [
@@ -21583,6 +21592,20 @@
         "type": "object",
         "description": "Which performers get clips and in which order they are made, chosen like on the Performers page.",
         "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/Fresh",
+            "description": "For a plugin that makes pictures sharper: which covers it does by itself, of those that come or change from now on",
+            "default": "no"
+          },
+          "covers_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Since when it does covers. Alcova sets this",
+            "readOnly": true
+          },
           "limit": {
             "type": [
               "integer",
@@ -21590,6 +21613,20 @@
             ],
             "description": "At most this many, from the start of that order",
             "minimum": 0
+          },
+          "photos": {
+            "$ref": "#/components/schemas/Fresh",
+            "description": "The same for photos of performers",
+            "default": "no"
+          },
+          "photos_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Since when it does photos. Alcova sets this",
+            "readOnly": true
           },
           "query": {
             "$ref": "#/components/schemas/PeopleQuery",

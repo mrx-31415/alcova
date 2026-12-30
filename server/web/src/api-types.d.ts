@@ -4851,6 +4851,11 @@ export interface components {
              */
             seconds: number;
         };
+        /**
+         * @description Which new pictures are made sharper without being asked for
+         * @enum {string}
+         */
+        Fresh: "no" | "small" | "all";
         GaveTags: {
             /** @description Moments added before, without a tag, for these words */
             before: number;
@@ -7427,8 +7432,28 @@ export interface components {
         };
         /** @description Which performers get clips and in which order they are made, chosen like on the Performers page. */
         Selection: {
+            /**
+             * @description For a plugin that makes pictures sharper: which covers it does by itself, of those that come or change from now on
+             * @default no
+             */
+            covers: components["schemas"]["Fresh"];
+            /**
+             * Format: int64
+             * @description Since when it does covers. Alcova sets this
+             */
+            readonly covers_since?: number | null;
             /** @description At most this many, from the start of that order */
             limit?: number | null;
+            /**
+             * @description The same for photos of performers
+             * @default no
+             */
+            photos: components["schemas"]["Fresh"];
+            /**
+             * Format: int64
+             * @description Since when it does photos. Alcova sets this
+             */
+            readonly photos_since?: number | null;
             /**
              * @description Which performers, and in which order. `my.` fields, such as favourites, mean the administrator who chose it
              * @default {
