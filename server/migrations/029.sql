@@ -1,13 +1,12 @@
--- What a vision model said about pictures of videos (docs/v1/plugin-api.md), so the same is never asked twice. The question
--- is kept as a hash: it is someone's own words. An answer counts only while the file has this size and time, and for the
--- plugin's version and settings it was made with. It is no rating, and nothing else in Alcova reads it.
-CREATE TABLE picture_answers (
-  plugin TEXT NOT NULL, base TEXT NOT NULL, question TEXT NOT NULL,
-  file_id INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,
-  size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,
-  at_us INTEGER NOT NULL,
-  says TEXT NOT NULL CHECK (says IN ('yes','no','unsure')),
-  made_at INTEGER NOT NULL,
-  PRIMARY KEY (plugin, base, question, file_id, size, mtime_ns, at_us)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX picture_answers_file ON picture_answers (file_id);
+-- Files that couldn't be read, and why. Kept with the file, as failed work can be forgotten and a broken file stays broken.
+CREATE TABLE unreadable (
+  file_id INTEGER PRIMARY KEY REFERENCES files ON DELETE CASCADE,
+  reason TEXT NOT NULL,                            -- see `unreadable.rs`
+  said TEXT NOT NULL,                              -- what went wrong, in the words of whatever found it
+  tried_at INTEGER NOT NULL
+) STRICT;
+-- Those that failed before, or were never read, are tried once more, which finds out why.
+DELETE FROM jobs WHERE kind='read' AND state='failed';
+INSERT OR IGNORE INTO jobs(kind,item,options,priority,run_after,created_at)
+  SELECT 'read',f.id,'{}',50,0,unixepoch() FROM files f WHERE f.missing_since IS NULL AND f.duration IS NULL AND f.container IS NULL
+    AND NOT EXISTS(SELECT 1 FROM scene_files x WHERE x.file_id=f.id) AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind='read' AND j.item=f.id AND j.state='waiting');

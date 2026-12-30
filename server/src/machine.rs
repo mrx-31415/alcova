@@ -3,6 +3,7 @@
 //! own. Everything lives in one folder of the user's. See docs/v1/workers.md.
 
 use crate::remote::{Hello, Join, Joined, System, Wanted, Welcome};
+use crate::holds::CantStart;
 use crate::service;
 use crate::worker::{self, Status, Step};
 use anyhow::{Context, Result, anyhow, bail};
@@ -23,6 +24,8 @@ const EVERY: Duration = Duration::from_secs(1);
 const HEARTBEAT: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(20) };
 /// Files are fetched in parts of this size, so a large one carries on where it stopped.
 const PART: u64 = 8 << 20;
+/// Why something couldn't be set up, short. A full disk is the commonest reason, and its own words come last in a long line.
+fn plainly(e: &str) -> String { if e.contains("No space left") || e.contains("os error 28") || e.contains("os error 112") { "its disk is full".into() } else { e.chars().take(80).collect() } }
 /// A plugin that couldn't be set up is tried again after this long, or when it changes.
 const RETRY: Duration = Duration::from_secs(600);
 
@@ -178,9 +181,10 @@ impl Machine {
     /// Whether its folder has another key by now: a setup line was run again while this one works.
     pub(crate) fn joined_again(&self) -> bool { config(&self.home).is_ok_and(|c| format!("Worker {}", c.key) != self.s.auth) }
 
+    fn not_set_up(&self) -> BTreeMap<String, String> { self.failed.iter().map(|(id, f)| (id.clone(), f.2.clone())).collect() }
     fn hello(&mut self, state: &str) -> Result<Welcome> {
         self.state = state.into();
-        Ok(self.s.post("/work/hello", Hello { system: self.system.clone(), state: state.into(), folders: self.folders.clone() })?.body_mut().read_json()?)
+        Ok(self.s.post("/work/hello", Hello { system: self.system.clone(), state: state.into(), folders: self.folders.clone(), not_set_up: self.not_set_up() })?.body_mut().read_json()?)
     }
 
     /// Says how it is, gets ready what changed, then works until it is time to say how it is again. `jobs` stops
@@ -322,7 +326,7 @@ impl Machine {
             self.ready.remove(&w.id);
             self.hello(&format!("Setting up {}", w.id))?;
             // Setting up may take many minutes. Without a word meanwhile it would seem asleep.
-            let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id), folders: self.folders.clone() };
+            let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id), folders: self.folders.clone(), not_set_up: self.not_set_up() };
             let (done, wait) = std::sync::mpsc::channel::<()>();
             let made = std::thread::scope(|s| {
                 let server = &self.s;
@@ -337,7 +341,7 @@ impl Machine {
                     let ahead = std::fs::read_to_string(dir.join("plugin.toml")).ok().and_then(|t| crate::plugins::parse_manifest(&t).ok()).is_some_and(|m| m.ahead);
                     self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None, coming: ahead.then(Default::default) });
                 }
-                Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), format!("{e:#}").chars().take(80).collect())); }
+                Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), plainly(&format!("{e:#}")))); }
             }
         }
         Ok(())
@@ -390,7 +394,9 @@ impl Machine {
             Err(e) if e.is::<Gone>() => "dropped: it was stopped, or someone else got it".into(),
             Err(e) => {
                 let lease = job["lease"].as_str().unwrap_or_default();
-                let _ = self.s.post(&format!("/work/{lease}/error"), json!({"message": format!("{e:#}").chars().take(200).collect::<String>()}));
+                let short = |s: &str| s.chars().take(200).collect::<String>();
+                let said = match e.downcast_ref::<CantStart>() { Some(c) => json!({"message": short(&c.why), "couldnt_start": true, "last": c.last, "missing": c.missing}), None => json!({"message": short(&format!("{e:#}"))}) };
+                let _ = self.s.post(&format!("/work/{lease}/error"), said);
                 format!("failed: {e:#}")
             }
         }
@@ -398,7 +404,8 @@ impl Machine {
     fn try_job(&mut self, job: &Value, n: &mut Next) -> Result<String> {
         let lease = job["lease"].as_str().ok_or_else(|| anyhow!("a job without a lease"))?.to_string();
         let plugin = job["plugin"].as_str().unwrap_or_default().to_string();
-        if !self.ready.contains_key(&plugin) { bail!("{plugin} isn't set up here") }
+        let cant = |why: String, last: Option<String>, missing: bool| anyhow::Error::from(CantStart { why, last, missing, worker: None });
+        if !self.ready.contains_key(&plugin) { return Err(cant(format!("{plugin} isn't set up here"), None, true)) }
         // A plugin keeps its models loaded between jobs. Another's, idle, may leave too little of the graphics card.
         for (_, r) in self.ready.iter_mut().filter(|(id, _)| **id != plugin) { if let Some(s) = &mut r.supervisor { s.rest("another plugin's job is next") } }
         let ready = self.ready.get_mut(&plugin).unwrap();
@@ -413,14 +420,17 @@ impl Machine {
         input.insert("out".into(), json!(out));
         if ready.supervisor.is_none() {
             let m = crate::plugins::parse_manifest(&std::fs::read_to_string(dir.join("plugin.toml"))?).map_err(|e| anyhow!(e))?;
-            let (program, args) = crate::plugins::command(&dir, &m.command)?;
+            let (program, args) = crate::plugins::command(&dir, &m.command).map_err(|e| cant(format!("{e:#}"), None, true))?;
             let mut w = worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits_of(&m));
             if let Some(c) = &ready.coming { w.coming = c.clone(); }
             ready.supervisor = Some(w);
         }
         let sup = ready.supervisor.as_mut().unwrap();
         let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| beat.step(st));
+        let last = if let Status::Unavailable(_) = &status { sup.last_words() } else { None };
         let (cancel, gone) = beat.stop();
+        // The next try looks for the program anew.
+        if let Status::Unavailable(_) = &status { ready.supervisor = None; }
         let what = if gone { Err(Gone.into()) } else {
             match status {
                 Status::Done(v) => {
@@ -443,7 +453,8 @@ impl Machine {
                 }
                 Status::Cancelled if cancel => Ok("cancelled".into()),
                 Status::Cancelled => Err(anyhow!("It was cancelled")),
-                Status::Failed(e) | Status::Unavailable(e) => Err(anyhow!("{e}")),
+                Status::Unavailable(e) => Err(cant(e, last, false)),
+                Status::Failed(e) => Err(anyhow!("{e}")),
                 Status::TimedOut(e) => Err(anyhow!("{e}")),
             }
         };

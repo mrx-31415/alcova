@@ -1,8 +1,8 @@
 //! The small icons of the sites scenes link to. The server asks each site once, and only when the settings allow it:
 //! the browser never goes there itself.
-use crate::api::{S, blocking, found};
+use crate::api::{S, blocking};
 use crate::auth::Who;
-use crate::problem::{Query, R};
+use crate::problem::{Problem, Query, R};
 use crate::{App, index::Viewer};
 use anyhow::{Context, Result, ensure};
 use axum::{extract::State, http::header, response::{IntoResponse, Response}};
@@ -18,8 +18,11 @@ struct Site { /** As in a link of a scene, such as `www.example.com` */ host: St
 /// The icon of a site that a scene links to, 32 by 32. Only when the server's settings allow loading them
 #[utoipa::path(get, path = "/link-icon", tag = "Scenes", params(Site), responses((status = 200, description = "The icon", content_type = "image/png"), (status = 404, description = "There is none, or they aren't loaded")))]
 async fn icon(State(a): S, who: Who, Query(q): Query<Site>) -> R<Response> {
-    let b = blocking(move || Ok(std::fs::read(found(of(&a, &who.viewer, &q.host)?)?)?)).await?;
-    Ok(([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=604800")], b).into_response())
+    Ok(match blocking(move || Ok(of(&a, &who.viewer, &q.host)?.map(std::fs::read).transpose()?)).await? {
+        Some(b) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=604800")], b).into_response(),
+        // The browser keeps this answer too: a performer can link to dozens of sites without one, and each was asked for at every visit.
+        None => ([(header::CACHE_CONTROL, "private, max-age=86400")], Problem::not_found()).into_response(),
+    })
 }
 
 /// A name, not a number: nobody makes the server ask a computer on its own network this way.
@@ -40,9 +43,14 @@ pub fn of(a: &App, who: &Viewer, host: &str) -> Result<Option<PathBuf>> {
     if !items.iter().any(|i| a.index.can_see(who, *i)) { return Ok(None); }
     let dir = a.data.join("cache/icons");
     let (to, none) = (dir.join(format!("{host}.png")), dir.join(format!("{host}.none")));
-    let _one = ASKING.lock().unwrap();
+    // One that is here already doesn't wait for a slow site.
     if to.exists() { return Ok(Some(to)); }
-    if none.metadata().and_then(|m| m.modified()).is_ok_and(|t| SystemTime::now().duration_since(t).unwrap_or_default() < AGAIN) { return Ok(None); }
+    let recent = || none.metadata().and_then(|m| m.modified()).is_ok_and(|t| SystemTime::now().duration_since(t).unwrap_or_default() < AGAIN);
+    if recent() { return Ok(None); }
+    let _one = ASKING.lock().unwrap();
+    // Someone else may have asked meanwhile.
+    if to.exists() { return Ok(Some(to)); }
+    if recent() { return Ok(None); }
     std::fs::create_dir_all(&dir)?;
     match load(host) {
         Ok(png) => { std::fs::write(&to, png)?; let _ = std::fs::remove_file(&none); Ok(Some(to)) }

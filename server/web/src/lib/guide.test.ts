@@ -10,6 +10,6 @@ test('every name in the user guide is on a screen', () => {
   expect([...new Set(names)].filter(n => !app.includes(n))).toEqual([])
 })
 test('every link in the user guide leads to one of its headings', () => {
-  const at = [...guide.matchAll(/^## (.+)$/gm)].map(m => '#' + m[1].toLowerCase().replaceAll(' ', '-'))
+  const at = [...guide.matchAll(/^###? (.+)$/gm)].map(m => '#' + m[1].toLowerCase().replaceAll(' ', '-'))
   const to = [...guide.matchAll(/\]\(([^)]+)\)/g)].map(m => m[1]); expect(to.length).toBeGreaterThan(9); expect(to.filter(l => !at.includes(l))).toEqual([])
 })
