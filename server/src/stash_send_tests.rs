@@ -15,7 +15,7 @@ struct Setup { a: Arc<App>, fake: Fake, db: std::path::PathBuf, _t: tempfile::Te
 async fn set_up() -> Setup {
     let t = tempfile::tempdir().unwrap();
     let o = stash_with_everything(t.path());
-    let fake = fake_on(0, &o.database, o.pictures.as_deref(), KEY, "zip");
+    let fake = fake_on(0, &o.database, o.pictures.as_deref(), KEY, "sqlite");
     let a = fresh(&t.path().join("app"));
     copy(&a, json!({"address": fake.at, "key": KEY}), &t.path().join("videos")).await;
     Setup { a, fake, db: o.database.clone(), _t: t }
@@ -233,7 +233,7 @@ async fn every_way_a_send_can_fail_leaves_stash_right_and_sends_nothing_twice() 
 async fn what_alcova_had_before_the_copy_is_not_sent_until_it_changes_here() {
     let t = tempfile::tempdir().unwrap();
     let o = stash_with_everything(t.path());
-    let fake = fake_on(0, &o.database, o.pictures.as_deref(), KEY, "zip");
+    let fake = fake_on(0, &o.database, o.pictures.as_deref(), KEY, "sqlite");
     let a = fresh(&t.path().join("app"));
     // A library in use already has the tag, with a description of its own: the copy links it by name.
     a.db.write(|c| Ok(c.execute("INSERT INTO tags(name,details,created_at,updated_at) VALUES('Keep','Ours from before',0,0)", [])?)).unwrap();

@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "alcova"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "alcova-compare",
  "anyhow",
@@ -30,6 +30,7 @@ dependencies = [
  "clap",
  "flate2",
  "futures-util",
+ "http-body",
  "image",
  "libc",
  "md-5",

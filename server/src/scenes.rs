@@ -95,7 +95,7 @@ pub fn fields() -> Vec<Field> {
      ("tag_count", "Number of tags on the scene itself", "number", true), ("performer_count", "Number of performers", "number", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
      ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("audio_codec", "Audio codec, `none` for a file without sound", "choice", false), ("container", "Container", "choice", false), ("orientation", "`landscape`, `portrait` or `square`", "choice", false), ("file_count", "Number of files", "number", true),
      ("width", "Width of the picture", "number", true), ("frame_rate", "Frames a second", "number", true), ("bit_rate", "Bits a second", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
-     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("captions", "Captions beside the file, as of the last scan", "yesno", false), ("indexed", "Visual search has frames of the file", "yesno", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("captions", "Captions beside the file, as of the last scan", "yesno", false), ("indexed", "Visual search has frames of the file", "yesno", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("cover_size", "Cover size, longest side in pixels", "number", true), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true), ("my.unfinished", "Stopped part-way, so there is somewhere to go on", "yesno", true),
      ("my.watched", "Seconds I watched it, all times together", "number", true), ("my.watched_part", "The same in percent of its length: 200 is twice", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field: field.into(), label: label.into(), kind, sortable, ops: match kind {
@@ -103,6 +103,7 @@ pub fn fields() -> Vec<Field> {
             _ if field == "path" => vec!["contains", "eq"],
             _ if field == "links" => vec!["contains", "is_null"],
             "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "folders" | "collections" | "choice" => vec!["any", "is_null"],
+            _ if field == "cover_size" => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null", "is_unknown", "is_missing"],
             _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
         } }).collect()
 }
@@ -159,6 +160,19 @@ pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
     a.db.read(|c| {
         Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?))
     })
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    /** As for `/scenes/query`, or `/moments/query` for moments */ #[serde(default)] #[schema(value_type = Option<Object>)] pub filter: Option<Value>,
+    /** Words, as there */ #[serde(default)] pub q: String,
+    /** At most 20 */ pub lists: Vec<index::ListWant>,
+}
+pub fn lists(a: &App, who: &Who, q: &ListQuery, moments: bool) -> Result<Vec<index::FilterList>> {
+    if q.lists.len() > 20 { return Err(crate::problem::Problem::field("lists", "At most 20 at once").into()); }
+    let said = if moments { q.q.clone() } else { words(&q.q).to_string() };
+    a.db.read(|c| a.index.lists(c, &who.viewer, q.filter.as_ref(), &said, moments, &q.lists))
 }
 
 pub fn folders(a: &App, who: &Who, q: &SceneQuery, moments: bool) -> Result<Vec<index::FolderCount>> {
@@ -222,30 +236,39 @@ pub fn oshash(c: &Connection, scene: i64) -> Result<Option<String>> {
 }
 /// The names of everything Stash has made, listed once in the background.
 pub fn list_made(a: &App) {
-    let Some(g) = &a.config.stash_generated else { return };
+    use rayon::prelude::*;
+    let mut listed = a.listed.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(g) = a.generated().filter(|g| listed.as_ref() != Some(g)) else { return };
     let started = std::time::Instant::now();
-    let (mut all, mut locked) = (std::collections::HashMap::new(), 0);
     // A file this program may not read is as good as missing: it is made again instead.
-    let mut take = |e: std::fs::DirEntry, wanted: &dyn Fn(&str) -> bool, prefix: &str| {
-        let Ok(n) = e.file_name().into_string() else { return };
-        if !wanted(&n) { return; }
-        match e.metadata() { Ok(m) if crate::system::readable(&m) => { all.insert(format!("{prefix}{n}"), m.len()); } _ => locked += 1 }
+    let look = |folder: std::path::PathBuf, wanted: &(dyn Fn(&str) -> bool + Sync), prefix: &str| -> Vec<(String, Option<u64>)> {
+        let all: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| Some((e.file_name().into_string().ok().filter(|n| wanted(n))?, e))).collect();
+        all.into_par_iter().map(|(n, e)| (format!("{prefix}{n}"), e.metadata().ok().filter(crate::system::readable).map(|m| m.len()))).collect()
     };
-    for f in ["screenshots", "vtt"] { for e in std::fs::read_dir(g.join(f)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg"), ""); } }
-    // Moments are in a folder for each scene.
-    for d in std::fs::read_dir(g.join("markers")).into_iter().flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()) {
-        for e in std::fs::read_dir(g.join("markers").join(&d)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".jpg") || n.ends_with(".mp4"), &format!("markers/{d}/")); }
-    }
+    let of_scene = |n: &str| n.ends_with(".mp4") || n.ends_with("_sprite.jpg");
+    let work = || {
+        let mut all = look(g.join("screenshots"), &of_scene, "");
+        all.extend(look(g.join("vtt"), &of_scene, ""));
+        // Moments are in a folder for each scene.
+        let dirs: Vec<String> = std::fs::read_dir(g.join("markers")).into_iter().flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+        all.par_extend(dirs.into_par_iter().flat_map(|d| look(g.join("markers").join(&d), &|n| n.ends_with(".jpg") || n.ends_with(".mp4"), &format!("markers/{d}/"))));
+        all
+    };
+    // On a network disk this is mostly waiting, so many at once.
+    let all = match rayon::ThreadPoolBuilder::new().num_threads(32).build() { Ok(p) => p.install(work), Err(_) => work() };
+    let locked = all.iter().filter(|x| x.1.is_none()).count();
+    let all: std::collections::HashMap<String, u64> = all.into_iter().filter_map(|(n, size)| Some((n, size?))).collect();
     let took = started.elapsed().as_secs_f64();
     if locked > 0 { tracing::warn!("Stash's files: {} found, {locked} that this program may not read, which are made again ({took:.1} s)", all.len()); }
     else { tracing::info!("Stash's files: {} found ({took:.1} s)", all.len()); }
-    let _ = a.made.set(all);
+    // Another folder may have been chosen meanwhile.
+    if a.generated().as_ref() == Some(&g) { *a.made.write().unwrap() = std::sync::Arc::new(all); *listed = Some(g); }
 }
 /// How large a file Stash made is, from the list made at start if it is in there.
 pub fn made_size(a: &App, p: &std::path::Path) -> u64 {
     let listed = || {
-        let parts: Vec<&str> = p.strip_prefix(a.config.stash_generated.as_ref()?).ok()?.iter().filter_map(|x| x.to_str()).collect();
-        a.made.get()?.get(&if parts[0] == "markers" { parts.join("/") } else { parts[parts.len() - 1].to_string() }).copied()
+        let parts: Vec<&str> = p.strip_prefix(a.generated()?).ok()?.iter().filter_map(|x| x.to_str()).collect();
+        a.made().get(&if parts[0] == "markers" { parts.join("/") } else { parts[parts.len() - 1].to_string() }).copied()
     };
     listed().unwrap_or_else(|| std::fs::metadata(p).map_or(0, |m| m.len()))
 }
@@ -266,9 +289,9 @@ pub fn words_changed(c: &Connection, scene: i64) -> Result<()> {
 fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
     if !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
     let name = format!("{hash}{end}");
-    let path = a.config.stash_generated.as_ref()?.join(folder).join(&name);
+    let path = a.generated()?.join(folder).join(&name);
     // Asking a network disk about every card in a list is slow, so what is known to be there isn't asked again.
-    let known = a.made.get().is_some_and(|m| m.contains_key(&name));
+    let known = a.made().contains_key(&name);
     (known || usable(&path)).then_some(path)
 }
 fn our_own(a: &App, what: &str, hash: &str, end: &str) -> Option<PathBuf> { if hash.len() < 2 || !hash.is_ascii() { return None; } Some(crate::work::made_file(a, what, hash, end)).filter(|p| p.is_file()) }
@@ -277,7 +300,7 @@ pub fn sprite_file(a: &App, hash: &str) -> Option<PathBuf> { our_own(a, "sprites
 
 /// Pictures have no owner of their own: someone sees one if they see something that uses it.
 pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
-    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists()); }
+    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists() || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM pictures WHERE hash=?1")?.exists([hash])?))?); }
     a.db.read(|c| {
         let mut q = c.prepare_cached("SELECT 'scene',id FROM scenes WHERE cover=?1 UNION ALL SELECT 'performers',id FROM performers WHERE picture=?1 UNION ALL SELECT 'studio',id FROM studios WHERE picture=?1 UNION ALL SELECT 'tags',id FROM tags WHERE picture=?1")?;
         let used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;

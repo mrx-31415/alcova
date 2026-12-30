@@ -30,7 +30,7 @@ pub struct SuggestionReason { pub why: SuggestedFor, /** The performer, studio, 
 pub struct Suggestion { pub scene: Card, /** The strongest first. None for a scene that is only here because it is new to you */ pub reasons: Vec<SuggestionReason> }
 #[derive(Serialize, ToSchema)]
 struct Suggestions { total: usize, offset: usize, /** Another one means another order: parts read before don't fit this one */ revision: u32, items: Vec<Suggestion>,
-    /** The plugin's lists, once it made some. Empty means this is the simple order */ lanes: Vec<SuggestionLane>, /** The list these are from */ lane: Option<String>, /** The plugin that can make lists for you, if one is on */ by: Option<Recommender> }
+    /** The plugin's lists, once it made some with a scene in them. Empty means this is the simple order */ lanes: Vec<SuggestionLane>, /** The list these are from */ lane: Option<String>, /** The plugin that can make lists for you, if one is on */ by: Option<Recommender> }
 /// One of a plugin's lists.
 #[derive(Serialize, ToSchema)]
 struct SuggestionLane { #[schema(example = "best-bets")] id: String, #[schema(example = "Best bets")] name: String, about: String, total: usize }
@@ -125,8 +125,8 @@ async fn for_you(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<Suggest
     let maker = blocking({ let a = a.clone(); move || Ok(recommend::maker(&a)?) }).await?;
     blocking(move || a.db.read(|c| {
         let by = maker.as_ref().map(|m| recommender(&a, c, m, who.id)).transpose()?;
-        if let Some(b) = &by && b.state == Lists::Ready && let Some(at) = b.at {
-            let s = recommend::shown(&a, c, &b.plugin, &who.viewer, at)?;
+        // For someone it knows nothing of yet, all its lists are empty. The simple order says more than those.
+        if let Some(b) = &by && b.state == Lists::Ready && let Some(at) = b.at && let s = recommend::shown(&a, c, &b.plugin, &who.viewer, at)? && s.lanes.iter().any(|l| !l.scenes.is_empty()) {
             let lanes: Vec<SuggestionLane> = s.lanes.iter().map(|l| SuggestionLane { id: l.id.clone(), name: l.name.clone(), about: l.about.clone(), total: l.scenes.len() }).collect();
             let Some(l) = s.lanes.iter().find(|l| p.lane.as_ref().is_none_or(|w| *w == l.id)) else { return Err(Problem::not_found().into()) };
             let part: Vec<_> = l.scenes.iter().skip(p.offset).take(p.limit.min(100)).collect();

@@ -29,7 +29,7 @@ function control(left: number, selectors: string[], { visible = true, hidden = f
   return {
     matches: (selector: string) => selectors.includes(selector),
     checkVisibility: () => visible,
-    closest: () => hidden ? {} : null,
+    closest: (_selector?: string): { contains?: (x: unknown) => boolean } | null => hidden ? {} : null,
     getBoundingClientRect: () => ({ left, top: 20, right: left + 10, bottom: 30 }),
     focus: vi.fn(),
     scrollIntoView: vi.fn(),
@@ -44,9 +44,17 @@ function remote() {
     activeElement: body as typeof body | null,
     player: false,
     dialog: false,
+    arrowDialog: false,
+    dialogControls: [] as (typeof body)[],
     controls: [] as (typeof body)[],
     querySelector(selector: string) {
-      return (selector === '.player' ? this.player : this.dialog) ? { getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 60 }) } : null
+      if (selector === 'dialog[open]:modal') return null
+      if (selector === 'dialog[open]' && this.dialog) return {
+        hasAttribute: () => this.arrowDialog,
+        querySelectorAll: () => this.dialogControls,
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 60 }),
+      }
+      return selector === '.player' && this.player ? { getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 60 }) } : null
     },
     querySelectorAll() { return this.controls },
   }
@@ -141,4 +149,32 @@ it('leaves an open dialog or player alone until the viewer moves down from the p
   page.activeElement = control(20, [])
   expect(press('ArrowLeft')).toBe(true)
   expect(button.focus).toHaveBeenCalledTimes(2)
+})
+
+it('keeps arrows inside a dialog that opts in', () => {
+  const { page, press } = remote()
+  const outside = control(20, []), inside = control(40, [])
+  page.dialog = page.arrowDialog = true
+  page.activeElement = control(0, ['input', '[type=checkbox]'])
+  page.controls = [outside]
+  page.dialogControls = [inside]
+  expect(press('ArrowRight')).toBe(true)
+  expect(inside.focus).toHaveBeenCalledOnce()
+  expect(outside.focus).not.toHaveBeenCalled()
+  page.activeElement = page.body
+  expect(press('ArrowRight')).toBe(false)
+
+  const current = control(0, []), footer = control(0, []), next = control(0, [])
+  const body = { contains: (x: unknown) => x === next }
+  const inBody = { ...current, closest: (selector?: string) => selector === '.ebody' ? body : null }
+  footer.getBoundingClientRect = () => ({ left: 0, top: 50, right: 10, bottom: 60 })
+  next.getBoundingClientRect = () => ({ left: 0, top: 90, right: 10, bottom: 100 })
+  page.activeElement = inBody
+  page.dialogControls = [footer, next]
+  expect(press('ArrowDown')).toBe(true)
+  expect(next.focus).toHaveBeenCalledOnce()
+  expect(footer.focus).not.toHaveBeenCalled()
+  page.dialogControls = [footer]
+  expect(press('ArrowDown')).toBe(true)
+  expect(footer.focus).toHaveBeenCalledOnce()
 })

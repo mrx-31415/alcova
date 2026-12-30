@@ -72,6 +72,24 @@ wake = "wakeonlan 00:00:5e:00:53:01"
 - The file is edited on the server only. The app shows that there is a command, never the command, and can't change
   it: otherwise whoever reaches the app as an administrator could run programs on the server.
 
+### When a plugin can't start
+
+A plugin's program can be missing, stop before it says `ready`, stay silent, or speak another protocol. That says nothing
+about its jobs, so they wait and none fails or counts as a try. It works the same on the server and on a worker machine:
+
+- No more of the plugin's jobs go to that computer for a while: 30 seconds, then 1, 2, 5 and 15 minutes, then half an
+  hour each time. Other plugins and other work go on.
+- Background work and the plugin's settings show one message: what went wrong, the last line the program wrote to
+  stderr, and when it is tried again. So a plugin should end with a line that says what is missing.
+- **Try now** (`POST /plugins/{id}/try`), a change of its settings or where it runs, and an update each try at once.
+- A plugin with a `runtime` and a `setup` that nobody set up on the server isn't started there. A worker machine sets it
+  up itself, and says which ones it couldn't.
+- A machine that sleeps isn't woken for a plugin that couldn't start there, until one of those happens. It tries again
+  when it is awake anyway.
+- The pauses are forgotten when the server starts again. The jobs aren't.
+
+A plugin that did start and then fails, crashes or takes too long on one job fails that job only.
+
 ### How busy they are
 
 Under Background work, **Machines** shows this server and each machine that is awake: how much of the processor, the

@@ -177,7 +177,7 @@ struct Vectors { /** None if none of them is there */ profile: Option<i64>, /** 
 #[utoipa::path(post, path = "/visual/vectors", tag = "Frames", request_body = WantVectors, responses((status = 200, body = Vectors)))]
 async fn vectors(State(a): S, who: Who, Json(b): Json<WantVectors>) -> R<Json<Vectors>> {
     if !(1..=VECTORS).contains(&b.frames.len()) { return Err(Problem::field("frames", format!("1 to {VECTORS} frames"))) }
-    let _turn = a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?;
+    let _turn = crate::timing::turn(a.visual.asking.turn.acquire()).await.map_err(anyhow::Error::from)?;
     let a = a.clone();
     blocking(move || {
         let want: Vec<Option<(i64, u32)>> = b.frames.iter().map(|f| parse(f)).collect();
@@ -255,7 +255,7 @@ async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<Se
     blocking(move || Ok(Json(find(&a, &who, &b)?))).await
 }
 /// Two at a time: comparing takes all the processor it is given.
-pub async fn turn(a: &App) -> R<tokio::sync::SemaphorePermit<'_>> { Ok(a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?) }
+pub async fn turn(a: &App) -> R<tokio::sync::SemaphorePermit<'_>> { Ok(crate::timing::turn(a.visual.asking.turn.acquire()).await.map_err(anyhow::Error::from)?) }
 fn find(a: &App, who: &Who, b: &VisualSearch) -> Result<SearchAnswer> {
     let sets = a.db.read(|c| within(a, c, who, b))?;
     let dims = a.db.read(visual::profiles)?.into_iter().find(|p| p.0 == b.profile).map(|p| p.2.dims);
