@@ -20,6 +20,25 @@
   let drawings = $state<(HTMLElement | SVGSVGElement)[]>([]), held = $state(false)
   const light = $derived(deep?.planes.find(p => p.light)?.light), lit = $derived(moves && !!light), alive = $derived(moves && !!deep?.planes.some(p => p.light || p.flickers || p.sparks))
   let sky = $state<HTMLCanvasElement>(), clock = 8, painted = $state(0)
+  let host = $state<HTMLElement>()
+  // There are some seventy small ones in the chooser, with thousands of shapes: each is made when it comes near the screen.
+  // Not by content-visibility, with which Firefox lays them all out again for each place that is asked.
+  let near = $state(false)
+  $effect(() => {
+    if (!small || near || !host) return
+    const seen = new IntersectionObserver(all => { if (all.some(e => e.isIntersecting)) near = true }, { rootMargin: '300px' }); seen.observe(host)
+    return () => seen.disconnect()
+  })
+  /** Calls again and again, no sooner than after so many ms, and less often where drawing takes long. Where even that is too much the page is marked as slow, and what moves by itself stops. */
+  function beat(least: number, draw: (by: number) => void) {
+    let before = performance.now(), cost = 16, fresh = false, late = 0, frame = requestAnimationFrame(function step(now) {
+      frame = requestAnimationFrame(step)
+      if (fresh) { const took = now - before; cost += (Math.min(400, took) - cost) * 0.2; fresh = false; late = took > 70 ? late + 1 : 0; if (late === 6) document.documentElement.classList.add('slow') }
+      if (now - before < Math.max(least, pace(cost))) return
+      const by = Math.min(250 + least, now - before); before = now; fresh = true; draw(by)
+    })
+    return () => cancelAnimationFrame(frame)
+  }
   // The canvas has the colours of the theme, which can change under it.
   $effect(() => {
     if (!light) return
@@ -40,14 +59,15 @@
     if (sky.height !== h) sky.height = h
     paint(g, l, brush, s, clock, day)
     if (!lit || held) return
-    // Twenty-odd times a second is enough for something this soft, and less where even that is much.
-    let before = performance.now(), cost = 16, fresh = false, late = 0, frame = requestAnimationFrame(function step(now) {
-      frame = requestAnimationFrame(step)
-      if (fresh) { const took = now - before; cost += (Math.min(400, took) - cost) * 0.2; fresh = false; late = took > 70 ? late + 1 : 0; if (late === 6) document.documentElement.classList.add('slow') }
-      if (now - before < pace(cost)) return
-      clock += (Math.min(250, now - before) / 1000) * untrack(() => far); before = now; fresh = true; paint(g, l, brush, s, clock, day)
-    })
-    return () => cancelAnimationFrame(frame)
+    // Twenty-odd times a second is enough for something this soft.
+    return beat(40, by => { clock += (by / 1000) * untrack(() => far); paint(g, l, brush, s, clock, day) })
+  })
+  // Glow and sparks are animations that stand still and are put a little further on each beat. Left to run they are drawn sixty times a second, with all the glass over them, which kept a whole core of a computer without a graphics card busy.
+  const steps = $derived(!deep || light ? 0 : deep.planes.some(p => p.sparks) ? 100 : deep.planes.some(p => p.flickers === 'fire') ? 125 : 300)
+  $effect(() => {
+    void kind; if (!alive || !steps || held || !host) return
+    let on = host.getAnimations({ subtree: true })
+    return beat(steps, by => { if (!on.length) on = host!.getAnimations({ subtree: true }); for (const a of on) a.currentTime = Number(a.currentTime ?? 0) + by })
   })
   // A video has the attention and the graphics card. Previews loop, and don't count.
   $effect(() => {
@@ -78,8 +98,8 @@
   {#if f.round}<radialGradient id={name} gradientUnits="userSpaceOnUse" cx={f.round[0]} cy={f.round[1]} r={f.round[2]}>{@render stops()}</radialGradient>
   {:else if f.line}<linearGradient id={name} gradientUnits={f.own ? 'objectBoundingBox' : 'userSpaceOnUse'} x1={f.line[0]} y1={f.line[1]} x2={f.line[2]} y2={f.line[3]}>{@render stops()}</linearGradient>{/if}
 {/if}{/snippet}
-<div class="behind" class:small class:deep class:moves class:painted={painting} class:held class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true" bind:clientWidth={wide} bind:clientHeight={high}>
-  {#if small && painting}<i class="whole" style:--dark={at('small', 'dark')} style:--light={at('small', 'light')}></i>
+<div class="behind" class:small class:deep class:moves class:painted={painting} class:held class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true" bind:this={host} bind:clientWidth={wide} bind:clientHeight={high}>
+  {#if small && !near}{:else if small && painting}<i class="whole" style:--dark={at('small', 'dark')} style:--light={at('small', 'light')}></i>
   {:else if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><canvas bind:this={sky}></canvas></div>
   {:else if p.picture && p.box}<div class="plane" bind:this={drawings[i]}><i class={p.flickers && `flickers ${p.flickers}`} style:--dark={at(p.picture, 'dark')} style:--light={at(p.picture, 'light')} style:left="{((p.box[0] - seen.x) / seen.w) * 100}%" style:top="{((p.box[1] - seen.y) / seen.h) * 100}%" style:width="{(p.box[2] / seen.w) * 100}%" style:height="{(p.box[3] / seen.h) * 100}%"></i></div>
   {:else if p.sparks}<div class="plane sparks {p.sparks}" bind:this={drawings[i]}>{#each specks(p.sparks, 24) as s, j (j)}<b style:left="{((s.x - seen.x) / seen.w) * 100}%" style:top="{((s.y - seen.y) / seen.h) * 100}%" style:--size="{s.size}px" style:--dx="{s.dx}px" style:--dy="{s.dy}px" style:--see={s.see} style:animation-duration="{s.takes}s" style:animation-delay="-{s.from}s"></b>{/each}</div>

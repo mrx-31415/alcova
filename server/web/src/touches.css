@@ -108,14 +108,14 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
 .behind.painted:not(.small)::before{content:'';position:absolute;inset:0;z-index:1;background-color:color-mix(in srgb,var(--bg) max(0%,calc(30% - 20% * var(--much,1))),transparent);background-image:linear-gradient(to right,color-mix(in srgb,var(--bg) var(--veil),transparent),transparent 34%),linear-gradient(color-mix(in srgb,var(--bg) var(--veil),transparent),transparent 26%)}.behind.painted.mirrored::before{scale:-1 1}.behind.painted{--veil:34%}.behind.painted:is([data-kind=onyx],[data-kind=thicket],[data-kind=cherry],[data-kind=synthwave],[data-kind=slab],[data-kind=volcano],[data-kind=sands],[data-kind=woods]){--veil:64%}
 .behind[data-kind=daybreak]{--cloud1:#5a4468;--cloud2:#3f4478;--cloud3:#2c3c74}[data-mode=light] .behind[data-kind=daybreak]{--cloud1:#ffcdb8;--cloud2:#ffe6da;--cloud3:#fff}.behind[data-kind=daybreak] canvas{opacity:.8}
 .behind[data-kind=cloudsea]{--star:color-mix(in srgb,var(--accent) 72%,#fff0);--join:color-mix(in srgb,var(--accent) 40%,transparent)}[data-mode=light] .behind[data-kind=cloudsea]{--star:#6f7fc4;--join:#6f7fc466}
-/* Firelight: slow, uneven, never off. Only how much is seen changes, which costs next to nothing. */
-.behind .flickers{opacity:.4}.behind.moves:not(.held) .flickers{animation:flicker 9s ease-in-out infinite}.behind.moves:not(.held) .flickers.slow{animation:breathe 26s ease-in-out infinite}html.slow .behind .flickers{animation:none!important}
+/* Firelight: slow, uneven, never off. Only how much is seen changes. Backdrop.svelte moves these on, so they are paused here. */
+.behind .flickers{opacity:.4}.behind.moves:not(.held) .flickers{animation:flicker 9s ease-in-out infinite paused}.behind.moves:not(.held) .flickers.slow{animation:glow 26s ease-in-out infinite paused}html.slow .behind .flickers{animation:none!important}
 @keyframes flicker{0%,100%{opacity:.4}7%{opacity:.62}13%{opacity:.46}22%{opacity:.78}31%{opacity:.52}38%{opacity:.66}47%{opacity:.3}58%{opacity:.6}64%{opacity:.5}73%{opacity:.85}84%{opacity:.44}92%{opacity:.58}}
-@keyframes breathe{0%,100%{opacity:.1}50%{opacity:.9}}
+@keyframes glow{0%,100%{opacity:.1}50%{opacity:.9}}
 /* Sparks: a few glowing points that rise from a fire or are adrift among the trees. */
 .behind .sparks b{position:absolute;width:var(--size);height:var(--size);border-radius:50%;background:var(--spark);box-shadow:0 0 calc(var(--size) * 2.5) var(--spark);opacity:0}.behind .sparks{--spark:#ffb765}[data-mode=light] .behind .sparks{--spark:#e88a35}
 .behind[data-kind=woods] .sparks{--spark:#ffd98a}[data-mode=light] .behind[data-kind=woods] .sparks{--spark:#d9a53c}
-.behind.moves .rise b{animation:rise linear infinite}.behind.moves .drift b{animation:drift ease-in-out infinite}.behind.held .sparks b{animation-play-state:paused!important}html.slow .behind .sparks{display:none}
+.behind.moves .rise b{animation:rise linear infinite paused}.behind.moves .drift b{animation:drift ease-in-out infinite paused}html.slow .behind .sparks{display:none}
 @keyframes rise{0%{opacity:0;transform:none}12%{opacity:var(--see)}40%{transform:translate(calc(var(--dx) * .2),calc(var(--dy) * .45))}55%{opacity:calc(var(--see) * .7)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.4)}}
 @keyframes drift{0%,100%{opacity:0;transform:none}25%{opacity:var(--see);transform:translate(calc(var(--dx) * .5),calc(var(--dy) * .2))}50%{opacity:calc(var(--see) * .35)}75%{opacity:var(--see);transform:translate(calc(var(--dx) * .6),calc(var(--dy) * .8))}}
 /* Over a backdrop, panels are glass: some of it shows through, a little blurred, so that no star lies between the letters. Not the tiles, of which there can be hundreds, nor on a

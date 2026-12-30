@@ -1609,6 +1609,10 @@ test('a painted backdrop has layers that shift, a fire that stands still when it
   await page.getByRole('button', { name: /^Forest/ }).click()
   await expect(behind.locator('.sparks b')).toHaveCount(24)
   expect(await behind.locator('.sparks b').first().evaluate(e => getComputedStyle(e).animationName)).toBe(info.project.name === 'tv' ? 'none' : 'drift')
+  if (info.project.name !== 'tv') {
+    const at = () => behind.locator('.sparks b').first().evaluate(e => Number(e.getAnimations()[0]?.currentTime ?? 0)), was = await at()
+    await expect.poll(async () => { await page.evaluate(() => document.documentElement.classList.remove('slow')); return at() }).toBeGreaterThan(was)
+  }
   await page.getByRole('button', { name: /^Egypt/ }).click()
   await expect(behind.locator('.plane')).toHaveCount(3)
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
