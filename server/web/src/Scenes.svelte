@@ -8,7 +8,7 @@
   import { selection } from './lib/selection.svelte'
   import SelectionBar from './SelectionBar.svelte'
   import { trouble, type Trouble } from './lib/trouble'
-  import { app } from './lib/state.svelte'
+  import { app, device } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
   import { carry, close, closed } from './lib/seen'
@@ -20,6 +20,7 @@
   import ScanMany from './ScanMany.svelte'
   import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
+  import TableHead from './TableHead.svelte'
   import JumpStrip from './JumpStrip.svelte'
   let { total = $bindable(), why = $bindable(null) }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null } = $props()
   const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['cover_size', 'Cover size'], ['title', 'Title'], ['random', 'Shuffled']]
@@ -152,6 +153,8 @@
   // Added as a list shows them: in its order, else in the order they were tapped.
   const covers = $derived(selected.whole ? { scenes: JSON.parse(asked || '{}') } : { ids: selected.picked })
   const collect = $derived(selected.whole ? { query: JSON.parse(asked || '{}') } : { scenes: selected.picked })
+  /** A heading of the table: sorts by it, or turns the order when it already does. */
+  function column(field: string) { if (app.scenes.sort === field) app.scenes.desc = !descending; else { app.scenes.desc = undefined; app.scenes.sort = field } app.changed() }
   async function refresh() { if (!app.me?.can_edit) return; try { run = await api.get<Schemas['FindState']>('/scenes/find-details'); carry('scenes', run?.last?.run) } catch { /* shown again with the next change */ } }
   $effect(() => { void app.work; untrack(refresh) })
   $effect(() => { if (!run?.now) return; const t = setInterval(refresh, 1500); return () => clearInterval(t) })
@@ -173,7 +176,7 @@
 {:else if run?.last && !closed('scenes', run.last.run)}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => close('scenes', run!.last!.run)}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="grid" bind:this={grid} {@attach steady} {@attach held} onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>
+  <div class="grid" bind:this={grid} {@attach steady} {@attach held} onclickcapture={pick}>{#if device.cards === 'table'}<TableHead sort={app.scenes.sort} down={descending} by={column} />{/if}{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>
   <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}<Empty text="There are no videos here yet.">{#if app.me?.administrator}<a class="do main start" href="#/settings/libraries">Choose a folder</a>{/if}</Empty>{:else if total === 0}<Empty text="Nothing matches. Remove a filter to see more.">{#if chosen(app.scenes).length}<button class="do" onclick={() => app.explain(true)}>See why</button>{/if}</Empty>{/if}</div>
 </div>
 {#if (total ?? 0) > 60}<JumpStrip total={total!} {at} {places} sort={app.scenes.sort} {wanted} {go} />{/if}

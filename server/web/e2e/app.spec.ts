@@ -1408,7 +1408,7 @@ test('a card lifts and says what it holds, and a scene page takes a wash from it
   await page.keyboard.press('Alt+s')
 })
 
-test('cards are laid out as picked whatever the theme, in every list, and fit', async ({ page }) => {
+test('cards are laid out as picked whatever the theme, and shown before they are picked', async ({ page }) => {
   await open(page)
   const root = page.locator('html')
   await page.goto('/#/settings/look')
@@ -1426,7 +1426,12 @@ test('cards are laid out as picked whatever the theme, in every list, and fit', 
   await page.getByRole('button', { name: 'On the picture', exact: true }).focus()
   await expect(root).toHaveAttribute('data-cards', 'over')
   await expect(page.getByRole('button', { name: 'On the picture', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['List', 'list']]) {
+})
+
+for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['Picture wall', 'wall'], ['List', 'list']]) {
+  test(`the card layout ${name} fits, keeps its text and is remembered`, async ({ page }) => {
+    await open(page)
+    const root = page.locator('html')
     await page.goto('/#/settings/look')
     await page.getByRole('button', { name, exact: true }).click()
     await expect(root).toHaveAttribute('data-cards', id)
@@ -1439,15 +1444,56 @@ test('cards are laid out as picked whatever the theme, in every list, and fit', 
     const { card: c, text: x, pic } = await card.evaluate(e => { const r = (q: string) => { const b = (q ? e.querySelector(q)! : e).getBoundingClientRect(); return { right: b.right, bottom: b.bottom } }; return { card: r(''), text: r('.text'), pic: r('.pic') } })
     expect(x.bottom).toBeLessThanOrEqual(c.bottom + 1)
     expect(pic.right).toBeLessThanOrEqual(c.right + 1)
-  }
-  await page.reload()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  // Who left it to the theme, as one could in 0.4, keeps what they had.
+    await page.reload()
+    await expect(root).toHaveAttribute('data-cards', id)
+  })
+}
+
+test('who left the layout to the theme, as one could in 0.4, keeps what they had', async ({ page }) => {
+  await open(page)
+  const root = page.locator('html')
   await page.evaluate(() => { localStorage.cards = 'theme'; localStorage.cardsNow = 'below' })
   await page.reload()
   await expect(root).toHaveAttribute('data-cards', 'below')
   await page.goto('/#/settings/look')
   await expect(page.getByRole('button', { name: 'Text below', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the storyboard shows frames that open their place, and SFW mode covers them', async ({ page }) => {
+  const sheet = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  await page.route('**/api/v1/scenes/*/sprites', r => r.fulfill({ contentType: 'image/png', body: sheet }))
+  await open(page); await page.evaluate(() => { localStorage.cards = 'board' }); await page.goto('/#/scenes'); await page.reload()
+  const card = page.locator('#main .grid > .card').first(), frames = card.locator('.frames a').filter({ visible: true })
+  await expect(card).toBeVisible(); await noSideScroll(page)
+  await expect(frames).toHaveCount(page.viewportSize()!.width > 760 ? 6 : 4)
+  await expect(frames.first()).toHaveCSS('background-image', /sprites/)
+  const [c, f] = [await card.boundingBox(), await frames.last().boundingBox()]
+  expect(f!.x + f!.width).toBeLessThanOrEqual(c!.x + c!.width + 1); expect(f!.y + f!.height).toBeLessThanOrEqual(c!.y + c!.height + 1)
+  await page.evaluate(() => { document.documentElement.dataset.sfw = '' })
+  await expect(frames.first()).toHaveCSS('background-image', 'none')
+  await page.evaluate(() => { delete document.documentElement.dataset.sfw })
+  const at = (await frames.last().getAttribute('href'))!; expect(at).toMatch(/^#\/scene\/\d+\/\d+$/)
+  await frames.last().click(); await expect(page).toHaveURL(new RegExp(at + '$'))
+})
+
+test('the table lines up, sorts by its headings, and lets scenes be selected', async ({ page }) => {
+  await open(page); await page.evaluate(() => { localStorage.cards = 'table' }); await page.goto('/#/scenes'); await page.reload()
+  const lines = page.locator('#main .grid > .card'), wide = page.viewportSize()!.width > 760, head = page.locator('#main .lhead')
+  await expect(lines.first().locator('.c-title')).toBeVisible(); await noSideScroll(page)
+  expect((await lines.first().boundingBox())!.height).toBeLessThan(100)
+  if (wide) {
+    const left = (l: ReturnType<typeof page.locator>) => l.evaluate(e => e.getBoundingClientRect().left)
+    expect(Math.abs(await left(head.locator('.c-date')) - await left(lines.first().locator('.c-date')))).toBeLessThan(2)
+    const asked = page.waitForRequest(r => /sort/.test(r.url() + (r.postData() ?? '')) && /duration/.test(r.url() + (r.postData() ?? '')))
+    await head.getByRole('button', { name: /^Sort by length/ }).click(); await asked
+    await expect(head.getByRole('button', { name: /^Sort by length, now/ })).toBeVisible()
+    const before = await head.getByRole('button', { name: /^Sort by length/ }).getAttribute('aria-label')
+    await head.getByRole('button', { name: /^Sort by length/ }).click()
+    await expect(head.getByRole('button', { name: /^Sort by length/ })).not.toHaveAttribute('aria-label', before!)
+  } else await expect(head).toBeHidden()
+  await page.getByRole('button', { name: 'Select several' }).filter({ visible: true }).click()
+  await lines.nth(1).click(); await expect(lines.nth(1)).toHaveClass(/picked1/)
+  await expect(page.getByRole('region', { name: 'Selected' }).filter({ visible: true })).toContainText('1 selected')
 })
 
 test('cards come in three sizes, and performer and studio lists follow the layout', async ({ page }) => {

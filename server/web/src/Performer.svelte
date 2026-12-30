@@ -8,7 +8,7 @@
   import Rating from './Rating.svelte'
   import { api, type Schemas } from './lib/api'
   import { day, num } from './lib/format'
-  import { app } from './lib/state.svelte'
+  import { app, device } from './lib/state.svelte'
   import { steady } from './lib/steady'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
@@ -16,6 +16,7 @@
   import Improve from './Improve.svelte'
   import { bothOf, type Pair } from './lib/better'
   import SceneCard from './SceneCard.svelte'
+  import TableHead from './TableHead.svelte'
   /** One performer: who they are, and their scenes. */
   let { id }: { id: number } = $props()
   let finding = $state(false), editing = $state(false), saved = $state<number[]>([])
@@ -98,7 +99,7 @@
   </div>
   <Custom kind="performer" id={p.id} />
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span><button class="do" onclick={() => app.only({ kind: 'performers', id: p!.id, name: p!.name })}>Filter scenes</button></div>
-  <div class="grid" {@attach steady}>{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
+  <div class="grid" {@attach steady}>{#if device.cards === 'table'}<TableHead />{/if}{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
 {#if finding && p}<FindDetails available={p.can_look_up} search={words => personMatches(p!.id, words)} close={() => (finding = false)}
