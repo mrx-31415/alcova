@@ -2815,6 +2815,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tag-examples/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes an example away from its tag. The scene and the file stay as they are */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /** Changes what is said about an example, or puts back one that was taken away in the last 30 days */
+        patch: operations["change"];
+        trace?: never;
+    };
     "/api/v1/tags": {
         parameters: {
             query?: never;
@@ -2961,6 +2979,25 @@ export interface paths {
         head?: never;
         /** Changes a tag: its name, other names, description, category and place in the tree. It can be undone */
         patch: operations["edit"];
+        trace?: never;
+    };
+    "/api/v1/tags/{id}/examples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pictures that show what a tag means, and ones that only look like it, as far as you can see them */
+        get: operations["list"];
+        /** Adds a picture of your own to a tag, sent as the picture itself (JPEG, PNG, WebP or GIF, at most 30 MB). Everyone who sees the tag sees it */
+        put: operations["upload"];
+        /** Adds the picture at a time in a scene to a tag. It is kept by itself, so it stays the same when the file is replaced */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/tags/{id}/look-up": {
@@ -4477,6 +4514,18 @@ export interface components {
             every_minutes: number;
             on: boolean;
         };
+        /**
+         * @example {
+         *       "shows": false
+         *     }
+         */
+        ExampleEdit: {
+            /** @description `false` puts back one that was taken away */
+            gone?: boolean | null;
+            /** @description Empty takes it away */
+            note?: string | null;
+            shows?: boolean | null;
+        };
         Extra: {
             /** @description Files that can go, the largest first */
             files: components["schemas"]["ExtraFile"][];
@@ -5891,6 +5940,22 @@ export interface components {
              * @description New scenes that still need something from a person
              */
             scenes: number;
+        };
+        /**
+         * @example {
+         *       "scene": 1,
+         *       "seconds": 61.5
+         *     }
+         */
+        NewExample: {
+            /** @description One line, such as what to look at */
+            note?: string | null;
+            /** Format: int64 */
+            scene: number;
+            /** Format: double */
+            seconds: number;
+            /** @description Whether it shows the tag. If not, it only looks like it */
+            shows?: boolean;
         };
         /** @enum {string} */
         NewFiles: "auto" | "ask" | "no";
@@ -8261,6 +8326,30 @@ export interface components {
             name?: string | null;
             /** @description Tags right above it */
             parents?: number[] | null;
+        };
+        TagExample: {
+            /** Format: int64 */
+            id: number;
+            note?: string | null;
+            /** @description For `/pictures/{hash}` */
+            picture: string;
+            /**
+             * Format: int64
+             * @description The scene it is from. None for a picture that was given
+             */
+            scene?: number | null;
+            /** Format: double */
+            seconds?: number | null;
+            /** @description Whether it shows the tag. If not, it only looks like it */
+            shows: boolean;
+        };
+        TagExamples: {
+            examples: components["schemas"]["TagExample"][];
+            /**
+             * Format: int64
+             * @description How many a tag can have
+             */
+            most: number;
         };
         TagLookUp: {
             /** @description Other words to search for. By default uses links, then the tag's names */
@@ -15449,6 +15538,70 @@ export interface operations {
             };
         };
     };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExampleEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -15770,6 +15923,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    upload: {
+        parameters: {
+            query?: {
+                /** @description Whether it shows the tag. If not, it only looks like it */
+                shows?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewExample"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
                 };
             };
             /** @description It didn't work. `code` says why */

@@ -9,6 +9,7 @@
   import { app, device } from './lib/state.svelte'
   import { load, store } from './lib/tags.svelte'
   import { steady } from './lib/steady'
+  import Examples from './Examples.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -46,6 +47,7 @@
   {#if store.done}<div class="strip" role="status"><span>{store.done.said}</span>{#if store.done.run}<button class="do" onclick={undo}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (store.done = null)}><Icon name="close" /></button></div>{/if}
   {#if t.parent_names.length > 1}<div class="trel"><h3>Above it</h3><div class="pchips">{#each t.parent_names as p (p.id)}<a class="chip1" href="#/tag/{p.id}">{p.name}</a>{/each}</div></div>{/if}
   {#if t.child_names.length}<div class="trel"><h3>Below it <span class="n">{num(t.child_names.length)}</span></h3><div class="pchips">{#each t.child_names as c (c.id)}<a class="chip1" href="#/tag/{c.id}">{c.name}</a>{/each}</div></div>{/if}
+  <Examples tag={t.id} name={t.name} />
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span>
     {#if t.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the tags below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'tags', id: t!.id, name: t!.name })}>Filter scenes</button></div>
