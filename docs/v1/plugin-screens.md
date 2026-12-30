@@ -202,7 +202,47 @@ becomes a tag in Alcova first, and then an item that stands for it. It can also 
 - `marks`, optional, are up to four things to say of each item with a switch: `"mark": "mark-class", "marks": [{"field": "detail", "name": "A detail of something else"}]`.
   Each item says under `field` whether it is so, and `mark` gets `request`, the id and that field as `true` or `false`.
 
-The example is [server/fixtures/screens/picture-review](../../server/fixtures/screens/picture-review), with two pages
+### A page about what was answered
+
+`list` shows all of a list with its numbers, and lets someone change what is chosen from it. `answers` shows what they answered before about that one,
+as pictures by answer, to look at and change one by one or many at once:
+
+```json
+"values": {"thing": {"kind": "listed", "ask": "things", "list": "things", "id": "choice", "name": "name", "revision": "revision", "counts": "counts", "about": "about",
+  "edit": "save-thing", "away": {"ask": "retire-thing", "field": "away"}, "join": {"preview": "preview-join", "ask": "join-things", "undo": "undo"}}},
+"main": [{"block": "list", "title": "Things", "of": "$thing", "opens": {"name": "Sort by it", "screen": "sort", "value": "kind"}},
+  {"block": "answers", "key": "choice", "with": {"choice": "$thing"}, "at": "given", "says": ["yes", "no"], "order": "$order",
+    "ask": {"list": "given", "choices": "names", "save": "change", "undo": "undo"}}]
+```
+
+With `new` the list gets a button that adds to it, one of the tags or a name of their own, and then opens what was added.
+
+What a list names besides, each of it optional:
+
+- `counts` is where an item has an object with a number for each word, such as `{"yes": 41, "no": 7}`. `about` is where its description is.
+- `edit` gets `request`, the id, the name and the description. An item that stands for a tag goes by the tag's name, so there only the description is changed.
+- `revision` is where an item has its version. It goes with each change, so that the plugin can refuse one of something that changed meanwhile.
+- `away` puts one away without losing what was said of it: `ask` gets `request`, the id and `field` as `true`, or `false` to take it back. `ask` of the list also
+  gives those that are away when it gets `field` as `true`.
+- `join` makes two one. `preview` gets `from` and `into`, with a version also `fromRevision` and `intoRevision`, and gives how many answers are `moved` and on how many
+  pictures the two `disagree`. `ask` does it and gives a `receipt`, and `undo` takes that.
+
+`opens` of the block `list` leads to another page of the plugin with this one chosen. The requests of `answers`:
+
+| Request | Gets, besides what is in `with` | Gives |
+|---|---|---|
+| `list` | `says`, `count`, `after`, and `order` if the block has one | Under `at`: `scene`, `at`, `says` and `revision` of each, only of the person who asks. `more` for `after`, or null |
+| `choices` | | As for `review`, for the names |
+| `save` | `request`, `scene`, `at`, `revision`, `says` with what changed, and `clear` with the ids that are taken away | `receipt`, and `rating` with `says` and `revision` as they are now |
+| `undo`, optional | `request`, `receipt`, and nothing of `with` | `rating`, if there is one |
+
+- `says` can be empty when something is cleared. One answer can follow from another: `list` then gives the picture without the id among its `says`, and there is nothing to
+  take away.
+- `order` names a choice of the page. The gallery shows it beside the answers.
+
+The pages of a plugin are beside each other at the top of each, as the menu has one line for all of them.
+
+The example is [server/fixtures/screens/picture-review](../../server/fixtures/screens/picture-review), with pages
 that have nothing in common.
 
 ## How it works

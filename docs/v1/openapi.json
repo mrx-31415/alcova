@@ -10983,6 +10983,36 @@
           ]
         }
       },
+      "AnswerRequests": {
+        "type": "object",
+        "description": "The requests of a plugin for what someone answered before.",
+        "required": [
+          "list",
+          "choices",
+          "save"
+        ],
+        "properties": {
+          "choices": {
+            "type": "string",
+            "description": "What can be said, for the names"
+          },
+          "list": {
+            "type": "string",
+            "description": "What was answered, some at a time"
+          },
+          "save": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Takes a change back"
+          }
+        },
+        "additionalProperties": false
+      },
       "Answered": {
         "type": "object",
         "required": [
@@ -11041,7 +11071,9 @@
               "filter",
               "choice",
               "pick",
-              "review"
+              "review",
+              "list",
+              "answers"
             ]
           },
           "more": {
@@ -19632,6 +19664,56 @@
           }
         }
       },
+      "PluginAway": {
+        "type": "object",
+        "description": "How one is put away without losing what was said of it.",
+        "required": [
+          "ask",
+          "field"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request, with `request`, the id, the version and `field` as yes or no",
+            "example": "retire-class"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each says that it is away. The list also gives those when it gets this as yes",
+            "example": "retired"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginJoin": {
+        "type": "object",
+        "description": "How two become one. Each request gets the ids as `from` and `into`, and with a version `fromRevision` and `intoRevision`.",
+        "required": [
+          "preview",
+          "ask"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "Does it, also with `request`, and gives a `receipt`",
+            "example": "join-classes"
+          },
+          "preview": {
+            "type": "string",
+            "description": "Says what would happen: how many answers are `moved`, and on how many pictures the two `disagree`",
+            "example": "preview-join"
+          },
+          "undo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Takes it back, with `request` and `receipt`",
+            "example": "undo"
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginList": {
         "type": "object",
         "description": "Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name.",
@@ -19642,6 +19724,14 @@
           "name"
         ],
         "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has its description",
+            "example": "about"
+          },
           "alone": {
             "type": [
               "string",
@@ -19655,10 +19745,46 @@
             "description": "The plugin's request, asked with `{}`",
             "example": "classes"
           },
+          "away": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginAway"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has how much was said of it, as numbers by word",
+            "example": "counts"
+          },
+          "edit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request that changes the name and the description, with `request`, the id, both of them and the version",
+            "example": "save-class"
+          },
           "id": {
             "type": "string",
             "description": "What to keep of each",
             "example": "class"
+          },
+          "join": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginJoin"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "link": {
             "type": [
@@ -19716,6 +19842,14 @@
             ],
             "description": "Where each says what it is under, by id",
             "example": "parents"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has its version, which goes with every change to it",
+            "example": "revision"
           },
           "tag": {
             "type": [
@@ -21846,6 +21980,126 @@
           },
           {
             "type": "object",
+            "description": "All that the plugin lists, to look through, and one of them to change once its id is in `values` under `value`",
+            "required": [
+              "id",
+              "title",
+              "value",
+              "from",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              },
+              "from": {
+                "$ref": "#/components/schemas/PluginList"
+              },
+              "id": {
+                "type": "string"
+              },
+              "now": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "opens": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScreenOpens"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "What someone answered before about one thing, as pictures. The client asks the plugin itself",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "at",
+              "says",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/AnswerRequests"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the answer to `list` has them",
+                "example": "ratings"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "answers"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called",
+                "example": "class"
+              },
+              "order": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScreenOrder"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "says": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The words to look at, one at a time",
+                "example": [
+                  "yes",
+                  "no"
+                ]
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Nothing was chosen yet, so there is nothing to show"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with every request but `undo`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`",
             "required": [
               "id",
@@ -21977,6 +22231,59 @@
             "type": "string",
             "description": "The value to set, to a list with one time",
             "example": "like"
+          }
+        }
+      },
+      "ScreenOpens": {
+        "type": "object",
+        "description": "Another page of the same plugin, opened with one thing of a list chosen.",
+        "required": [
+          "name",
+          "screen",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Train it"
+          },
+          "screen": {
+            "type": "string",
+            "description": "The page's id",
+            "example": "train"
+          },
+          "value": {
+            "type": "string",
+            "description": "Its value to set",
+            "example": "class"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScreenOrder": {
+        "type": "object",
+        "description": "The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order`",
+        "required": [
+          "value",
+          "of",
+          "now",
+          "order"
+        ],
+        "properties": {
+          "now": {
+            "type": "string"
+          },
+          "of": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "order": {
+            "type": "object"
+          },
+          "value": {
+            "type": "string"
           }
         }
       },

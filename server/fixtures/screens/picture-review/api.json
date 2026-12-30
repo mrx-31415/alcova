@@ -1002,5 +1002,495 @@
    "type": "object",
    "properties": {}
   }
+ },
+ "things": {
+  "summary": "What pictures can show, and how often it was said",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [],
+   "properties": {
+    "away": {
+     "type": "boolean"
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "things"
+   ],
+   "properties": {
+    "things": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "choice",
+       "name",
+       "about",
+       "revision",
+       "away",
+       "counts"
+      ],
+      "properties": {
+       "choice": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "about": {
+        "type": "string",
+        "maxLength": 600
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "away": {
+        "type": "boolean"
+       },
+       "counts": {
+        "type": "object",
+        "required": [
+         "yes",
+         "no",
+         "unsure"
+        ],
+        "properties": {
+         "yes": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "no": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "unsure": {
+          "type": "integer",
+          "minimum": 0
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "save-thing": {
+  "summary": "Change the name or the description of a thing",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "choice",
+    "name"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "choice": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "about": {
+     "type": "string",
+     "maxLength": 600
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
+ "retire-thing": {
+  "summary": "Put a thing away, or take it back",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "choice",
+    "away"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "choice": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "away": {
+     "type": "boolean"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
+ "names": {
+  "summary": "What each thing is called",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [],
+   "properties": {
+    "choice": {
+     "type": "string",
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "groups"
+   ],
+   "properties": {
+    "groups": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "choices"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "choices": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "choice",
+          "name"
+         ],
+         "properties": {
+          "choice": {
+           "type": "string",
+           "maxLength": 64
+          },
+          "name": {
+           "type": "string",
+           "maxLength": 64
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "given": {
+  "summary": "What was answered about a thing before",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "choice",
+    "says"
+   ],
+   "properties": {
+    "choice": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "says": {
+     "type": "string",
+     "enum": [
+      "yes",
+      "no",
+      "unsure"
+     ]
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    },
+    "after": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "last",
+      "first"
+     ]
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "given"
+   ],
+   "properties": {
+    "given": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "scene",
+       "at",
+       "says",
+       "revision"
+      ],
+      "properties": {
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       },
+       "says": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string",
+         "enum": [
+          "yes",
+          "no",
+          "unsure"
+         ]
+        }
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    },
+    "more": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 64
+    }
+   }
+  }
+ },
+ "change": {
+  "summary": "Change what was answered about a picture, or take it away",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "choice",
+    "scene",
+    "at",
+    "says"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "choice": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "scene": {
+     "type": "integer",
+     "format": "scene"
+    },
+    "at": {
+     "type": "number",
+     "minimum": 0
+    },
+    "says": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "no",
+       "unsure"
+      ]
+     }
+    },
+    "clear": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "receipt"
+   ],
+   "properties": {
+    "receipt": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "rating": {
+     "type": "object",
+     "required": [
+      "says",
+      "revision"
+     ],
+     "properties": {
+      "says": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string",
+        "enum": [
+         "yes",
+         "no",
+         "unsure"
+        ]
+       }
+      },
+      "revision": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ "preview-join": {
+  "summary": "What would happen if two things became one",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "from",
+    "into"
+   ],
+   "properties": {
+    "from": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "into": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "fromRevision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "intoRevision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "moved",
+    "disagree"
+   ],
+   "properties": {
+    "moved": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "disagree": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ },
+ "join-things": {
+  "summary": "Make two things one",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "from",
+    "into"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "from": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "into": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "fromRevision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "intoRevision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "receipt"
+   ],
+   "properties": {
+    "receipt": {
+     "type": "string",
+     "maxLength": 64
+    }
+   }
+  }
  }
 }
