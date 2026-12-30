@@ -3,7 +3,9 @@
   import ColourPick from './ColourPick.svelte'
   import { baseOf, build, put } from './lib/page-theme'
   import { device } from './lib/state.svelte'
-  import { BACKDROPS, CARDS, THEMES } from './lib/themes'
+  import AdjustBackdrop from './AdjustBackdrop.svelte'
+  import { BACKDROPS, THEMES, backdrop } from './lib/themes'
+  import { slim } from './lib/tune'
   import { shareAt } from './lib/own'
   import { onDestroy } from 'svelte'
 
@@ -24,6 +26,7 @@
     draft = from ? structuredClone($state.snapshot(from)) : { name: 'My theme', base: device.theme === 'custom' ? used?.theme.base ?? 'alcova' : device.theme, dark: {}, light: {}, shape: {} }
     text = write(draft); asText = false
   }
+  const behind = (t: Custom) => backdrop('theme', t.base, t.shape.backdrop)
   /** While editing, the page wears the draft, under a name of its own so the kept theme is untouched. */
   $effect(() => {
     if (!draft) return
@@ -31,8 +34,9 @@
     if (!r.ok) { problems = r.problems; warnings = []; skipped = []; return }
     const b = build(r.theme, 'custom-draft')
     problems = []; warnings = b.warnings; skipped = r.skipped; put('custom-draft', b.css); root.dataset.theme = 'custom-draft'
+    device.try({ behind: behind(r.theme), tune: $state.snapshot(r.theme.tune) ?? {} })
   })
-  function close() { draft = null; problems = []; warnings = []; skipped = []; put('custom-draft', null); root.dataset.theme = device.theme }
+  function close() { draft = null; problems = []; warnings = []; skipped = []; put('custom-draft', null); root.dataset.theme = device.theme; device.try(null) }
   onDestroy(close)
   function keep() {
     const got = device.keep(asText ? text : write(draft!), changing)
@@ -76,7 +80,7 @@
   {#if asText}<label class="fld tfile"><textarea aria-label="Theme file" bind:value={text} rows="14" spellcheck="false"></textarea></label>
   {:else}
     <div class="trow"><label class="fld"><span>Name</span><input bind:value={draft.name} maxlength="40" /></label>
-      <label class="fld"><span>Starts from</span><select bind:value={draft.base}>{#each THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</select></label></div>
+      <label class="fld"><span>Starts from</span><select bind:value={draft.base} onchange={() => { if (!draft!.shape.backdrop) draft!.tune = undefined }}>{#each THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</select></label></div>
     <p class="mock">Colours for {mode}. Switch Colours above to change the other.</p>
     <div class="tcols">{#each more ? [...PICK, ...MORE] : PICK as [k, label] (k)}<div class="tcol" class:on={picking === k}><button class="sw" style:--c={now(k)} aria-label="Change {label.toLowerCase()}" aria-pressed={picking === k} onclick={() => (picking = k)}></button><span>{label}</span></div>{/each}<button class="do tmore" onclick={() => (more = !more)}>{more ? 'Fewer colours' : 'More colours'}</button></div>
     {#if picking}{@const k = picking}{@const label = [...PICK, ...MORE].find(([c]) => c === k)?.[1] ?? k}<ColourPick value={now(k)} {label} set={x => setColour(k, x)} />{/if}
@@ -84,9 +88,9 @@
       <label class="fld"><span>Corners</span><input type="range" min="6" max="20" value={draft.shape.corners ?? 12} oninput={e => (draft!.shape.corners = +e.currentTarget.value)} /></label>
       <label class="fld"><span>Headings</span><select bind:value={draft.shape.headings}><option value={undefined}>As the theme</option>{#each Object.keys(HEADINGS) as h (h)}<option>{h}</option>{/each}</select></label>
       <label class="fld"><span>Font</span><select bind:value={draft.shape.font}><option value={undefined}>As the theme</option>{#each Object.keys(FONTS) as f (f)}<option>{f}</option>{/each}</select></label>
-      <label class="fld"><span>Card layout</span><select bind:value={draft.shape.cards}><option value={undefined}>As {THEMES.find(t => t.id === draft!.base)?.name}</option>{#each CARDS.filter(c => c.id !== 'theme') as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></label>
-      <label class="fld"><span>Backdrop</span><select bind:value={draft.shape.backdrop}><option value={undefined}>As {THEMES.find(t => t.id === draft!.base)?.name}</option>{#each BACKDROPS.filter(b => b.id !== 'theme') as b (b.id)}<option value={b.id}>{b.name}</option>{/each}</select></label>
+      <label class="fld"><span>Backdrop</span><select bind:value={draft.shape.backdrop} onchange={() => (draft!.tune = undefined)}><option value={undefined}>As {THEMES.find(t => t.id === draft!.base)?.name}</option>{#each BACKDROPS.filter(b => b.id !== 'theme') as b (b.id)}<option value={b.id}>{b.name}</option>{/each}</select></label>
     </div>
+    <AdjustBackdrop kind={behind(draft)} tune={draft.tune ?? {}} set={t => (draft!.tune = slim(behind(draft!), t))} />
   {/if}
   {#if problems.length}<ul class="tproblems" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>
   {:else if warnings.length}<div class="twarn" role="status"><b>Hard to read</b><ul>{#each warnings as p (p)}<li>{p}</li>{/each}</ul></div>{/if}

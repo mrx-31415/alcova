@@ -1,9 +1,10 @@
 import { offers, opens, type Time } from './screens'
 import type { Need } from './settings'
-import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, groups, type Chip, type Part, type View } from './filter'
+import { addGroup, blank, closeGroup, dropGroup, each, either, loosen, switchedOff, target, tidy, whole, groups, type Chip, type Choice as Chosen, type Joined, type Part, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
+import { slim, unpackTunes, type Tune } from './tune'
 import { backdrop, cards, theme, type Backdrop, type Cards, type Choice, type Theme } from './themes'
 import { check, put } from './page-theme'
 import { moved } from './settings'
@@ -14,7 +15,7 @@ import { unpack, withFile } from './own'
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
 class Device {
   /** A ready-made theme; dark or light is mode, a choice of its own. */
-  theme = $state<Choice>('alcova')
+  theme = $state<Choice>('aurora')
   /** Your own themes, from files kept on this device; one that no longer passes is left out. */
   own = $state.raw<{ id: string; text: string; from?: string; theme: Custom }[]>([])
   /** The one of them that was last used, and its place; null when there is none. */
@@ -22,13 +23,17 @@ class Device {
   customId = $state<string | null>(null)
   /** Working a file out asks the page for its base's colours, so it is done once for each. */
   #worked = new Map<string, ReturnType<typeof check>>()
-  /** How scene cards are laid out; "theme" is the theme's suggestion. */
-  cards = $state<Cards>('theme')
+  /** How scene cards are laid out. */
+  cards = $state<Cards>('over')
   /** How big cards are in lists, apart from how they are laid out. */
   /** What is drawn behind the page; "theme" is what the theme has. */
   backdrop = $state<Backdrop>('theme')
   /** The one in use: "theme" is the theme's own glow, grid or grain. */
   behind = $state<Backdrop>('theme')
+  /** How the one in use is set: by this person when they picked it, else by their own theme. */
+  tune = $state<Tune>({})
+  /** What the theme editor shows on the page while a theme is being made. */
+  trying = $state<{ behind: Backdrop; tune: Tune } | null>(null)
   size = $state<'small' | 'medium' | 'large'>('medium')
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
@@ -52,13 +57,13 @@ class Device {
     this.portraits = ['always', 'hover', 'never'].includes(s.portraits) ? s.portraits : less ? 'never' : 'hover'
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
     root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.theme = this.theme
-    this.cards = (s.cards ?? 'theme') as Cards
+    // first.js can't tell which are known, so what it reads is always one that is.
+    this.cards = cards(s.cards, s.cardsNow); if (s.cards !== this.cards) s.cards = this.cards
+    s.removeItem('cardsNow'); root.dataset.cards = this.cards
     // Until one is chosen, phones get large cards and bigger screens medium ones.
     this.size = ['small', 'medium', 'large'].includes(s.size) ? s.size : matchMedia('(max-width:760px)').matches ? 'large' : 'medium'; root.dataset.size = this.size
-    // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
-    const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now
     this.backdrop = backdrop(s.backdrop, 'alcova') === s.backdrop ? s.backdrop : 'theme'
-    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop); root.dataset.bg = this.behind = behind; if (s.bgNow !== behind) s.bgNow = behind
+    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop, !this.dark); this.behind = behind; this.tune = this.backdrop === 'theme' ? own?.tune ?? {} : unpackTunes(s.tunes)[behind] ?? {}; root.dataset.bg = this.trying?.behind ?? behind; if (s.bgNow !== behind) s.bgNow = behind
     root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
@@ -71,12 +76,15 @@ class Device {
     s.ownThemes = JSON.stringify(kept.list); this.wear(kept.id)
     return []
   }
+  /** Sets a backdrop. It is then this person's pick, also when it was the theme's. */
+  adjust(kind: Backdrop, tune: Tune) { localStorage.tunes = JSON.stringify({ ...unpackTunes(localStorage.tunes), [kind]: slim(kind, tune) }); this.set('backdrop', kind) }
+  try(now: { behind: Backdrop; tune: Tune } | null) { this.trying = now; root.dataset.bg = now?.behind ?? this.behind }
   /** Uses one of your own. */
   wear(id: string) { localStorage.ownTheme = id; localStorage.theme = 'custom'; this.read() }
   forget(id: string) {
     const s = localStorage
     s.ownThemes = JSON.stringify(unpack(s.ownThemes).filter(x => x.id !== id))
-    if (s.ownTheme === id) { s.removeItem('ownTheme'); s.removeItem('customCss'); if (s.theme === 'custom') s.theme = 'alcova' }
+    if (s.ownTheme === id) { s.removeItem('ownTheme'); s.removeItem('customCss'); if (s.theme === 'custom') s.theme = 'aurora' }
     this.read()
   }
   set(k: string, v: string | boolean) { localStorage[k] = v === true ? 'on' : v === false ? 'off' : v; this.read() }
@@ -115,6 +123,8 @@ class Shown {
   offer(place: Schemas['OfferPlace'], t: Time) { const l = this.offers(place).map(o => ({ name: o.name, href: opens(o, t) })); if (l.length > 1) this.offering = l; else if (l[0]) location.hash = l[0].href }
   status = $state<Schemas['Status'] | null>(null); me = $state<Schemas['Me'] | null>(null)
   trouble = $state('')
+  /** The account was just made, and the rest of the setup follows. */
+  setting_up = $state(false)
   /** Go up when the library, or the work in the background, has something new to show. */
   revision = $state(0); work = $state(0)
   /** New scenes that wait for someone. */
@@ -187,6 +197,16 @@ class Shown {
     if (id == null) addGroup(this.view); else this.view.at = id
     this.changed()
   }
+  /** What is chosen next is enough as well: this one and that go in a group together. */
+  or(x: Part | Joined) {
+    this.#whole ??= $state.snapshot(this.view) as View
+    this.view.at = either(this.view, this.view.sets[this.view.cur], x).id
+    this.changed()
+  }
+  /** Turns the word between two that are chosen: one of them is enough, or each has to fit. */
+  either(a: Part | Joined, b: Part | Joined) { either(this.view, this.view.sets[this.view.cur], a, b); this.changed() }
+  each(g: Chosen) { each(this.view, this.view.sets[this.view.cur], g); this.changed() }
+  loosen(g: Chosen) { loosen(g); this.changed() }
   /** The part whose values are being changed, by its key, until the panel has opened it. */
   editing = $state('')
   /** Opens a part where it was chosen: in its own set or group, with the panel open where it isn't always. */
@@ -210,7 +230,19 @@ class Shown {
     this.changed()
   }
   applyFilter(v: View) { this.#whole = null; this.why = false; if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
-  changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
+  /** One's own filter, while the help shows an example in its place. */
+  #own: { page: 'scenes' | 'moments'; view: View; whole: View | null; why: boolean } | null = null
+  /** Shows an example, which is never kept, or puts one's own filter back. */
+  example(v: View | null, why = false) {
+    if (v) {
+      this.#own ??= { page: this.page === 'moments' ? 'moments' : 'scenes', view: $state.snapshot(this.view) as View, whole: this.#whole, why: this.why }
+      this.#whole = null; this.why = why; this[this.#own.page] = structuredClone(v)
+    } else if (this.#own) {
+      const { page, view, whole, why } = this.#own
+      this.#own = null; this[page] = view; this.#whole = whole; this.why = why; this.changed()
+    }
+  }
+  changed() { tidy(this.view); if (this.#own) return; sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
   /** A quick look at the scenes with just this. */
   look(c: Omit<Chip, 'not'>) {
     const before = this.#before ?? $state.snapshot(this.scenes)
@@ -255,8 +287,9 @@ class Shown {
   async enter() {
     try {
       this.trouble = ''
-      this.status = await api.get<Schemas['Status']>('/status')
-      this.me = this.status.signed_in && !this.status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
+      // Shown together: a status without the person looks like someone who has to sign in.
+      const status = await api.get<Schemas['Status']>('/status'), me = status.signed_in && !status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
+      this.status = status; this.me = me
       this.jobs = null; this.jobsError = ''
       this.filterOwner(); this.listen(); this.count(); this.refreshJobs()
     } catch (e) { this.trouble = (e as Error).message }

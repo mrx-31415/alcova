@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { api } from './lib/api'
+  import { api, only } from './lib/api'
   import { app } from './lib/state.svelte'
   import { current, prepare, type Page, type Saved } from './lib/saved'
   import Icon from './Icon.svelte'
@@ -29,6 +29,7 @@
     error = ''; selected = row; mode = action; open = true
     name = action === 'Rename' ? row!.name : ''
     await tick()
+    if (only.looking) return
     if (input) { input.focus(); input.select() }
     else cancel?.focus()
   }
@@ -126,7 +127,7 @@
 </div>
 
 <style>
-  .saved{font-size:14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:calc(14px * var(--rs));background:var(--bg2)}
+  .saved{font-size:14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:calc(14px * var(--rs));background:var(--pane)}
   .savedRow,.actions,button{display:flex;align-items:center}
   button{gap:6px;min-height:42px;padding:0 10px;font-weight:550;border-radius:calc(11px * var(--rs))}
   button:hover,.manage[aria-expanded=true]{background:var(--up)}
