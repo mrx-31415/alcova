@@ -112,7 +112,7 @@
     <div class="ef" class:got={got.studio} class:wrong1={bad === 'studio'}><label for="e-studio">Studio{#if got.studio}<small>From {got.studio}</small>{/if}</label><div>{@render chips('studio', v.studio ? [v.studio] : [], true)}</div></div>
     <div class="ef" class:wrong1={bad === 'performers'}><label for="e-performers">Performers</label><div>{@render chips('performers', v.performers, false)}</div></div>
     <div class="ef" class:wrong1={bad === 'tags'}><label for="e-tags">Tags</label><div>{@render chips('tags', v.tags, false)}{#if offer?.other_tags}<small class="hint2">{offer.other_tags === 1 ? "1 tag you don't have is" : `${offer.other_tags} tags you don't have are`} left out</small>{/if}</div></div>
-    <div class="ef" class:wrong1={bad === 'links'}><label for="e-links">Links</label><div><div class="cf">{#each v.links as l, i (l)}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
+    <div class="ef" class:wrong1={bad === 'links'}><label for="e-links">Links</label><div><div class="cf">{#each v.links as l, i}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
       <input id="e-links" type="url" placeholder="Paste a link" autocomplete="off" bind:value={link} onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); const l = link.trim(); if (l && !v.links.includes(l)) v.links.push(l); link = '' } }} /></div></div></div>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>

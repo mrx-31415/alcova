@@ -3456,6 +3456,18 @@ test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, nam
   there = false; await page.reload(); await expect(main).toContainText('This page isn’t there')
 })
 
+test('someone or a scene with the same link twice can be edited', async ({ page }) => {
+  // Databases do say a link twice, and both are kept as they came.
+  const twice = ['https://example.com/a', 'https://example.com/b', 'https://example.com/a']
+  for (const [kind, name] of [['performers', 'Edit performer'], ['scenes', 'Edit scene']]) {
+    await page.route(new RegExp(`/api/v1/${kind}/1$`), async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...await r.json(), links: twice } }) })
+    await page.goto(`/#/${kind.slice(0, -1)}/1`); await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const gone = page.getByRole('dialog', { name }).getByRole('button', { name: 'Remove https://example.com/a' }); await expect(gone).toHaveCount(2)
+    await gone.first().click(); await expect(gone).toHaveCount(1); await page.getByRole('dialog', { name }).getByRole('button', { name: 'Close', exact: true }).first().click()
+    const leave = page.getByRole('button', { name: /Leave|Discard|Throw/ }); if (await leave.count()) await leave.first().click()
+  }
+})
+
 test('each plugin is a card of its own that says whether it is on, and a setting can be a choice', async ({ page }) => {
   const asks = { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, long = 'A line that is long enough to need two rows on a phone, so that it pushes at the switch beside it'
   const one = (id: string, name: string, state: string, more = {}) => ({ id, name, version: '1.2.0', state, asks, granted: asks, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, scans: { new_scenes: false, keep: 'ask' }, ...more })
