@@ -15,7 +15,7 @@
         "tags": [
           "Better pictures"
         ],
-        "summary": "How many photos and covers are small, being made sharper, and waiting for an answer",
+        "summary": "How many photos and covers are small, being made sharper, and made sharper",
         "operationId": "overview",
         "responses": {
           "200": {
@@ -45,7 +45,7 @@
         "tags": [
           "Better pictures"
         ],
-        "summary": "The sharper pictures that wait to be kept or left out, the first made first",
+        "summary": "The pictures that a sharper one was made of, the last made first",
         "operationId": "waiting",
         "parameters": [
           {
@@ -65,6 +65,19 @@
             "name": "limit",
             "in": "query",
             "description": "At most this many, 1 to 200",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Pass over this many",
             "required": false,
             "schema": {
               "type": [
@@ -101,7 +114,7 @@
         "tags": [
           "Better pictures"
         ],
-        "summary": "Makes sharper pictures. They wait to be kept, and nothing changes until then",
+        "summary": "Makes sharper pictures. Each is used as soon as it is made, and the original is kept: all asked for at once is one change that can be undone",
         "operationId": "make",
         "parameters": [
           {
@@ -201,7 +214,7 @@
         "tags": [
           "Better pictures"
         ],
-        "summary": "Keeps sharper pictures, or leaves them out",
+        "summary": "Uses sharper pictures that aren't in use, or throws them away",
         "operationId": "answer",
         "parameters": [
           {
@@ -364,7 +377,7 @@
         "tags": [
           "Better pictures"
         ],
-        "summary": "A sharper picture that waits for an answer",
+        "summary": "A sharper picture",
         "operationId": "picture",
         "parameters": [
           {
@@ -10920,7 +10933,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "These become the photo or cover"
+            "description": "The sharper one becomes the photo or cover"
           },
           "leave": {
             "type": "array",
@@ -10928,7 +10941,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "These stay as they are, and aren't offered again"
+            "description": "The original stays, and the sharper one is thrown away"
           }
         },
         "additionalProperties": false
@@ -10939,7 +10952,11 @@
         "properties": {
           "again": {
             "type": "boolean",
-            "description": "Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone"
+            "description": "Also those that were made before. What is in use stays until the new one is there"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "Of those that were made before, only the ones made with other settings or another version of the plugin"
           },
           "count": {
             "type": "boolean",
@@ -10995,18 +11012,18 @@
         "required": [
           "small",
           "making",
-          "ready"
+          "made"
         ],
         "properties": {
+          "made": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A sharper one was made, whether it is in use or not"
+          },
           "making": {
             "type": "integer",
             "format": "int64",
             "description": "Being made, or waiting for it"
-          },
-          "ready": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Made, and waiting to be kept or left out"
           },
           "small": {
             "type": "integer",
@@ -11057,9 +11074,14 @@
       "BetterOne": {
         "type": "object",
         "required": [
-          "state"
+          "state",
+          "changed"
         ],
         "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "The plugin or its settings changed since: made again, it could come out different"
+          },
           "note": {
             "type": [
               "string",
@@ -11068,12 +11090,19 @@
             "description": "What the plugin says it is doing",
             "example": "Waiting for room on the graphics card"
           },
+          "original": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original it was made from, for `/pictures/{hash}`"
+          },
           "src": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The sharper one, when it is ready"
+            "description": "The sharper one, if there is one"
           },
           "state": {
             "$ref": "#/components/schemas/BetterState"
@@ -11125,13 +11154,14 @@
       },
       "BetterPicture": {
         "type": "object",
-        "description": "A sharper picture that waits to be kept or left out.",
+        "description": "A picture that a sharper one was made of. One of the two is in use.",
         "required": [
           "id",
           "picture",
           "src",
           "width",
-          "height"
+          "height",
+          "used"
         ],
         "properties": {
           "height": {
@@ -11151,12 +11181,16 @@
           },
           "picture": {
             "type": "string",
-            "description": "The picture now, for `/pictures/{hash}`"
+            "description": "The original, for `/pictures/{hash}`"
           },
           "src": {
             "type": "string",
             "description": "The sharper one",
             "example": "/api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6"
+          },
+          "used": {
+            "type": "boolean",
+            "description": "Whether the sharper one is in use"
           },
           "width": {
             "type": "integer",
@@ -11170,18 +11204,18 @@
           "queued",
           "small",
           "before",
-          "kept",
+          "changed",
           "without"
         ],
         "properties": {
           "before": {
             "type": "integer",
-            "description": "How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again",
+            "description": "How many were made before. Passed over, unless asked for again",
             "minimum": 0
           },
-          "kept": {
+          "changed": {
             "type": "integer",
-            "description": "How many of those were kept",
+            "description": "How many of those with other settings or another version of the plugin",
             "minimum": 0
           },
           "queued": {
@@ -14134,6 +14168,15 @@
             "example": 453.5
           }
         }
+      },
+      "Fresh": {
+        "type": "string",
+        "description": "Which new pictures are made sharper without being asked for",
+        "enum": [
+          "no",
+          "small",
+          "all"
+        ]
       },
       "GaveTags": {
         "type": "object",
@@ -21554,6 +21597,20 @@
         "type": "object",
         "description": "Which performers get clips and in which order they are made, chosen like on the Performers page.",
         "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/Fresh",
+            "description": "For a plugin that makes pictures sharper: which covers it does by itself, of those that come or change from now on",
+            "default": "no"
+          },
+          "covers_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Since when it does covers. Alcova sets this",
+            "readOnly": true
+          },
           "limit": {
             "type": [
               "integer",
@@ -21561,6 +21618,20 @@
             ],
             "description": "At most this many, from the start of that order",
             "minimum": 0
+          },
+          "photos": {
+            "$ref": "#/components/schemas/Fresh",
+            "description": "The same for photos of performers",
+            "default": "no"
+          },
+          "photos_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Since when it does photos. Alcova sets this",
+            "readOnly": true
           },
           "query": {
             "$ref": "#/components/schemas/PeopleQuery",

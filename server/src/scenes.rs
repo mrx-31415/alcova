@@ -303,7 +303,11 @@ pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
     if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists() || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM pictures WHERE hash=?1")?.exists([hash])?))?); }
     a.db.read(|c| {
         let mut q = c.prepare_cached("SELECT 'scene',id FROM scenes WHERE cover=?1 UNION ALL SELECT 'performers',id FROM performers WHERE picture=?1 UNION ALL SELECT 'studio',id FROM studios WHERE picture=?1 UNION ALL SELECT 'tags',id FROM tags WHERE picture=?1")?;
-        let used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let mut used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        // The other of the two, where a plugin made a sharper one: whoever may choose between them sees both.
+        if used.is_empty() && who.must_edit().is_ok() {
+            used = c.prepare_cached("SELECT CASE item_kind WHEN 'performer' THEN 'performers' ELSE item_kind END,item_id FROM plugin_media WHERE kind='better-picture' AND ?1 IN (photo,hash)")?.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        }
         Ok(used.iter().any(|(kind, id)| if kind == "scene" { a.index.can_see(&who.viewer, *id) } else { a.index.name(c, &who.viewer, kind, *id).is_some() }))
     })
 }

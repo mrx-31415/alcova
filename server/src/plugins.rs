@@ -242,6 +242,23 @@ pub struct Selection {
     pub query: PeopleQuery,
     /// At most this many, from the start of that order
     pub limit: Option<usize>,
+    /// For a plugin that makes pictures sharper: which covers it does by itself, of those that come or change from now on
+    #[serde(skip_serializing_if = "Fresh::none")] pub covers: Fresh,
+    /// The same for photos of performers
+    #[serde(skip_serializing_if = "Fresh::none")] pub photos: Fresh,
+    /// Since when it does covers. Alcova sets this
+    #[serde(skip_serializing_if = "Option::is_none")] #[schema(read_only)] pub covers_since: Option<i64>,
+    /// Since when it does photos. Alcova sets this
+    #[serde(skip_serializing_if = "Option::is_none")] #[schema(read_only)] pub photos_since: Option<i64>,
+}
+/// Which new pictures are made sharper without being asked for
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, Default, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Fresh { #[default] No, /** Those below 700 pixels */ Small, All }
+impl Fresh {
+    fn none(&self) -> bool { *self == Fresh::No }
+    /// It counts from when it was turned on: what was there before is only done when someone asks.
+    fn since(self, old: Option<i64>) -> Option<i64> { (self != Fresh::No).then(|| old.unwrap_or_else(now)) }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -408,7 +425,12 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
                 for (k, v) in s { if v.is_null() { chosen.remove(k); } else { chosen.insert(k.clone(), v.clone()); } }
                 c.execute("UPDATE plugins SET settings=?2,changed_at=?3 WHERE id=?1", params![id, Value::Object(chosen).to_string(), now()])?;
             }
-            if let Some(s) = &b.selection { c.execute("UPDATE plugins SET selection=?2,chosen_by=?3,changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(s)?, who.id, now()])?; }
+            if let Some(s) = &b.selection {
+                let old: String = c.query_row("SELECT selection FROM plugins WHERE id=?1", [&id], |r| r.get(0))?;
+                let old: Selection = serde_json::from_str(&old).unwrap_or_default();
+                let s = Selection { covers_since: s.covers.since(old.covers_since), photos_since: s.photos.since(old.photos_since), ..s.clone() };
+                c.execute("UPDATE plugins SET selection=?2,chosen_by=?3,changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(&s)?, who.id, now()])?;
+            }
             if let Some(s) = &b.scans { c.execute("UPDATE plugins SET scans=?2,changed_at=?3 WHERE id=?1", params![id, serde_json::to_string(s)?, now()])?; }
             if let Some(p) = b.place { c.execute("UPDATE plugins SET place=?2,changed_at=?3 WHERE id=?1", params![id, p.word(), now()])?; }
             if let Some(w) = &b.workers {
@@ -583,10 +605,13 @@ pub fn pass(a: &App, id: &str) -> Result<usize> {
     let row: Option<(String, String, Option<i64>, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,selection,chosen_by,base FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
     let Some((state, selection, Some(chooser), base)) = row else { return Ok(0) };
     if state != "on" { return Ok(0) }
-    // Only portraits are made without being asked for.
-    if !manifest(a, id)?.is_some_and(|m| m.permissions.adds.iter().any(|k| k == PORTRAIT)) { return Ok(0) }
+    let Some(m) = manifest(a, id)? else { return Ok(0) };
     let Some(who) = a.db.read(|c| crate::auth::person(c, chooser, Scope::Read, None))? else { return Ok(0) };
     let s: Selection = serde_json::from_str(&selection).unwrap_or_default();
+    let adds = |kind: &str| m.permissions.adds.iter().any(|k| k == kind);
+    if adds(crate::better::KIND) { return crate::better::by_itself(a, id, &who, &s) }
+    // Only portraits are made without being asked for.
+    if !adds(PORTRAIT) { return Ok(0) }
     let mut chosen = crate::performers::every(a, &who, PeopleQuery { photo: Some(true), ..s.query })?;
     if let Some(n) = s.limit { chosen.truncate(n); }
     let n = chosen.len() as i64;
