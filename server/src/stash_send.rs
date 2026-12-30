@@ -85,8 +85,10 @@ struct Links { here: HashMap<(String, String), i64>, there: HashMap<(String, i64
 impl Links {
     fn load(c: &Connection, stash: &str) -> Result<Links> {
         let mut l = Links { here: HashMap::new(), there: HashMap::new() };
-        for r in c.prepare("SELECT kind,stash_id,item FROM stash_links WHERE stash=?1 AND gone_at IS NULL")?.query_map([stash], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
-            let (k, s, i) = r?;
+        for r in c.prepare(&format!("SELECT l.kind,l.stash_id,l.item,{} FROM stash_links l WHERE l.stash=?1 AND l.gone_at IS NULL", crate::doubles::ALSO))?.query_map([stash], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?)))? {
+            let (k, s, i, also) = r?;
+            // Stash's other one of somebody: it is them here, and they are sent as the one that stayed.
+            if let Some(i) = also { l.here.insert((k, s), i); continue; }
             l.here.insert((k.clone(), s.clone()), i);
             l.there.insert((k, i), s);
         }

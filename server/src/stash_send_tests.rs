@@ -341,3 +341,40 @@ async fn a_scene_that_went_into_another_is_left_alone_in_stash() {
     assert_eq!(s.send().error, None);
     assert_eq!((row(ys), row(xs)), (gone, kept));
 }
+
+/// Two performers of Stash who are one here: a sync leaves the scenes alone and brings nobody back, and nothing of the
+/// one that went is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_performer_who_went_into_another_is_both_of_them_in_stash() {
+    let s = set_up().await;
+    let one = Client::signed_in(&s.a, "One").await;
+    s.stash("UPDATE performers SET country='SE',updated_at='2029-01-01T00:00:00Z' WHERE id=1; INSERT INTO performers_scenes(performer_id,scene_id) VALUES(2,1),(2,3); UPDATE scenes SET updated_at='2029-01-01T00:00:00Z' WHERE id IN (1,3)");
+    sync_now(&s.a, &one).await;
+    let (x, y) = (s.item("performer", "1"), s.item("performer", "2"));
+    let of = |p: i64| s.here(&format!("SELECT (SELECT json_group_array(scene_id) FROM (SELECT scene_id FROM scene_performers WHERE performer_id={p} ORDER BY 1))"));
+    let there = || (s.there("SELECT json_group_array(performer_id||'-'||scene_id) FROM (SELECT * FROM performers_scenes ORDER BY 1,2)"), s.there("SELECT name||coalesce(country,'') FROM performers WHERE id=1"), s.there("SELECT name||coalesce(country,'') FROM performers WHERE id=2"));
+    let (people, was) = (s.here("SELECT count(*) FROM performers"), there());
+    s.turn_on();
+    let r = one.ask("POST", "/performers/merge", Some(json!({"into": x, "performers": [y]}))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let both = of(x);
+    assert_eq!(both, json!(json!([s.item("scene", "1"), s.item("scene", "3")]).to_string()));
+    let after = sync_now(&s.a, &one).await;
+    assert_eq!((s.send().error, of(x), s.here("SELECT count(*) FROM performers").as_i64(), &after["choices"]), (None, both.clone(), people.as_i64().map(|n| n - 1), &json!(0)), "{after}");
+    assert_eq!((there().0, there().2), (was.0.clone(), was.2.clone()), "Stash keeps both, each in their own scenes");
+    // What Stash changes about the other one is no longer anyone's here. A new scene there with either is one with them.
+    s.stash("UPDATE performers SET country='NO',updated_at='2030-01-01T00:00:00Z' WHERE id=2; UPDATE performers SET ethnicity='Made up',updated_at='2030-01-01T00:00:00Z' WHERE id=1; DELETE FROM performers_scenes WHERE performer_id=1 AND scene_id=1; UPDATE scenes SET updated_at='2030-01-01T00:00:00Z' WHERE id=1");
+    sync_now(&s.a, &one).await;
+    assert_eq!((s.here(&format!("SELECT coalesce(country,'')||ethnicity FROM performers WHERE id={x}")), of(x)), (json!("SEMade up"), both), "still in it as the other one");
+    // Performers of a scene that is changed here are sent as the one that stayed.
+    let scene = s.item("scene", "3");
+    ok(&one, "PATCH", &format!("/scenes/{scene}"), json!({"performers": []})).await;
+    assert_eq!((s.send().error, s.there("SELECT count(*) FROM performers_scenes WHERE scene_id=3")), (None, json!(0)));
+    ok(&one, "PATCH", &format!("/scenes/{scene}"), json!({"performers": [x]})).await;
+    assert_eq!((s.send().error, s.there("SELECT group_concat(performer_id) FROM performers_scenes WHERE scene_id=3")), (None, json!("1")));
+    // Undone, a sync knows both again.
+    ok(&one, "POST", &format!("/runs/{}/undo", r.json()["run"]), json!({})).await;
+    sync_now(&s.a, &one).await;
+    assert_eq!((s.item("performer", "2"), s.here("SELECT count(*) FROM performers"), s.here("SELECT count(*) FROM stash_agreed WHERE field='into'")), (y, people, json!(0)));
+    assert_eq!(s.here(&format!("SELECT country FROM performers WHERE id={y}")), json!("NO"));
+}

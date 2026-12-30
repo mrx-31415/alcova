@@ -1348,6 +1348,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/performers/doubles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Performers who are probably here twice
+         * @description By an entry at a database both are tied to, or by the full name and the day of birth. Nothing is changed.
+         */
+        get: operations["doubles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/doubles/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that two performers who look like one aren't
+         * @description Everyone's list goes without them.
+         */
+        post: operations["leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/performers/facets": {
         parameters: {
             query?: never;
@@ -1382,6 +1422,27 @@ export interface paths {
         post: operations["start"];
         /** Stops finding details for performers after the one being asked about now. What was filled in stays, and can be undone */
         delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make one performer of several who are the same person
+         * @description Scenes, tags, links, names, databases and what is empty in the one that stays come from the others, and each person
+         *     keeps their rating. It can be undone.
+         */
+        post: operations["merge"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4491,6 +4552,52 @@ export interface components {
             /** @description Its scene's own title, if it was given one */
             title?: string | null;
         };
+        Double: {
+            /**
+             * Format: int64
+             * @description The one to keep, if they are the same: the one in most scenes, then the one with the most filled in
+             */
+            into: number;
+            /** @description Two, the one to keep first */
+            people: components["schemas"]["DoublePerson"][];
+            /** @description Scenes you can see that have both, which speaks against it */
+            together: number;
+            why: components["schemas"]["DoubleWhy"];
+        };
+        DoubleEntry: {
+            name: string;
+            /** @description Their page there */
+            page?: string | null;
+        };
+        DoublePerson: {
+            /** @description Other names */
+            aliases: string[];
+            birthdate?: string | null;
+            country?: string | null;
+            disambiguation?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Scenes with them that you can see
+             */
+            scenes: number;
+            /** @description Databases they are tied to */
+            services: components["schemas"]["DoubleEntry"][];
+        };
+        /** @enum {string} */
+        DoubleWhy: "entry" | "birthday" | "name";
+        Doubles: {
+            /** @description Pairs someone said to leave alone */
+            left: number;
+            /** @description The pairs asked for, the most certain first */
+            pairs: components["schemas"]["Double"][];
+            /** @description All there are */
+            total: number;
+        };
         /** @description What sending would do now, without writing anything. The first `most` changes are checked with Stash. */
         DryRun: {
             changes: components["schemas"]["Planned"][];
@@ -5461,6 +5568,12 @@ export interface components {
             /** @description First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */
             files: boolean;
         };
+        LeavePerformers: {
+            /** @description False brings them back */
+            leave: boolean;
+            /** @description Two who aren't the same person. Without it all pairs that were left alone, to bring them back */
+            performers?: number[] | null;
+        };
         /** @description How moving for good goes, or why it stopped. */
         Leaving: {
             /** Format: int64 */
@@ -5804,6 +5917,23 @@ export interface components {
             link?: components["schemas"]["LinkTo"] | null;
             /** @description Those that go into it */
             tags: number[];
+        };
+        /**
+         * @example {
+         *       "into": 2,
+         *       "performers": [
+         *         7
+         *       ]
+         *     }
+         */
+        MergePerformers: {
+            /**
+             * Format: int64
+             * @description The one that stays
+             */
+            into: number;
+            /** @description Those that go into it, at most twenty */
+            performers: number[];
         };
         /**
          * @example {
@@ -6538,6 +6668,13 @@ export interface components {
              * @description To undo it with `/runs/{id}/undo`. None when nothing changed
              */
             run?: number | null;
+        };
+        PerformersMerged: {
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`
+             */
+            run: number;
         };
         /**
          * @description What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
@@ -12497,6 +12634,68 @@ export interface operations {
             };
         };
     };
+    doubles: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Doubles"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeavePerformers"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     facets: {
         parameters: {
             query?: never;
@@ -12600,6 +12799,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergePerformers"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformersMerged"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

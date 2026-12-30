@@ -462,7 +462,7 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
         }
         // What is linked already is the same thing, whatever it is called now. One deleted here since stays away.
         for (kind, table, map) in &KINDS[..3] {
-            c.execute(&format!("INSERT INTO temp.{map}(old,new,how) SELECT t.id,x.id,iif(x.id IS NULL,'deleted','link') FROM n.{table} t JOIN main.stash_links l ON l.stash=?1 AND l.kind='{kind}' AND l.stash_id=CAST(t.id AS TEXT) LEFT JOIN main.{table} x ON x.id=l.item"), [stash])?;
+            c.execute(&format!("INSERT INTO temp.{map}(old,new,how) SELECT t.id,x.id,iif(x.id IS NULL,'deleted','link') FROM n.{table} t JOIN main.stash_links l ON l.stash=?1 AND l.kind='{kind}' AND l.stash_id=CAST(t.id AS TEXT) LEFT JOIN main.{table} x ON x.id=coalesce({},l.item)", crate::doubles::ALSO), [stash])?;
         }
         // Tags and studios have names of their own; a performer is the same when name and disambiguation are, and only one is.
         c.execute("INSERT INTO temp.m_tag(old,new) SELECT t.id,(SELECT x.id FROM main.tags x WHERE x.name=t.name) FROM n.tags t WHERE t.id NOT IN (SELECT old FROM temp.m_tag)", [])?;

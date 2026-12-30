@@ -550,6 +550,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/duplicates/extra", "", ""), ("get", "/files/unreadable", "", ""), ("post", "/files/unreadable/retry", "", r#"{"files":[S]}"#),
     ("get", "/trash", "", ""), ("post", "/trash", "", r#"{"files":[1]}"#), ("post", "/trash/unreadable", "", r#"{"files":[1]}"#), ("post", "/trash/restore", "", r#"{"files":[1]}"#), ("post", "/trash/empty", "", r#"{"files":[1]}"#),
     ("post", "/scenes/merge", "", r#"{"into":S,"scenes":[2],"play":0}"#),
+    ("get", "/performers/doubles", "", ""), ("post", "/performers/doubles/leave", "", r#"{"performers":[X,2],"leave":true}"#), ("post", "/performers/merge", "", r#"{"into":X,"performers":[X,2]}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/moments/clips/remake", "", ""), ("post", "/moments/clips/remake", "", ""), ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/visual/indexing", "", ""), ("post", "/visual/indexing", "", r#"{"plugin":"none","scenes":[1],"count":true}"#), ("delete", "/visual/indexing", "/visual/indexing?plugin=none", ""), ("delete", "/visual/profiles/{id}", "/visual/profiles/99", ""),
@@ -2154,6 +2155,152 @@ async fn scenes_become_one_and_come_back_exactly_as_they_were() {
     assert_eq!(two.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [hidden]}))).await.status, StatusCode::NOT_FOUND);
     a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
     assert_eq!(two.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [y]}))).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn performers_become_one_and_come_back_exactly_as_they_were() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 30);
+    // 1 and 2 are the same person, 3 went into 1 before, and 11 is only in scenes the second person can't see.
+    a.db.write(|c| Ok(c.execute_batch(&format!("DELETE FROM scene_performers; DELETE FROM ratings; DELETE FROM favorites; DELETE FROM run_people; UPDATE people SET can_edit=1 WHERE id=2; UPDATE performers SET birthdate=NULL;
+        INSERT INTO scene_performers VALUES(1,1),(2,1),(2,2),(3,2),(4,2),(6,3),(7,4),(5,11),(5,2);
+        UPDATE performers SET name='Ada Birch',birthdate='1990-05-10',country='SE',eye_color=NULL,measurements=NULL,bust=NULL,cup=NULL,picture=NULL WHERE id=1;
+        UPDATE performers SET name='ada birch',birthdate='1990-05-10',country='NO',eye_color='Green',measurements='34C-25-36',bust=34,cup='C',picture='{p}' WHERE id=2;
+        DELETE FROM aliases WHERE kind='performer'; INSERT INTO aliases VALUES('performer',1,'A. Birch'),('performer',2,'a. birch'),('performer',2,'Birdie');
+        INSERT INTO sources VALUES('performer',2,'eye_color','https://box.example/graphql',5); INSERT INTO links VALUES('performer',1,0,'https://one.example'),('performer',2,0,'https://two.example'),('performer',2,1,'https://one.example');
+        INSERT INTO external_ids(kind,item,service,id,updated_at) VALUES('performer',1,'https://box.example/graphql','a',NULL),('performer',2,'https://box.example/graphql','b',7);
+        INSERT OR IGNORE INTO performer_tags VALUES(1,1),(2,1),(2,2);
+        INSERT INTO ratings VALUES(1,'performer',1,80),(1,'performer',2,20),(2,'performer',2,60); INSERT INTO favorites VALUES(2,'performer',2);
+        INSERT INTO custom_fields VALUES('performer',1,'shelf',1),('performer',2,'shelf',2),('performer',2,'weight',1.5);
+        INSERT INTO matches(id,kind,item,service,external_id,score,data,at) VALUES(70,'performer',2,'https://box.example/graphql','c',0,'{{}}',1);
+        INSERT INTO stash_links(stash,kind,stash_id,item,made) VALUES('s','performer','71',1,1),('s','performer','72',2,1),('z','performer','73',2,1),('s','performer','74',-1,1);
+        INSERT INTO stash_agreed(stash,kind,item,field,value) VALUES('s','performer',1,'country','\"SE\"'),('s','performer',2,'country','\"NO\"'),('z','performer',2,'country','\"NO\"'),('z','performer',2,'eye_color','\"Green\"'),('s','performer',-1,'into','2'),
+            ('s','scene',2,'performers','[1,2]'),('s','scene',3,'performers','[2]'),('s','scene',7,'performers','[4]');
+        INSERT INTO stash_choices VALUES('s','scene',4,'performers','[2]','[2,4]',1)", p = PIC[0]))?)).unwrap();
+    a.names_changed().unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let n = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let words = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, String>(0))?)).unwrap();
+    let list = async |who: &Client<'_>| who.ask("GET", "/performers/doubles", None).await.json();
+
+    // The one in most scenes would stay, counted by what someone sees; a scene with both speaks against it.
+    let l = list(&one).await;
+    assert_eq!((&l["total"], &l["pairs"][0]["why"], &l["pairs"][0]["into"], &l["pairs"][0]["together"]), (&json!(1), &json!("birthday"), &json!(2), &json!(1)), "{l}");
+    assert_eq!((&l["pairs"][0]["people"][0]["scenes"], &list(&two).await["pairs"][0]["people"][0]["scenes"]), (&json!(4), &json!(3)), "one of them is hidden");
+    assert_eq!(l["pairs"][0]["people"][1]["services"][0]["page"], "https://box.example/performers/a");
+
+    let before = everything(&a);
+    let r = one.ask("POST", "/performers/merge", Some(json!({"into": 1, "performers": [2]}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let run = r.json()["run"].as_i64().unwrap();
+    let p = one.ask("GET", "/performers/1", None).await.json();
+    assert_eq!((&p["name"], &p["country"], &p["eye_color"], &p["picture"], &p["measurements"]), (&json!("Ada Birch"), &json!("SE"), &json!("Green"), &json!(PIC[0]), &json!("34C-25-36")), "{p}");
+    assert_eq!((&p["aliases"], p["links"].as_array().unwrap().len(), n("SELECT count(*) FROM performer_tags WHERE performer_id=1")), (&json!(["A. Birch", "Birdie"]), 2, 2), "a name is there once, however it is written");
+    assert_eq!((n("SELECT count(*) FROM scene_performers WHERE performer_id=1"), n("SELECT bust FROM performers WHERE id=1"), words("SELECT source FROM sources WHERE kind='performer' AND item=1 AND field='eye_color'")), (5, 34, "https://box.example/graphql".into()));
+    assert_eq!((n("SELECT rating FROM ratings WHERE person_id=1 AND item=1"), n("SELECT rating FROM ratings WHERE person_id=2 AND item=1"), n("SELECT count(*) FROM favorites WHERE item=1"), n("SELECT count(*) FROM custom_fields WHERE item=1")), (80, 60, 1, 2));
+    assert_eq!((one.ask("GET", "/performers/2", None).await.status, &list(&one).await["total"]), (StatusCode::NOT_FOUND, &json!(0)));
+    assert_eq!(n("SELECT count(*) FROM scenes_fts WHERE rowid=3 AND performers='Ada Birch'"), 1, "scenes are found by the one that stays");
+    // A Stash that knows both goes on with the one that stays; the other's own details are nobody's. One that knew only the
+    // other knows this one now, and keeps what it has. No scene has a performer who is gone, here or there.
+    let aside = n("SELECT item FROM stash_links WHERE stash_id='72'");
+    assert_eq!((aside < -1, words(&format!("SELECT value FROM stash_agreed WHERE item={aside} AND field='into'")), words("SELECT value FROM stash_agreed WHERE item=-1")), (true, "1".into(), "1".into()));
+    assert_eq!((n("SELECT item FROM stash_links WHERE stash_id='73'"), n("SELECT made FROM stash_links WHERE stash_id='73'"), words("SELECT kept FROM stash_agreed WHERE stash='z' AND field='country'"), n("SELECT count(*) FROM stash_agreed WHERE stash='z' AND kept IS NOT NULL")), (1, 0, "\"SE\"".into(), 1));
+    assert_eq!((words("SELECT value FROM stash_agreed WHERE kind='scene' AND item=2"), words("SELECT value FROM stash_agreed WHERE kind='scene' AND item=3"), words("SELECT ours||theirs FROM stash_choices")), ("[1]".into(), "[1]".into(), "[1][1,4]".into()));
+    let said = one.ask("GET", &format!("/runs/{run}"), None).await.json();
+    assert_eq!((&said["run"]["name"], &said["people"][0]["changes"].as_array().unwrap().iter().find(|c| c["field"] == "merged").unwrap()["added"]), (&json!("Merged performers"), &json!(["ada birch"])), "{said}");
+    assert!(!said.to_string().contains("rating"), "nobody hears what someone else thinks of them");
+
+    // Undone as a whole or for the one person, all of it comes back as it was.
+    let same = |what: &str| {
+        // When a link was written last isn't part of it.
+        a.db.write(|c| Ok(c.execute("UPDATE external_ids SET updated_at=NULL WHERE item=1", [])?)).unwrap();
+        let mut after = everything(&a); for t in ["run_people", "performers"] { after.insert(t.into(), before[t].clone()); } for (table, rows) in &before { assert_eq!(&after[table], rows, "{table}, {what}"); }
+    };
+    let people = "SELECT group_concat(id||name||coalesce(country,'')||coalesce(eye_color,'')||coalesce(bust,'')||coalesce(picture,'')||created_at,' ') FROM performers";
+    let were = "1Ada BirchSE0 2ada birchNOGreen34".to_string() + PIC[0] + "0";
+    for (body, what) in [(json!({}), "whole"), (json!({"performers": [1]}), "one person")] {
+        let run = if what == "whole" { run } else { one.ask("POST", "/performers/merge", Some(json!({"into": 1, "performers": [2]}))).await.json()["run"].as_i64().unwrap() };
+        assert_eq!(one.ask("POST", &format!("/runs/{run}/undo"), Some(body)).await.status, StatusCode::OK);
+        same(what);
+        assert!(words(people).starts_with(&were), "{}", words(people));
+        assert_eq!((one.ask("GET", "/performers/2", None).await.json()["name"].clone(), &one.ask("GET", &format!("/runs/{run}"), None).await.json()["run"]["undone"]), (json!("ada birch"), &json!(true)));
+    }
+    // One after the other: the first can only be undone once the one it went into is back. An older change of someone who
+    // is part of another one now doesn't stop the rest of its run from being undone.
+    let older = a.db.write(|c| { let r = crate::lookup::Run { c, id: crate::lookup::new_run(c, Some(1), "Find performer details")?, from: "you" }; for p in [2, 4] { r.set("performer", p, "details", json!("Long story"))?; c.execute("INSERT INTO run_people VALUES(?1,?2,'filled')", [r.id, p])?; } Ok(r.id) }).unwrap();
+    let mut runs = vec![];
+    for (into, from) in [(2, 3), (1, 2)] { runs.push(one.ask("POST", "/performers/merge", Some(json!({"into": into, "performers": [from]}))).await.json()["run"].as_i64().unwrap()); }
+    assert_eq!(n("SELECT count(*) FROM scene_performers WHERE performer_id=1"), 6);
+    assert_eq!(one.ask("POST", &format!("/runs/{older}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    assert_eq!(n("SELECT count(*) FROM performers WHERE id=4 AND details IS NULL"), 1);
+    assert!(!one.ask("POST", &format!("/runs/{}/undo", runs[0]), Some(json!({}))).await.status.is_success());
+    for r in runs.iter().rev() { let x = one.ask("POST", &format!("/runs/{r}/undo"), Some(json!({}))).await; assert_eq!(x.status, StatusCode::OK, "{}", String::from_utf8_lossy(&x.body)); }
+    assert_eq!((n("SELECT count(*) FROM scene_performers WHERE performer_id=1"), n("SELECT count(*) FROM scene_performers WHERE performer_id=2"), n("SELECT count(*) FROM scene_performers WHERE performer_id=3")), (2, 4, 1));
+    // What was done since stays, also when someone new has the number.
+    let run = one.ask("POST", "/performers/merge", Some(json!({"into": 1, "performers": [2]}))).await.json()["run"].as_i64().unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO performers(id,name,created_at,updated_at) VALUES(2,'New',9,9); UPDATE performers SET eye_color='Blue' WHERE id=1; UPDATE ratings SET rating=99 WHERE person_id=2 AND item=1")?)).unwrap();
+    assert_eq!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    assert_eq!((words("SELECT name FROM performers WHERE id=2"), words("SELECT eye_color FROM performers WHERE id=1"), n("SELECT rating FROM ratings WHERE person_id=2 AND item=1"), n("SELECT count(*) FROM performers WHERE name='ada birch' COLLATE BINARY AND id<>2")), ("New".into(), "Blue".into(), 99, 1));
+
+    // Refused: themselves, nobody, someone hidden, and by someone who may not edit.
+    for b in [json!({"into": 1, "performers": [1]}), json!({"into": 1, "performers": []}), json!({"into": 1, "performers": [4, 4]})] { assert_eq!(one.ask("POST", "/performers/merge", Some(b.clone())).await.status, StatusCode::BAD_REQUEST, "{b}"); }
+    assert_eq!(two.ask("POST", "/performers/merge", Some(json!({"into": 1, "performers": [11]}))).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(two.ask("POST", "/performers/doubles/leave", Some(json!({"performers": [1, 11], "leave": true}))).await.status, StatusCode::NOT_FOUND);
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
+    for (m, p, b) in [("GET", "/performers/doubles", None), ("POST", "/performers/merge", Some(json!({"into": 1, "performers": [4]}))), ("POST", "/performers/doubles/leave", Some(json!({"leave": false})))] { assert_eq!(two.ask(m, p, b).await.status, StatusCode::FORBIDDEN, "{p}"); }
+}
+
+#[tokio::test]
+async fn likely_doubles_are_found_and_can_be_left_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let set = |sql: &str| { a.db.write(|c| Ok(c.execute_batch(sql)?)).unwrap(); a.names_changed().unwrap(); };
+    set("DELETE FROM scene_performers; UPDATE performers SET birthdate=NULL; INSERT INTO scene_performers VALUES(1,1),(1,3),(2,4),(5,11);
+        UPDATE performers SET name='Bea Linden',birthdate='1991-02-03' WHERE id IN (1,11); UPDATE performers SET name='B. Linden',birthdate='1991-02-03' WHERE id=2; INSERT INTO aliases VALUES('performer',2,'bea linden');
+        UPDATE performers SET name='Nora Field' WHERE id IN (3,4); UPDATE performers SET birthdate='1988-01-01' WHERE id=4;
+        UPDATE performers SET name='Cleo' WHERE id IN (5,6); UPDATE performers SET name='Iris Vale',birthdate='1992' WHERE id IN (7,8);
+        INSERT INTO external_ids(kind,item,service,id) VALUES('performer',9,'https://box.example/graphql','x'),('performer',10,'https://box.example/graphql','x')");
+    let one = Client::signed_in(&a, "One").await;
+    let pairs = async |who: &Client<'_>, q: &str| { let l = who.ask("GET", &format!("/performers/doubles{q}"), None).await.json(); (l["pairs"].as_array().unwrap().iter().map(|p| { let mut i: Vec<i64> = p["people"].as_array().unwrap().iter().map(|x| x["id"].as_i64().unwrap()).collect(); i.sort(); (p["why"].as_str().unwrap().to_string(), i[0], i[1]) }).collect::<Vec<_>>(), l["total"].as_i64().unwrap(), l["left"].as_i64().unwrap()) };
+    let w = |s: &str, x, y| (s.to_string(), x, y);
+    // One name alone says too little, and so does only the year.
+    let all = vec![w("entry", 9, 10), w("birthday", 1, 2), w("birthday", 1, 11), w("birthday", 2, 11), w("name", 3, 4)];
+    let (mut got, total, left) = pairs(&one, "").await;
+    got.sort_by_key(|p| (["entry", "birthday", "name"].iter().position(|w| *w == p.0), p.1, p.2));
+    assert_eq!((got, total, left), (all, 5, 0));
+    assert_eq!((pairs(&one, "?limit=1&offset=1").await.0.len(), pairs(&one, "?limit=0").await.1), (1, 5));
+    assert_eq!(one.ask("GET", "/performers/doubles?limit=101", None).await.status, StatusCode::BAD_REQUEST);
+    // Two people a database has under a page of their own aren't one for having the same name.
+    set("INSERT INTO external_ids(kind,item,service,id) VALUES('performer',3,'https://box.example/graphql','n'),('performer',4,'https://box.example/graphql','m')");
+    assert_eq!(pairs(&one, "").await.1, 4);
+    // Nor are those who only share another name, as sisters who go by one, or who have each other's name but a page each.
+    set("INSERT INTO performers(id,name,birthdate,created_at,updated_at) VALUES(101,'Una Twin','1990-01-01',0,0),(102,'Ida Twin','1990-01-01',0,0),(103,'Oda','1980-01-01',0,0),(104,'Eva Rowe','1981-01-01',0,0); INSERT INTO scene_performers VALUES(6,101),(6,102),(7,103),(7,104);
+        INSERT INTO aliases VALUES('performer',101,'The Twins'),('performer',102,'The Twins'),('performer',101,'Ida Twin');
+        INSERT INTO external_ids(kind,item,service,id) VALUES('performer',101,'https://box.example/graphql','t1'),('performer',102,'https://box.example/graphql','t2')");
+    assert_eq!(pairs(&one, "").await.1, 4);
+    // An entry both are tied to is a slip, when another database has a page for each and they were born on other days.
+    set("INSERT INTO external_ids(kind,item,service,id) VALUES('performer',103,'https://box.example/graphql','same'),('performer',104,'https://box.example/graphql','same'),('performer',103,'https://other.example/graphql','a'),('performer',104,'https://other.example/graphql','b')");
+    assert_eq!(pairs(&one, "").await.1, 4);
+    set("UPDATE performers SET birthdate=NULL WHERE id=104");
+    assert_eq!(pairs(&one, "").await.1, 5);
+    set("DELETE FROM performers WHERE id>100");
+    let leave = async |who: &Client<'_>, b: Value| who.ask("POST", "/performers/doubles/leave", Some(b)).await.status;
+    for p in [[2, 1], [1, 11]] { assert_eq!(leave(&one, json!({"performers": p, "leave": true})).await, StatusCode::NO_CONTENT); }
+    let (got, total, left) = pairs(&one, "").await;
+    assert_eq!((got.contains(&w("birthday", 1, 2)), total, left), (false, 2, 2));
+    // Someone who can't see one of them hears nothing of it, and bringing theirs back leaves it as it is.
+    set("UPDATE people SET can_edit=1 WHERE id=2; INSERT INTO scene_performers VALUES(3,2)");
+    let two = Client::signed_in(&a, "Two").await;
+    assert_eq!(pairs(&two, "").await, (vec![], 0, 1));
+    assert_eq!((leave(&two, json!({"leave": false})).await, pairs(&two, "").await.1, pairs(&one, "").await.2), (StatusCode::NO_CONTENT, 1, 1));
+    assert_eq!((leave(&one, json!({"performers": [11, 1], "leave": false})).await, pairs(&one, "").await.2), (StatusCode::NO_CONTENT, 0));
+    for b in [json!({"leave": true}), json!({"performers": [1, 1], "leave": true})] { assert_eq!(leave(&one, b).await, StatusCode::BAD_REQUEST); }
+    // Someone new with the number of someone who is gone isn't them, and genders someone hides aren't listed.
+    leave(&one, json!({"performers": [9, 10], "leave": true})).await;
+    set("UPDATE performers SET created_at=5 WHERE id=10");
+    assert!(pairs(&one, "").await.0.contains(&w("entry", 9, 10)));
+    set("UPDATE performers SET gender='MALE' WHERE id=10; UPDATE people SET settings='{\"hide_genders\":[\"MALE\"]}' WHERE id=1");
+    assert!(!pairs(&one, "").await.0.contains(&w("entry", 9, 10)));
 }
 
 #[tokio::test]

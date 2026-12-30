@@ -267,7 +267,8 @@ pub(crate) fn agree(c: &Connection, r: &Run, a: &App, who: &Viewer, stash: &str,
         maps.insert(kind, c.prepare(&format!("SELECT old,new FROM temp.{map} WHERE new IS NOT NULL"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?);
     }
     for (kind, map, table) in [("tag", "m_tag", "tags"), ("studio", "m_studio", "studios"), ("performer", "m_performer", "performers"), ("scene", "m_scene", "scenes"), ("moment", "m_moment", "markers")] {
-        let rows: Vec<(i64, i64, bool, bool)> = c.prepare(&format!("SELECT old,new,how IS 'link',made FROM temp.{map} WHERE new IS NOT NULL"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        // Two of Stash can be one here. The one that went into the other only counts for the scenes it is in.
+        let rows: Vec<(i64, i64, bool, bool)> = c.prepare(&format!("SELECT old,new,how IS 'link',made FROM temp.{map} WHERE new IS NOT NULL AND NOT EXISTS(SELECT 1 FROM main.stash_links WHERE stash=?1 AND kind='{kind}' AND stash_id=CAST(old AS TEXT) AND item<0)"))?.query_map([stash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
         let names = fields(kind, owner);
         let done = if rows.iter().any(|r| r.3) { agree_on_new(c, stash, kind, table, map, &names)? } else { HashSet::new() };
         for (old, item, linked, made) in rows {

@@ -4295,6 +4295,92 @@
         }
       }
     },
+    "/api/v1/performers/doubles": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Performers who are probably here twice",
+        "description": "By an entry at a database both are tied to, or by the full name and the day of birth. Nothing is changed.",
+        "operationId": "doubles",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doubles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/doubles/leave": {
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Say that two performers who look like one aren't",
+        "description": "Everyone's list goes without them.",
+        "operationId": "leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeavePerformers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/performers/facets": {
       "get": {
         "tags": [
@@ -4401,6 +4487,47 @@
         "responses": {
           "204": {
             "description": "It stops in a moment"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/merge": {
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Make one performer of several who are the same person",
+        "description": "Scenes, tags, links, names, databases and what is empty in the one that stays come from the others, and each person\nkeeps their rating. It can be undone.",
+        "operationId": "merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergePerformers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformersMerged"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -13347,6 +13474,154 @@
           }
         }
       },
+      "Double": {
+        "type": "object",
+        "required": [
+          "why",
+          "into",
+          "together",
+          "people"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The one to keep, if they are the same: the one in most scenes, then the one with the most filled in"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoublePerson"
+            },
+            "description": "Two, the one to keep first"
+          },
+          "together": {
+            "type": "integer",
+            "description": "Scenes you can see that have both, which speaks against it",
+            "minimum": 0
+          },
+          "why": {
+            "$ref": "#/components/schemas/DoubleWhy"
+          }
+        }
+      },
+      "DoubleEntry": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their page there"
+          }
+        }
+      },
+      "DoublePerson": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "scenes",
+          "services"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other names"
+          },
+          "birthdate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes with them that you can see",
+            "minimum": 0
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoubleEntry"
+            },
+            "description": "Databases they are tied to"
+          }
+        }
+      },
+      "DoubleWhy": {
+        "type": "string",
+        "enum": [
+          "entry",
+          "birthday",
+          "name"
+        ]
+      },
+      "Doubles": {
+        "type": "object",
+        "required": [
+          "pairs",
+          "total",
+          "left"
+        ],
+        "properties": {
+          "left": {
+            "type": "integer",
+            "description": "Pairs someone said to leave alone",
+            "minimum": 0
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Double"
+            },
+            "description": "The pairs asked for, the most certain first"
+          },
+          "total": {
+            "type": "integer",
+            "description": "All there are",
+            "minimum": 0
+          }
+        }
+      },
       "DryRun": {
         "type": "object",
         "description": "What sending would do now, without writing anything. The first `most` changes are checked with Stash.",
@@ -15927,6 +16202,30 @@
           "files": true
         }
       },
+      "LeavePerformers": {
+        "type": "object",
+        "required": [
+          "leave"
+        ],
+        "properties": {
+          "leave": {
+            "type": "boolean",
+            "description": "False brings them back"
+          },
+          "performers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Two who aren't the same person. Without it all pairs that were left alone, to bring them back"
+          }
+        },
+        "additionalProperties": false
+      },
       "Leaving": {
         "type": "object",
         "description": "How moving for good goes, or why it stopped.",
@@ -16794,6 +17093,35 @@
           "tags": [
             7,
             9
+          ]
+        }
+      },
+      "MergePerformers": {
+        "type": "object",
+        "required": [
+          "into",
+          "performers"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The one that stays"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those that go into it, at most twenty"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "into": 2,
+          "performers": [
+            7
           ]
         }
       },
@@ -19214,6 +19542,19 @@
             ],
             "format": "int64",
             "description": "To undo it with `/runs/{id}/undo`. None when nothing changed"
+          }
+        }
+      },
+      "PerformersMerged": {
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`"
           }
         }
       },

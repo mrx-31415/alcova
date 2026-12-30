@@ -61,10 +61,14 @@ pub(crate) fn insert(c: &Connection, table: &str, row: &Row) -> Result<bool> {
 }
 fn int(r: &Row, k: &str) -> Option<i64> { r.get(k).and_then(Value::as_i64) }
 fn real(r: &Row, k: &str) -> f64 { r.get(k).and_then(Value::as_f64).unwrap_or(0.0) }
+/// A number below zero that nothing Stash knows is under.
+pub(crate) fn free(c: &Connection) -> Result<i64> {
+    Ok(c.query_row("SELECT min(0,coalesce((SELECT min(item) FROM stash_links),0),coalesce((SELECT min(item) FROM stash_agreed),0),coalesce((SELECT min(item) FROM stash_choices),0),coalesce((SELECT min(item) FROM stash_sends),0))-1", [], |r| r.get(0))?)
+}
 /// What a connected Stash knows it by goes to a number nothing has: it isn't sent there or brought back, and nothing new
 /// here is ever taken for it.
 fn aside(c: &Connection, g: &mut Gone, kind: &str, id: i64) -> Result<()> {
-    let free: i64 = c.query_row("SELECT min(0,coalesce((SELECT min(item) FROM stash_links),0),coalesce((SELECT min(item) FROM stash_agreed),0),coalesce((SELECT min(item) FROM stash_choices),0),coalesce((SELECT min(item) FROM stash_sends),0))-1", [], |r| r.get(0))?;
+    let free = free(c)?;
     stash(c, kind, id, free)?;
     g.aside.push((kind.into(), id, free));
     Ok(())
@@ -138,6 +142,21 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     r.note("scene", into, &format!("{FIELD}{id}"), &serde_json::to_value(&g)?, &name)
 }
 
+/// Takes away again what one got from another that went into it: ratings, own fields and places in collections.
+pub(crate) fn give_back(c: &Connection, kind: &str, into: i64, got: &[(String, Row)]) -> Result<()> {
+    for (t, row) in got {
+        // What someone changed since is theirs.
+        match t.as_str() {
+            "ratings" => { c.execute(&format!("DELETE FROM ratings WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
+            "favorites" => { c.execute(&format!("DELETE FROM favorites WHERE person_id=?1 AND kind='{kind}' AND item=?2"), params![int(row, "person_id"), into])?; }
+            t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='{kind}' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
+            "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
+            "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 /// The scene that went into this one comes back as it was, and what this one got from it goes. Its number, as it may be taken.
 pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64> {
     let mut g: Gone = serde_json::from_str(before)?;
@@ -171,17 +190,7 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
     for t in &g.twin_tags { insert(c, "marker_tags", t)?; }
     for (kind, own, free) in &g.aside { stash(c, kind, *free, if kind == "scene" { id } else { *own })?; }
     for s in &g.sent { c.execute("DELETE FROM stash_sends WHERE id=?1", [s])?; }
-    for (t, row) in &g.got {
-        // What someone changed since is theirs.
-        match t.as_str() {
-            "ratings" => { c.execute("DELETE FROM ratings WHERE person_id=?1 AND kind='scene' AND item=?2 AND rating=?3", params![int(row, "person_id"), into, int(row, "rating")])?; }
-            "favorites" => { c.execute("DELETE FROM favorites WHERE person_id=?1 AND kind='scene' AND item=?2", params![int(row, "person_id"), into])?; }
-            t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='scene' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
-            "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
-            "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
-            _ => {}
-        }
-    }
+    give_back(c, "scene", into, &g.got)?;
     for (b, n) in &g.progress {
         let (person, more) = (int(b, "person_id"), real(n, "watched") - real(b, "watched"));
         c.execute("UPDATE progress SET watched=max(0,watched-?3) WHERE person_id=?1 AND scene_id=?2", params![person, into, more])?;

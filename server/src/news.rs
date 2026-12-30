@@ -163,12 +163,13 @@ async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -
             (None, Some(p)) => { found(a.db.read(|c| Ok(p.iter().all(|i| a.index.name(c, &who.viewer, "performers", *i).is_some()).then_some(())))?)?; }
             // A run that only changed performers is theirs to undo who can see those performers.
             (None, None) => { found(a.db.read(|c| Ok(match all_of(&a, &who, c, id)? { Some(s) if s.is_empty() => {
-                let people: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='performer'")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                // Someone who went into another one since doesn't stop the rest from being undone.
+                let people: Vec<(i64, bool)> = c.prepare("SELECT DISTINCT item,EXISTS(SELECT 1 FROM performers WHERE id=item) FROM changes WHERE run_id=?1 AND kind='performer'")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
                 let open: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND undone_at IS NULL)", [id], |r| r.get(0))?;
                 // Tags are everyone's who may edit.
                 let tags = c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='tag'")?.exists([id])?;
                 let kept = crate::collections::did(c, id)?;
-                (open && (!people.is_empty() || tags || !kept.is_empty()) && crate::collections::theirs(&a, c, &who, &kept)? && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
+                (open && (!people.is_empty() || tags || !kept.is_empty()) && crate::collections::theirs(&a, c, &who, &kept)? && people.iter().all(|(p, here)| !here || a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
             } s => s.map(|_| ()) }))?)?; }
         }
         Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref(), b.performers.as_deref(), b.changed)? }))
