@@ -38,6 +38,9 @@ tests can be on different machines, so none may count on an earlier one. Most ma
 server (`SHORT_START=1`); one runs every test of that and nothing else. Add a kind of client both to `playwright.config.ts` and to the list
 in `.github/workflows/check.yml`.
 
+Ubuntu's packages for the checks, such as ffmpeg and what the browsers need, come from a copy that `main` keeps in GitHub's cache
+and makes anew each week (`scripts/ci-setup.sh packages`). A job downloads its own only when there is none or it doesn't fit.
+
 **What is slow in real use.** `scripts/dev.py` starts the server with `--timings`. Each answer then has a `Server-Timing` header,
 which the browser shows under Network: `wait` for its turn or a free thread, `db` the database, `own` the rest. What takes 0.1 s or
 more gets a line in the log that starts with `Slow`. Save timings, or `GET /api/v1/server/timings`, has all of it by kind of request,
