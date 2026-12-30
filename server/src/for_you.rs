@@ -4,7 +4,7 @@ use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::problem::{Json, Problem, Query, R};
 use crate::scenes::{Card, Ref, cards};
-use crate::{App, index::Viewer, recommend};
+use crate::{App, index::Viewer, plugins, recommend};
 use anyhow::Result;
 use axum::extract::State;
 use rusqlite::Connection;
@@ -38,7 +38,9 @@ struct SuggestionLane { #[schema(example = "best-bets")] id: String, #[schema(ex
 #[serde(rename_all = "snake_case")]
 enum Lists { /** You haven't asked for them, so it knows nothing of you */ Off, /** It is making the first ones */ Building, Ready, /** The first ones didn't work */ Failed }
 #[derive(Serialize, ToSchema)]
-struct Recommender { plugin: String, #[schema(example = "Curator")] name: String, state: Lists, /** How far it is, 0 to 1, while it makes lists */ done: Option<f64>, /** When what they are made from was read */ at: Option<i64>, /** What went wrong the last time */ error: Option<String> }
+struct Recommender { plugin: String, #[schema(example = "Curator")] name: String, state: Lists, /** How far it is, 0 to 1, while it makes lists */ done: Option<f64>, /** When what they are made from was read */ at: Option<i64>, /** What went wrong the last time */ error: Option<String>, /** What you can bring it, such as your answers from elsewhere */ brings: Option<Brings> }
+#[derive(Serialize, ToSchema)]
+struct Brings { #[schema(example = "Your answers from Curator in Stash")] name: String, /** Where to get the file */ about: String, /** What you gave it */ given: Option<recommend::GivenFile> }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct Agree { /** False also deletes what it kept about you */ on: bool }
@@ -46,7 +48,10 @@ fn recommender(a: &App, c: &Connection, m: &(String, String, String), who: i64) 
     let s = recommend::standing(c, &m.0, who)?;
     let done = if s.agreed { recommend::progress(a, c, &m.0, who)? } else { None };
     let state = match (s.agreed, s.made_at, done, &s.error) { (false, ..) => Lists::Off, (_, Some(_), ..) => Lists::Ready, (_, None, None, Some(_)) => Lists::Failed, _ => Lists::Building };
-    Ok(Recommender { plugin: m.0.clone(), name: m.1.clone(), state, done, at: s.made_at, error: s.error })
+    // It goes by the numbers things had in Stash, so without a Stash there is nothing to bring.
+    let given = if s.agreed { recommend::brought(a, &m.0, who) } else { None };
+    let brings = match plugins::brings(a, &m.0) { Some(b) if s.agreed && (given.is_some() || c.prepare_cached("SELECT 1 FROM stash_links")?.exists([])?) => Some(Brings { name: b.name, about: b.about, given }), _ => None };
+    Ok(Recommender { brings, plugin: m.0.clone(), name: m.1.clone(), state, done, at: s.made_at, error: s.error })
 }
 fn name(c: &Connection, kind: &str, id: i64) -> Option<String> {
     let sql = match kind { "performers" => "SELECT name FROM performers WHERE id=?1", "studios" => "SELECT name FROM studios WHERE id=?1", "tags" => "SELECT name FROM tags WHERE id=?1", _ => "SELECT coalesce(nullif(trim(s.title),''),f.name,'') FROM scenes s LEFT JOIN files f ON f.id=s.file_id WHERE s.id=?1" };
@@ -170,4 +175,20 @@ async fn agree(State(a): S, who: Who, Json(b): Json<Agree>) -> R<Json<Recommende
         a.db.read(|c| Ok(Json(recommender(&a, c, &m, who.id)?)))
     }).await
 }
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(for_you, agree)) }
+/// Bring the plugin that makes your lists something of yours
+///
+/// A file it asked for in `brings`, at most 20 MB, such as what you answered in Stash. New lists are made from it at once,
+/// and then `given` says how much of it was used. Another file takes its place.
+#[utoipa::path(put, path = "/me/for-you/brought", tag = "Me", request_body(content = Vec<u8>, content_type = "application/json"), responses((status = 200, body = Recommender)))]
+async fn bring(State(a): S, who: Who, body: axum::body::Bytes) -> R<Json<Recommender>> { blocking(move || brought(&a, &who, Some(&body))).await }
+/// Take back what you brought
+#[utoipa::path(delete, path = "/me/for-you/brought", tag = "Me", responses((status = 200, body = Recommender)))]
+async fn unbring(State(a): S, who: Who) -> R<Json<Recommender>> { blocking(move || brought(&a, &who, None)).await }
+fn brought(a: &App, who: &Who, text: Option<&[u8]>) -> Result<Json<Recommender>> {
+    let Some((m, b)) = recommend::maker(a)?.and_then(|m| { let b = plugins::brings(a, &m.0)?; Some((m, b)) }) else { return Err(Problem::not_found().into()) };
+    if !recommend::agreed(a, &m.0, who.id) { return Err(Problem::field("file", "Let it make lists for you first").into()) }
+    if let Some(text) = text && !serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(text).is_ok_and(|f| f.contains_key(&b.field)) { return Err(Problem::field("file", format!("This isn't the file {} asks for", m.1)).into()) }
+    recommend::bring(a, &m.0, who.id, text)?;
+    a.db.read(|c| Ok(Json(recommender(a, c, &m, who.id)?)))
+}
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(for_you, agree)).merge(OpenApiRouter::new().routes(routes!(bring, unbring)).layer(axum::extract::DefaultBodyLimit::max(recommend::MOST_BROUGHT))) }

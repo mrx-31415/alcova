@@ -3273,6 +3273,27 @@ test('a plugin makes lists for whoever asks', async ({ page }) => {
   await page.goBack(); await expect(cards).toHaveCount(6)
 })
 
+test('answers from elsewhere can be given to the plugin that makes lists, and taken back', async ({ page }) => {
+  await lister(page, 'ready')
+  const main = page.locator('#main'), box = page.getByRole('region', { name: 'Your answers from Stash' }), line = main.locator('.mine1'), sent: string[] = []
+  let given: object | null = null, looked = 0
+  const by = () => ({ plugin: 'lister', name: 'Lister', state: 'ready', done: null, at: Math.floor(Date.now() / 1000) - 60, error: null, brings: { name: 'Your answers from Stash', about: 'In Stash, save your answers on the page Backups.', given } })
+  await page.route(/\/api\/v1\/me\/for-you\?/, async route => { if (given && looked++) given = { ...given, used: 1700, missing: 12 }; await route.fulfill({ json: { total: 0, offset: 0, revision: 1, items: [], lanes: [{ id: 'for-you', name: 'For you', about: 'A bit of everything.', total: 0 }], lane: 'for-you', by: by() } }) })
+  await page.route(/\/api\/v1\/me\/for-you\/brought$/, async route => {
+    const r = route.request(); sent.push(r.method())
+    if (r.method() === 'DELETE') given = null
+    else if (!r.postData()?.includes('lister_answers')) return route.fulfill({ status: 400, json: { error: { code: 'invalid', message: "This isn't the file Lister asks for", field: 'file' } } })
+    else given = { at: 5, used: null, missing: null, mark: 'x' }
+    await route.fulfill({ json: by() })
+  })
+  await page.reload(); await expect(box.getByRole('button', { name: 'Choose the file…' })).toBeVisible(); await noSideScroll(page)
+  const choose = async (text: string, by: () => Promise<void>) => { const [c] = await Promise.all([page.waitForEvent('filechooser'), by()]); await c.setFiles({ name: 'answers.json', mimeType: 'application/json', buffer: Buffer.from(text) }) }
+  await choose('{"other":1}', () => box.getByRole('button', { name: 'Choose the file…' }).click()); await expect(box.getByRole('alert')).toHaveText("This isn't the file Lister asks for")
+  await choose('{"lister_answers":1}', () => box.getByRole('button', { name: 'Choose the file…' }).click()); await expect(box).toHaveCount(0); await expect(line).toContainText('being looked at')
+  await expect(line).toContainText("1,700 used, 12 about things that aren't here", { timeout: 15_000 }); await noSideScroll(page)
+  await line.getByRole('button', { name: 'Take back' }).click(); await expect(box).toBeVisible(); expect(sent).toEqual(['PUT', 'PUT', 'DELETE'])
+})
+
 test('a plugin that knows nothing of someone yet leaves the simple list, and says so at the top', async ({ page }) => {
   await lister(page, 'ready', true)
   const main = page.locator('#main')

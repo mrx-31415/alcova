@@ -2623,6 +2623,80 @@
         }
       }
     },
+    "/api/v1/me/for-you/brought": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Bring the plugin that makes your lists something of yours",
+        "description": "A file it asked for in `brings`, at most 20 MB, such as what you answered in Stash. New lists are made from it at once,\nand then `given` says how much of it was used. Another file takes its place.",
+        "operationId": "bring",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommender"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Take back what you brought",
+        "operationId": "unbring",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommender"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/history": {
       "get": {
         "tags": [
@@ -11088,6 +11162,34 @@
           ]
         }
       },
+      "Brings": {
+        "type": "object",
+        "required": [
+          "name",
+          "about"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "Where to get the file"
+          },
+          "given": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GivenFile",
+                "description": "What you gave it"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Your answers from Curator in Stash"
+          }
+        }
+      },
       "Brought": {
         "type": "object",
         "required": [
@@ -14000,6 +14102,42 @@
           "added": true,
           "words": {
             "Somersault": null
+          }
+        }
+      },
+      "GivenFile": {
+        "type": "object",
+        "required": [
+          "at",
+          "mark"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was given"
+          },
+          "mark": {
+            "type": "string",
+            "description": "Tells one file from another"
+          },
+          "missing": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many are about things that aren't here",
+            "minimum": 0
+          },
+          "used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many answers in it the plugin could use. None until it looked",
+            "minimum": 0
           }
         }
       },
@@ -19273,6 +19411,17 @@
             ],
             "format": "int64",
             "description": "When what they are made from was read"
+          },
+          "brings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Brings",
+                "description": "What you can bring it, such as your answers from elsewhere"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "done": {
             "type": [

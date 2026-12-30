@@ -38,6 +38,11 @@ pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(
 
 // Manifests and permissions -------------------------------------------------------------------
 
+/// A file of JSON a person can give it: what it is called, where to get it, and the field that says it is one.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Brings { pub name: String, pub about: String, pub field: String }
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawManifest {
@@ -55,6 +60,8 @@ struct RawManifest {
     #[serde(default)] choices: std::collections::BTreeMap<String, Vec<String>>,
     /// Whether it can measure how fast it is with each of its choices: see docs/v1/plugin-moments.md
     #[serde(default)] trial: bool,
+    /// What a person can bring it as a file, such as what they answered elsewhere: see docs/v1/plugin-recommendations.md
+    #[serde(default)] brings: Option<Brings>,
     /// Which vectors it makes, if it does: see docs/v1/visual-index.md
     #[serde(default)] profile: Option<visual::Profile>,
 }
@@ -106,7 +113,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
+pub struct Manifest { pub brings: Option<Brings>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -146,7 +153,12 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
     if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
     if let Some(p) = &m.profile { p.check()?; }
-    Ok(Manifest { profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    if let Some(b) = &m.brings {
+        let line = |s: &str, most: usize| !s.trim().is_empty() && s.chars().count() <= most && !s.chars().any(char::is_control);
+        if !permissions.adds.iter().any(|k| k == recommend::KIND) { return Err(format!("Only a plugin that adds {} can be brought something", recommend::KIND)) }
+        if !line(&b.name, 60) || !line(&b.about, 200) || !line(&b.field, 60) { return Err("What it can be brought needs a name of at most 60 characters, one line about it of at most 200, and the field that marks the file".into()) }
+    }
+    Ok(Manifest { brings: m.brings, profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -764,6 +776,8 @@ pub struct Maker {
 pub fn called(a: &App, id: &str) -> String {
     std::fs::read_to_string(folder(a, id).join("plugin.toml")).ok().and_then(|t| parse_manifest(&t).ok()).map_or_else(|| id.into(), |m| m.name)
 }
+/// What a person can bring it, if it takes anything.
+pub fn brings(a: &App, id: &str) -> Option<Brings> { parse_manifest(&std::fs::read_to_string(folder(a, id).join("plugin.toml")).ok()?).ok()?.brings }
 pub fn makers(a: &App) -> Result<Vec<Maker>> {
     let on: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state='on' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
     if on.is_empty() { return Ok(vec![]) }

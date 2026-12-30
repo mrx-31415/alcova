@@ -1,7 +1,7 @@
 import { api } from './api'
 import { app } from './state.svelte'
 /** The notice of the last run that found details, once someone closed it: per person, on whichever device. The next run shows its own. */
-export type Notice = 'scenes' | 'performers'
+export type Notice = 'scenes' | 'performers' | 'brings'
 type Kept = Partial<Record<Notice, number>>
 const kept = () => ((app.me?.settings as Record<string, unknown> | undefined)?.closed ?? {}) as Kept
 /** Also for a run before the one that was closed, which is the last again when that is undone. */

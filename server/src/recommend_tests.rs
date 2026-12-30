@@ -193,6 +193,49 @@ async fn what_people_watched_never_goes_to_a_worker_machine() {
 fn page(blocks: Value) -> Value { json!({"id": "insights", "name": "Insights", "about": "What you like", "sections": [{"title": "Most", "blocks": blocks}]}) }
 fn thing(kind: &str, id: i64) -> Value { json!({"kind": kind, "id": id}) }
 
+#[tokio::test]
+async fn what_someone_brings_is_theirs_and_used_at_once() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path());
+    let (c, other) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let file = t.path().join("plugins/lister/store/person-1/brought.json");
+    let bring = async |c: &Client<'_>, text: &str| c.text("PUT", "/me/for-you/brought", text).await;
+    // It takes nothing: there is nothing to give.
+    says(&c, "good", lists()).await; want(&c, true).await; run(&a);
+    assert_eq!(bring(&c, r#"{"answers":1}"#).await.status, 404);
+    install(&a, "lister", &MANIFEST.replace("[settings]", "[brings]\nname = \"Your answers\"\nabout = \"Save them there\"\nfield = \"answers\"\n[settings]"));
+    let mut used = lists(); used["brought"] = json!({"used": 7, "missing": 2});
+    says(&c, "good", used).await; want(&c, true).await; run(&a);
+    // Only where things came from a Stash, as it goes by the numbers there.
+    assert_eq!(get(&c, "").await["by"]["brings"], Value::Null);
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO stash_links(stash,kind,stash_id,item) VALUES('one','scene','71',1),('one','scene','75',5),('one','tag','74',4),('two','scene','9',1)")?)).unwrap();
+    assert_eq!(get(&c, "").await["by"]["brings"], json!({"name": "Your answers", "about": "Save them there", "given": null}));
+    for wrong in ["no", "[]", r#"{"other":1}"#] { let r = bring(&c, wrong).await; assert_eq!((r.status.as_u16(), r.json()["error"]["message"].as_str().unwrap().contains("isn't the file")), (400, true), "{wrong}"); }
+    assert!(!file.exists() && jobs(&a) == 0);
+    // Someone who didn't ask for lists can't give anything either.
+    assert_eq!(bring(&other, r#"{"answers":1}"#).await.status, 400);
+    let r = bring(&c, r#"{"answers":1}"#).await;
+    assert_eq!((r.status.as_u16(), r.json()["brings"]["given"]["used"].clone(), jobs(&a)), (200, Value::Null, 1));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"answers":1}"#);
+    run(&a);
+    let given = get(&c, "").await["by"]["brings"]["given"].clone();
+    assert_eq!((&given["used"], &given["missing"]), (&json!(7), &json!(2)));
+    // Nothing changed since, so no more lists; another file makes new ones.
+    recommend::pass(&a, "lister", crate::db::now() + 90_000).unwrap(); assert_eq!(jobs(&a), 0);
+    let r = c.ask("DELETE", "/me/for-you/brought", None).await;
+    assert_eq!((r.status.as_u16(), r.json()["brings"]["given"].clone(), file.exists(), jobs(&a)), (200, Value::Null, false, 1));
+    // The copy says what things were called there, for what this person sees, from the Stash most came from.
+    let said = |who: i64| {
+        let p = a.db.read(|c| crate::auth::person(c, who, crate::auth::Scope::Read, None)).unwrap().unwrap();
+        let at = t.path().join(format!("copy-{who}")); recommend::snapshot(&a, &p.viewer, 1, &at).unwrap();
+        Connection::open(at).unwrap().query_row("SELECT group_concat(kind||stash_id||'>'||item,' ' ORDER BY stash_id) FROM stash_ids", [], |r| r.get::<_, String>(0)).unwrap()
+    };
+    assert_eq!((said(1).as_str(), said(2).as_str()), ("scene71>1 tag74>4 scene75>5", "scene71>1 tag74>4"));
+    // No also takes the file along.
+    bring(&c, r#"{"answers":2}"#).await; run(&a); want(&c, false).await;
+    assert!(!file.exists());
+}
+
 #[test]
 fn pages_keep_to_the_rules() {
     let ok = |pages: Value| recommend::check(json!({"lanes": lists()["lanes"], "pages": pages}).to_string().as_bytes()).map(|r| r.1).map_err(|e| e.to_string());
