@@ -141,7 +141,7 @@ async fn an_unreachable_stash_or_a_sync_stopped_halfway_leaves_everything_as_it_
     let t = tempfile::tempdir().unwrap();
     let o = stash_with_everything(t.path());
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let f = fake_on(port, &o.database, o.pictures.as_deref(), "made-up-key", "zip");
+    let f = fake_on(port, &o.database, o.pictures.as_deref(), "made-up-key", "sqlite");
     let a = fresh(&t.path().join("app"));
     copy(&a, json!({"address": f.at, "key": "made-up-key"}), &t.path().join("videos")).await;
     let one = Client::signed_in(&a, "One").await;
@@ -155,7 +155,7 @@ async fn an_unreachable_stash_or_a_sync_stopped_halfway_leaves_everything_as_it_
     assert!(s["next_at"].as_i64().is_some(), "the next one is planned all the same: {s}");
     assert_eq!(dump(&a.data.join("alcova.db")), before);
 
-    let _f = fake_on(port, &o.database, o.pictures.as_deref(), "made-up-key", "zip");
+    let _f = fake_on(port, &o.database, o.pictures.as_deref(), "made-up-key", "sqlite");
     *crate::stash_sync::HALFWAY.lock().unwrap() = Some(a.data.clone());
     let s = sync(&a, &one).await;
     assert_eq!((&s["last"]["ok"], &s["last"]["error"]), (&json!(false), &json!("stopped halfway")), "{s}");

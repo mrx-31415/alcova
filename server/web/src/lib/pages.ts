@@ -1,4 +1,4 @@
-import { api, on, picture, type Schemas } from './api'
+import { api, on, picture, poster, type Schemas } from './api'
 /** Pages start loading when a link is pressed, or rested on with a mouse, and a page seen a moment ago shows at once.
  * What is asked is the same as the pages ask, so a page finds its answer already on the way. */
 type Kept = { at: number; p: Promise<unknown>; v?: unknown }
@@ -63,7 +63,7 @@ function fetchPicture(hash: string | null | undefined, sizes: string | null) {
   const l = document.createElement('link')
   l.rel = 'preload'; l.as = 'image'
   if (sizes) { l.setAttribute('imagesrcset', [480, 960, 1440].map(w => `${picture(hash, w)} ${w}w`).join()); l.setAttribute('imagesizes', sizes) }
-  else l.href = picture(hash, 960)
+  else l.href = poster(hash)
   l.onload = l.onerror = () => l.remove()
   document.head.append(l)
 }

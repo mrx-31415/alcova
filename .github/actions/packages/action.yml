@@ -1,0 +1,14 @@
+name: packages
+description: Brings the Ubuntu packages that main has kept, for scripts/ci-setup.sh. Without them it downloads its own.
+outputs:
+  hit: { description: Whether they are this week's, value: "${{ steps.kept.outputs.cache-hit }}" }
+  key: { description: What this week's are kept as, value: "${{ steps.week.outputs.key }}" }
+runs:
+  using: composite
+  steps:
+    - id: week
+      shell: bash
+      run: echo "key=packages-26.04-${{ hashFiles('scripts/ci-setup.sh', 'server/web/package-lock.json') }}-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+    - id: kept
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with: { path: ~/.kept-packages, key: "${{ steps.week.outputs.key }}", restore-keys: "packages-26.04-" }
