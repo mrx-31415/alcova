@@ -42,6 +42,7 @@ export const GROUPS = [...new Set(THEMES.map(t => t.group))]
 /** How scene cards are laid out: a choice of its own, that no theme changes. The first is used until another is picked. */
 export const CARDS = [
   { id: 'over', name: 'On the picture' }, { id: 'below', name: 'Text below' }, { id: 'glass', name: 'Glass label' }, { id: 'big', name: 'Big first' }, { id: 'list', name: 'List' },
+  { id: 'wall', name: 'Picture wall' }, { id: 'board', name: 'Storyboard' }, { id: 'table', name: 'Table' },
 ] as const
 export type Cards = (typeof CARDS)[number]['id']
 /** The layout in use. Up to 0.4 a theme could decide it: who left it to that keeps the one they had (before). */
