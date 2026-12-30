@@ -265,13 +265,22 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     let name = |s: i64| -> String { a.db.read(|c| Ok(c.query_row("SELECT f.name FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [s], |r| r.get(0))?)).unwrap() };
     let want = json!({"profile": p, "times": [{"scene": scene, "at": 3.25}, {"scene": 5, "at": 3.25}, {"scene": scene, "at": 91}, {"scene": 999, "at": 1}]});
     assert_eq!(asks(&two, "visual.now", json!({})).await["exact"], 0);
+    // Only looking makes none, and doesn't bring back what was stopped.
+    let look = json!({"profile": p, "make": false, "times": want["times"]});
+    let waiting = || a.db.read(|c| Ok(c.query_row("SELECT (SELECT count(*) FROM jobs)+(SELECT count(*) FROM visual_points)", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let before = waiting();
+    assert_eq!(asks(&two, "visual.exact", look.clone()).await, json!({"offered": true, "pending": 0, "frames": [null, null, null, null]}));
+    assert_eq!(waiting(), before);
     for _ in 0..2 { assert_eq!(asks(&two, "visual.exact", want.clone()).await, json!({"offered": true, "pending": 2, "frames": [{"pending": true}, null, {"pending": true}, null]})); }
     // Its job may go while it waits, as when a run is stopped, and asking again brings it back.
-    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap(); asks(&two, "visual.exact", want.clone()).await;
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap();
+    let before = waiting(); asks(&two, "visual.exact", look.clone()).await; assert_eq!(waiting(), before);
+    asks(&two, "visual.exact", want.clone()).await;
     crate::plugin_tests::run(&a);
     let made = asks(&two, "visual.exact", want.clone()).await;
     let made_as = |s: i64, us: u32| base64::engine::general_purpose::STANDARD.encode(crate::visual_tests::vector(&name(s), us));
     assert_eq!(made, json!({"offered": true, "pending": 0, "frames": [{"seconds": 3.0, "vector": made_as(scene, 3_250_000)}, null, {"problem": "no_frame"}, null]}));
+    assert_eq!(asks(&two, "visual.exact", look).await, made, "what is there is given all the same");
     assert_eq!((asks(&two, "visual.now", json!({})).await["exact"].clone(), asks(&one, "visual.exact", want).await["frames"][1].clone()), (json!(1), json!({"pending": true})));
     // More than one job takes. Then another file is there, so they are made again.
     let many = json!({"profile": p, "times": (0..280).map(|i| json!({"scene": scene, "at": i as f64 / 4.0 + 0.1})).collect::<Vec<_>>()});

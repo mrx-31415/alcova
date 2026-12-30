@@ -99,8 +99,9 @@ fn maker(a: &App, profile: i64) -> Result<Option<Manifest>> {
 }
 
 /// The vectors at these moments, and asks for the ones there aren't yet. In the order of `times`, with nothing for a scene that
-/// this person can't see or that has no video.
-pub fn asked(a: &App, who: &Who, profile: i64, times: &[(i64, f64)]) -> Result<Value> {
+/// this person can't see or that has no video. Without `make` it asks for none, so that only looking doesn't bring back work
+/// that someone stopped.
+pub fn asked(a: &App, who: &Who, profile: i64, times: &[(i64, f64)], make: bool) -> Result<Value> {
     use base64::Engine;
     let Some(m) = maker(a, profile)? else { return Ok(json!({"offered": false, "frames": vec![Value::Null; times.len()], "pending": 0})) };
     let mut videos: HashMap<i64, Option<(Video, Option<Value>, bool)>> = HashMap::new();
@@ -132,6 +133,7 @@ pub fn asked(a: &App, who: &Who, profile: i64, times: &[(i64, f64)]) -> Result<V
                 (Some((_, _, Some(p))), _) => json!({"problem": p}),
                 (_, None) => json!({"problem": "No machine of the plugin reads this video from a folder of its own"}),
                 _ if *failed => json!({"problem": "The plugin couldn't look at this video"}),
+                _ if !make => Value::Null,
                 _ => { missing.push((*s, micros(*at))); pending += 1; json!({"pending": true}) }
             });
         }

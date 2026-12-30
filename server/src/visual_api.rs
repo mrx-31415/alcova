@@ -302,6 +302,10 @@ struct Sample { profile: i64, #[serde(default)] exclude: Vec<i64>, #[serde(defau
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct At { profile: i64, times: Vec<Time> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AtExactly { profile: i64, times: Vec<Time>, #[serde(default = "yes")] make: bool }
+fn yes() -> bool { true }
 
 /// docs/v1/plugin-api.md says what each gets and gives. This person sees no more here than anywhere.
 pub async fn asked(a: &Arc<App>, who: Who, of: &str, input: Value) -> R<Value> {
@@ -317,9 +321,9 @@ pub async fn asked(a: &Arc<App>, who: Who, of: &str, input: Value) -> R<Value> {
             blocking(move || sample(&b, &who, &q)).await
         }
         "visual.exact" => {
-            let q: At = read(input)?;
+            let q: AtExactly = read(input)?;
             if q.times.len() > VECTORS || q.times.iter().any(|t| !t.fits() || t.to.is_some()) { return Err(Problem::field("times", format!("At most {VECTORS} times, each from 0 on"))) }
-            blocking(move || crate::visual_points::asked(&b, &who, q.profile, &q.times.iter().map(|t| (t.scene, t.at)).collect::<Vec<_>>())).await
+            blocking(move || crate::visual_points::asked(&b, &who, q.profile, &q.times.iter().map(|t| (t.scene, t.at)).collect::<Vec<_>>(), q.make)).await
         }
         "visual.at" => {
             let q: At = read(input)?;
