@@ -58,6 +58,21 @@ test('the help for filters builds an example, draws it, and puts your own filter
   await next(); await next(); await next()
   await expect(page.locator('.tour')).toHaveCount(0); await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet']); await expect(side.locator('.why')).toHaveCount(0)
 })
+test('help with editing a scene can be opened while editing, and what was changed is still there after it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const sent: string[] = []; page.on('request', r => { if (r.method() === 'PATCH' && /\/scenes\/\d+$/.test(r.url())) sent.push(r.url()) })
+  const ed = page.getByRole('dialog', { name: 'Edit scene' }), tour = page.locator('.tour'), why = ed.getByRole('button', { name: 'Help with editing a scene' })
+  await page.goto('/#/scene/4'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); const was = await ed.getByLabel('Title', { exact: true }).inputValue()
+  await ed.getByLabel('Title', { exact: true }).fill('Half a title'); await ed.getByLabel('Add to tags').fill('Something of my own'); await ed.getByLabel('Add to tags').press('Enter'); await ed.getByLabel('Add to performers').fill('Ad')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/edit-help-${test.info().project.name}.png` })
+  await why.click(); await expect(tour).toContainText('Change what it says', { timeout: 15000 }); await expect(ed).toHaveCount(0)
+  // Left in the middle, while the example is open.
+  await tour.getByRole('button', { name: 'Next' }).click(); await expect(tour).toContainText('Its title'); await expect(ed.getByLabel('Title', { exact: true })).toHaveValue('A walk by the sea'); await expect(why).toHaveCount(0)
+  await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
+  await expect(ed.getByLabel('Title', { exact: true })).toHaveValue('Half a title'); await expect(ed).toContainText('Something of my own'); await expect(ed.getByLabel('Add to performers')).toHaveValue('Ad'); await expect(why).toBeFocused(); await noSideScroll(page)
+  // Closed without saving, it is gone for good.
+  await ed.getByRole('button', { name: 'Cancel' }).click(); await expect(ed).toHaveCount(0); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await expect(ed.getByLabel('Title', { exact: true })).toHaveValue(was); expect(sent).toEqual([])
+})
 test('help keeps still while something is pressed', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
   const tour = page.locator('.tour'), go = tour.getByRole('button', { name: 'Next' }), y = () => page.evaluate(() => scrollY)
@@ -1838,7 +1853,9 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   await expect(match.getByRole('button', { name: 'Yes, use it' })).toBeDisabled()
   await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Yes, use it' }).click()
   const done = page.locator('.npart', { hasText: 'Filled in' }).locator('.nw').filter({ has: page.locator(`a[href="${at}"]`) })
-  await expect(done).toContainText('Chosen by you')
+  await expect(done).toContainText('Chosen by you'); if (process.env.SHOT) await done.screenshot({ path: `${process.env.SHOT}/undo-${test.info().project.name}.png` })
+  // Its button is as wide as its word.
+  expect(await done.getByRole('button', { name: 'Undo' }).evaluate(x => x.scrollWidth <= x.clientWidth)).toBe(true)
   await done.getByRole('button', { name: 'Undo' }).click()
   await choose(); await expect(one).toContainText(/Match [12] of 2/)
   // Searching by oneself is behind its own button once something was found.
@@ -2522,7 +2539,7 @@ test('performers are found by the studio, tags and more of a scene they are in',
   // Saved, and the same after a reload.
   const title = `In scenes ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(n).toHaveText(total)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
   await page.reload(); await filters(page); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
   for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
@@ -2544,7 +2561,9 @@ for (const at of ['studios', 'tags'] as const) test(`${at} are found by the scen
   await part('With a performer who is…').getByLabel('Performer’s age from').fill('20'); await part('With a performer who is…').getByLabel('Performer’s age from').press('Tab'); await expect(chip).toHaveCount(3); await expect(n).toHaveText(await want({ all: [one, { field: 'date', op: 'gte', value: '2018' }, { performer: { age: [20, null] } }] })); const total = (await n.textContent())!, chips = await chip.allInnerTexts()
   const title = `Scenes of ${at} ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(n).toHaveText(everything); await button(title).click(); await expect(n).toHaveText(total)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everything)
+  // The numbers can be the same with and without it, so what was chosen is waited for.
+  await button(title).click(); await expect(chip).toHaveText(chips); await expect(n).toHaveText(total)
   await page.reload(); await expect(n).toHaveText(total); await filters(page); await expect(chip).toHaveText(chips)
   for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })

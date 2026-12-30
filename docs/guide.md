@@ -112,7 +112,7 @@ The pen on a moment changes it later.
 
 **Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**. The first time, Alcova offers to show how it works, with your own file. The **?** beside **Is this it?** shows it again.
 
-1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
+1. Under **Is this it?** you see your file, and what it may be, with both lengths beside each other: a few seconds apart is fine, minutes are another video. If it is right, press **Yes, use it**.
 2. If a name could be someone you already have, say so first. The button waits for your answer.
 3. If it is wrong, press **Show the other match**, or **No, search myself** and type other words or paste a link to the scene.
 4. If nothing is right, press **Keep it without details**.

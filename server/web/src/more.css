@@ -121,7 +121,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .tidyrow>input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0 4px 0 0;flex:none}
 .ext1{color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}.ext1:hover{text-decoration-thickness:2px}
 /* Editing a moment: the picture with the wheel of the player on it (lib/jump.ts), the line below it, and the times they set */
-.mprev{margin-bottom:8px}
+.mprev{margin:8px 0}.medit .cf:empty{display:none}.medit .cf:not(:empty){margin-bottom:6px}
 .mview{position:relative;height:min(34dvh,calc((100vw - 32px)*.5625));background:#000;border-radius:calc(12px * var(--rs));overflow:hidden;color:#fff;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .mview video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.mview.jumping{cursor:grabbing}
 .mfar{display:flex;align-items:center;gap:8px;margin-top:4px}.mfar>button{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
@@ -135,7 +135,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 /* The ring around the chosen one is there already. */
 .medit .mwhen.on input:focus{outline:none}
 .mhow{display:flex;align-items:center;gap:12px;margin-top:8px}.mhow p{flex:1;font-size:14px;color:var(--dim)}
-.medit .ef{padding:5px 0}
+.medit .ef{padding:5px 0}.medit .ehead h2{margin:0}
 .ec em{font-style:normal;font-size:12px;color:var(--dim)}
 .ec .first1{width:auto;padding:0 6px;font-size:12px;color:var(--dim)}
 .medit .efoot .danger{margin-right:auto}

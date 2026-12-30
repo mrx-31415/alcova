@@ -72,7 +72,7 @@
           <div class="nrow">{@render file(cur)}</div>
           {#if m}
             <p class="iti-l">{ms.length > 1 ? `Is it this one? Match ${k + 1} of ${ms.length}` : 'Is it this one?'}</p>
-            <div class="cands">{#key m.id}<Match {m} picture={demo.matching?.pictures[m.id]} label="Yes, use it" use={people => add([{ scene: cur.scene.id, match: m.id, people }])} />{/key}</div>
+            <div class="cands">{#key m.id}<Match {m} length={cur.scene.duration} picture={demo.matching?.pictures[m.id]} label="Yes, use it" use={people => add([{ scene: cur.scene.id, match: m.id, people }])} />{/key}</div>
             <div class="iti-do">
               {#if ms.length > 1}<button class="do" onclick={() => { if (demo.matching) demo.matching.pick = (k + 1) % ms.length; else pick[cur.scene.id] = (k + 1) % ms.length }}>Show the other match{ms.length > 2 ? 'es' : ''}</button>{/if}
               <button class="do" aria-expanded={own === cur.scene.id} onclick={() => { if (demo.matching) demo.matching.own = !demo.matching.own; else own = own === cur.scene.id ? null : cur.scene.id }}>No, search myself</button>
@@ -94,7 +94,7 @@
       {#each raw as s (s.scene.id)}<div class="nw one">{@render tick(s)}{@render file(s)}{#if s.askable && all.services}<button class="do" onclick={() => find([s.scene.id])}>Find details</button>{/if}</div>{/each}</section>{/if}
     {#if ready.length}{@const p = added(ready)}<section class="npart">{@render head('Ready to add', ready, 'Each of these has one certain match.')}
       <div class="nact"><button class="do main" onclick={() => add(plain(ready))}><Icon name="check" />Add details to {all_of(ready.length)}</button>{#if p.length}<span>Also adds {p.length === 1 ? 'a performer' : `${num(p.length)} performers`} you don't have yet: {together(p.length > 8 ? [...p.slice(0, 8), `${p.length - 8} more`] : p)}.</span>{/if}</div>
-      {#each ready as s (s.scene.id)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div><div class="cands"><Match m={s.matches.find(m => m.sure)!} label="Add" use={people => add([{ scene: s.scene.id, match: s.matches.find(m => m.sure)!.id, people }])} /></div></div>{/each}</section>{/if}
+      {#each ready as s (s.scene.id)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div><div class="cands"><Match m={s.matches.find(m => m.sure)!} length={s.scene.duration} label="Add" use={people => add([{ scene: s.scene.id, match: s.matches.find(m => m.sure)!.id, people }])} /></div></div>{/each}</section>{/if}
     {#if done.length}<section class="npart">{@render head('Filled in', done, 'These need nothing more. They stay here for a week.', false)}
       {#each done as s (s.scene.id)}<div class="nw one"><a class="nfile" href="#/scene/{s.scene.id}">{@render pic(s)}<div><b>{s.scene.title}</b><small>{[s.scene.studio?.name, day(s.scene.date)].filter(Boolean).join(' · ')}</small><small>{s.scene.performers.map(p => p.name).join(', ')}</small>{#if s.note}<small class="why sure"><Icon name="check" />{s.note}</small>{/if}{@render asked(s)}</div></a>{#if s.run}<button class="do" onclick={() => undo(s.run!, [s.scene.id])}>Undo</button>{/if}</div>{/each}</section>{/if}
     {#if all.services && app.me?.administrator}<div class="auto"><b>When a scan finds new files</b><div class="seg" role="group" aria-label="When a scan finds new files">{#each SCANNED as [v, t] (v)}<button aria-pressed={all.new_files === v} onclick={() => set(v)}>{t}</button>{/each}</div><p>{MEANS[all.new_files]}</p></div>{/if}

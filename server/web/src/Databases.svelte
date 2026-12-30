@@ -4,7 +4,7 @@
   import Icon from './Icon.svelte'
   import Match from './Match.svelte'
   /** Which databases know a scene, and asking those that don't. */
-  let { id, known, unknown, changed }: { id: number; known: Schemas['Service'][]; unknown: string[]; changed: () => void } = $props()
+  let { id, length, known, unknown, changed }: { id: number; /** Of its file */ length?: number | null; known: Schemas['Service'][]; unknown: string[]; changed: () => void } = $props()
   let looked = $state<Schemas['Looked'] | null>(null), busy = $state(false), wrong = $state(''), words = $state('')
   const said = (name: string) => looked?.services.find(v => v.name === name)?.state
   const SAYS: Record<string, string> = { found: 'Suggestions below', nothing: 'No match' }
@@ -29,7 +29,7 @@
   </div>
   {#if unknown.length && !looked}<button class="do" disabled={busy} onclick={() => ask()}><Icon name="search" />{busy ? 'Asking…' : `Look up at ${together(unknown)}`}</button>{/if}
   {#if looked?.run}<div class="strip" role="status"><span>Filled in what was empty</span><button class="do" disabled={busy} onclick={() => undo(looked!.run!)}>Undo</button></div>{/if}
-  {#if looked?.matches.length}<div class="cands">{#each looked.matches as m (m.id)}<Match {m} label="Use this" use={people => use(m.id, people)} />{/each}</div><button class="lnk" onclick={none}>None of these</button>{/if}
+  {#if looked?.matches.length}<div class="cands">{#each looked.matches as m (m.id)}<Match {m} {length} label="Use this" use={people => use(m.id, people)} />{/each}</div><button class="lnk" onclick={none}>None of these</button>{/if}
   {#if looked && !looked.run && unknown.length}<form class="lookup" onsubmit={e => { e.preventDefault(); ask(words) }}><input aria-label="Other words" placeholder="Other words, or a link" bind:value={words} required maxlength="300" autocomplete="off" /><button class="do" disabled={busy}>{busy ? 'Searching…' : 'Search'}</button></form>{/if}
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 </section>{/if}

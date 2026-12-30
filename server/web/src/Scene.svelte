@@ -7,7 +7,7 @@
   import { untrack } from 'svelte'
   import Help from './Help.svelte'
   import { demo, EXAMPLE } from './lib/demo.svelte'
-  import { startHelp, tried } from './lib/tour.svelte'
+  import { startHelp, tour, tried } from './lib/tour.svelte'
   import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
@@ -23,7 +23,7 @@
   import Collect from './Collect.svelte'
   import { going } from './lib/collections.svelte'
   import Did from './Did.svelte'
-  import Editor from './Editor.svelte'
+  import Editor, { type Draft } from './Editor.svelte'
   import Found from './Found.svelte'
   import MomentEditor from './MomentEditor.svelte'
   import { at as at1 } from './lib/screens'
@@ -45,7 +45,7 @@
   
   $effect(() => { load(id) })
   async function load(i: number) {
-    s = null; rest = []; problem = ''; sheet = null; intro = null; finding = null
+    s = null; rest = []; problem = ''; sheet = null; intro = null; finding = null; kept = null
     try {
       const x = await ask<S>('/scenes/' + i)
       if (i !== id) return
@@ -73,7 +73,11 @@
   const shown = $derived(tabs.some(t => t.key === part) ? part : 'about')
   const turn = (key: string) => (part = localStorage.sceneTab = key)
   let finding = $state<number | null>(null), editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
-  const edited = (e: Schemas['Edited']) => { if (!s || e.scene.id !== s.id || s.id !== id) return; editing = false; s = { ...e.scene, my: s.my }; saved = e.run ?? null }
+  const edited = (e: Schemas['Edited']) => { if (!s || e.scene.id !== s.id || s.id !== id) return; editing = false; kept = null; s = { ...e.scene, my: s.my }; saved = e.run ?? null }
+  // Help with editing shows an example in the same window. What was changed so far waits, and is there again afterwards.
+  let draft = $state.raw<{ id: number; d: Draft } | null>(null), kept = $state.raw<Draft | null>(null)
+  function explain(d: Draft) { draft = { id, d }; editing = false; startHelp('edit') }
+  $effect(() => { if (draft && tour.at < 0 && !demo.edit) untrack(() => { if (draft!.id === id) { kept = draft!.d; editing = true } draft = null }) })
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
   // Adding a moment starts where the video is; the video waits meanwhile.
@@ -215,7 +219,7 @@
         <Did changed={again} />
         {#if s.collections.length}<div class="cat">{#each s.collections as k (k.id)}<a class="ft" href="#/collection/{k.id}">{k.name}</a>{/each}</div>{/if}</section>{/if}
       {#if links.length}<section class="weblinks"><h2>Links <span class="n">{links.length}</span></h2><p class="links">{#each links as [h, [u, host]] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if s.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host)}" alt="" loading="lazy" fetchpriority="low" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p></section>{/if}
-      <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
+      <Databases id={s.id} length={s.duration} known={s.services} unknown={s.unknown_to} changed={again} />
       <Custom kind="scene" id={s.id} />
       <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
 </section>
@@ -228,9 +232,9 @@
   {/key}
   {#if ended && view}{#key ended.id}<PlayOn k={ended} into={view.box} stop={() => (ended = null)} />{/key}{/if}
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
-  {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words)} close={() => (finding = null)}
+  {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words, s?.duration)} close={() => (finding = null)}
     save={async b => edited(await api.change<Schemas['Edited']>(`/scenes/${id}`, b))} />{/if}
-  {#if editing || demo.edit?.open}<Editor {s} bind:better compare={() => { pair = bothOf(better); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ block: 'nearest' }), 100) }} changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; if (demo.edit) demo.edit.open = false }} />{/if}
+  {#key !!demo.edit}{#if editing || demo.edit?.open}<Editor {s} draft={demo.edit ? null : kept} help={demo.edit ? undefined : explain} bind:better compare={() => { pair = bothOf(better); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ block: 'nearest' }), 100) }} changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; kept = null; if (demo.edit) demo.edit.open = false }} />{/if}{/key}
 {/if}
 <style>
   /* Before and after in a collection. An end keeps its place, so the other doesn't move under the finger. */
