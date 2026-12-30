@@ -11,6 +11,7 @@ type Single = RangeKey | 'saved' | 'height' | 'unplayed' | 'fav'
 export type Choice = { /** Of the single parts, which are switched off */ away?: Single[]; /** For a group as a whole */ off?: boolean; saved?: { name: string; filter: Node }; conds?: Cond[]; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean
   /** Groups inside this one. A group is chosen from the same things as a whole set. */ groups?: Choice[]
   /** For a group: any one of its parts is enough, and whether it is turned around. A set itself always needs all of them. */ mode?: 'any'; not?: boolean
+  /** Where any one is enough: also each thing asked of a performer. Without it a performer has to fit all of those, as in groups from before. */ split?: boolean
   id?: number; /** Shown as one line in the panel */ folded?: boolean }
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number; /** The group that is being changed, by its id; else the set itself */ at?: number }
@@ -58,13 +59,14 @@ export function parts(s: Choice): Part[] {
   return out
 }
 const PERSON: RangeKey[] = ['wage', 'wcm', 'wcup', 'whips'], isPerson = (key: string) => key.startsWith('w.') || (PERSON as string[]).includes(key)
+const apart = (s: Choice) => s.mode === 'any' && !!s.split
 /** Things with "and" or "or" between them. Those inside belong together first. */
 export type Joined = { by: 'and' | 'or'; all: (Part | Joined)[] }
 /** How what is chosen in a set goes together, the same way as `node` asks for it. Its groups have a place of their own, so they are left out. */
 export function joined(s: Choice, some = parts(s).filter(p => !p.group)): Joined {
   const by = s.mode === 'any' ? 'or' : 'and', whole: Joined = { by, all: [] }, /** One and the same performer has to fit all of this */ someone: Joined = { by: 'and', all: [] }, lists = new Map<string, Joined>()
   for (const p of some) {
-    const kind = p.key.split(':')[0] as Kind, person = isPerson(p.key)
+    const kind = p.key.split(':')[0] as Kind, person = isPerson(p.key) && !apart(s)
     const into = person ? someone : whole
     if (person && !someone.all.length) whole.all.push(someone)
     if (p.not || !p.key.includes(':') || !isAny(s, kind)) { into.all.push(p); continue }
@@ -109,7 +111,7 @@ export const target = (v: View): Choice => (v.at != null ? groups(v.sets[v.cur])
 /** Puts an empty group in what is being changed, and goes on in it. Two parts of a set both have to fit, so a group starts with any. */
 export function addGroup(v: View) {
   const id = freshId(v), into = target(v)
-  into.groups = [...(into.groups ?? []), { ...none(), id, mode: 'any' }]; v.at = id
+  into.groups = [...(into.groups ?? []), { ...none(), id, mode: 'any', split: true }]; v.at = id
 }
 /** A group where any one is enough, and nothing more: it is shown as choices with "or" between them. */
 export const plain = (g: Choice) => g.mode === 'any' && !g.not && !g.groups?.length
@@ -132,11 +134,14 @@ function take(s: Choice, { keys, conds }: Some): Choice {
   return out
 }
 const someone = (s: Choice) => s.chips.some(c => c.kind.startsWith('w.')) || PERSON.some(k => s.r[k]?.some(v => v !== ''))
+/** Whether one performer has to fit more than one thing in it. */
+const crew = (s: Choice) => { const j = joined({ ...s, mode: undefined }, parts(s).filter(p => isPerson(p.key))); return j.by === 'and' && j.all.length > 1 }
 /** Whether two hold something there is one of in a set, such as a length, or are about two people. */
-const clash = (a: Choice, b: Choice) => RANGE_KEYS.some(k => a.r[k] && b.r[k]) || !!(a.height && b.height || a.unplayed && b.unplayed || a.fav && b.fav || a.saved && b.saved) || b.mode === 'any' && someone(a) && someone(b)
+const clash = (a: Choice, b: Choice) => RANGE_KEYS.some(k => a.r[k] && b.r[k]) || !!(a.height && b.height || a.unplayed && b.unplayed || a.fav && b.fav || a.saved && b.saved) || b.mode === 'any' && someone(a) && someone(b) && (!b.split || crew(a))
 /** Puts what was taken in another set. What can't be beside what is there becomes a group of its own in it. */
 function pour(v: View, x: Choice, to: Choice) {
   if (clash(x, to)) { to.groups = [...(to.groups ?? []), { ...x, id: freshId(v), mode: undefined, not: undefined }]; return }
+  if (to.mode === 'any' && someone(x) && !someone(to)) to.split = !crew(x) || undefined
   to.chips.push(...x.chips.filter(c => !to.chips.some(o => o.kind === c.kind && o.id === c.id)))
   if (x.conds?.length) to.conds = [...(to.conds ?? []), ...x.conds]
   if (x.groups?.length) to.groups = [...(to.groups ?? []), ...x.groups]
@@ -148,14 +153,17 @@ function pour(v: View, x: Choice, to: Choice) {
   if (x.away?.length) to.away = [...(to.away ?? []), ...x.away]
 }
 /** What moves along with one that is chosen: a list where any is enough as a whole, and all that is asked of one performer. */
-function along(s: Choice, x: Part | Joined): Some {
-  const of = (y: Part | Joined): string[] => ('all' in y ? y.all.flatMap(of) : isPerson(y.key) ? parts(s).map(p => p.key).filter(isPerson) : [y.key]), keys = new Set(of(x))
+function along(s: Choice, x: Part | Joined, alone = apart(s)): Some {
+  const of = (y: Part | Joined): string[] => ('all' in y ? y.all.flatMap(of) : isPerson(y.key) && !alone ? parts(s).map(p => p.key).filter(isPerson) : [y.key]), keys = new Set(of(x))
   return { keys, conds: (s.conds ?? []).filter((_, i) => keys.has('cond:' + i)) }
 }
+/** Only things asked of a performer. Beside each other each can be turned by itself. */
+const people = (x: Part | Joined): boolean => ('all' in x ? x.all.every(people) : isPerson(x.key))
 /** One of these is enough from now on, instead of each of them: they go in a group, that of either if it has one. Alone, it is a group others can be added to. */
 export function either(v: View, s: Choice, a: Part | Joined, b?: Part | Joined): Choice {
-  const own = (x?: Part | Joined) => (x && !('all' in x) && x.group && plain(x.group) && !x.off ? x.group : undefined), old = own(b) ?? own(a), into: Choice = old ?? { ...none(), id: freshId(v), mode: 'any' }
-  const moved = [a, b].filter(x => !!x && own(x) !== into).map(x => ({ g: own(x), some: along(s, x!) })).flatMap(({ g, some }) => {
+  const own = (x?: Part | Joined) => (x && !('all' in x) && x.group && plain(x.group) && !x.off ? x.group : undefined), old = own(b) ?? own(a), into: Choice = old ?? { ...none(), id: freshId(v), mode: 'any', split: true }
+  const alone = people(a) && (!b || people(b))
+  const moved = [a, b].filter(x => !!x && own(x) !== into).map(x => ({ g: own(x), some: along(s, x!, alone) })).flatMap(({ g, some }) => {
     const out = take(s, some)
     // What was a group itself goes in one by one.
     return g ? joined(g).all.map(y => along(g, y)).map(y => take(g, y)) : [out]
@@ -170,6 +178,8 @@ export function each(v: View, s: Choice, g: Choice) {
   s.groups = s.groups!.filter(x => x !== g)
   pour(v, { ...g, id: undefined, mode: undefined }, s)
 }
+/** Each thing asked of a performer is enough by itself from now on, instead of all of them together. */
+export function loosen(g: Choice) { g.split = true }
 export function dropGroup(v: View, id: number) {
   const without = (s: Choice) => { if (s.groups) { s.groups = s.groups.filter(g => g.id !== id); s.groups.forEach(without) } }
   v.sets.forEach(without)
@@ -182,8 +192,21 @@ export function closeGroup(v: View) {
 }
 
 export type Node = Record<string, unknown>
+type Asked = Record<string, unknown>
+/** What is asked of one performer in two places, as one question. Nothing if both ask for the same thing, such as two ages. */
+function both(a: Asked, b: Asked): Asked | null {
+  const out = { ...a }
+  for (const [k, v] of Object.entries(b)) {
+    if (!(k in out)) { out[k] = v; continue }
+    if (k !== 'in' && k !== 'out') return null
+    const x = out[k] as Asked, y = v as Asked
+    if (Object.keys(y).some(z => z in x)) return null
+    out[k] = { ...x, ...y }
+  }
+  return out
+}
 /** A set or group as a condition. `skip` leaves out what is chosen of one kind, and `but` a group, for counting what else could be. */
-export function node(all: Choice, skip?: Kind, but?: Choice): Node {
+export function node(all: Choice, skip?: Kind, but?: Choice, /** What is asked of a performer beside this group: it is about the same one */ who?: Asked): Node {
   const s = active(all)
   // What belongs together, such as the two ends of a range, stays together when any one part is enough.
   const units: Node[][] = [], add = (...n: (Node | false | 0 | '')[]) => { const some = n.filter(Boolean) as Node[]; if (some.length) units.push(some) }
@@ -212,17 +235,22 @@ export function node(all: Choice, skip?: Kind, but?: Choice): Node {
   const lack = (c: Chip) => ({ field: c.id, op: 'is_null' })
   if (within(s, 'missing').length) add({ any: within(s, 'missing').map(lack) })
   without(s, 'missing').forEach(c => add({ not: lack(c) }))
-  // One and the same performer has to fit all of this.
-  const w: Record<string, unknown> = {}
+  // One and the same performer has to fit all of this, unless each is enough.
+  const asked: Asked[] = []
   for (const not of [false, true]) {
     const some: Record<string, unknown[]> = {}
     for (const c of s.chips) if (c.kind.startsWith('w.') && c.not === not) (some[c.kind.slice(2)] ??= []).push(c.id)
-    if (Object.keys(some).length) w[not ? 'out' : 'in'] = some
+    for (const [k, ids] of Object.entries(some)) for (const v of not ? ids.map(i => [i]) : [ids]) asked.push({ [not ? 'out' : 'in']: { [k]: v } })
   }
-  for (const [k, name] of [['wage', 'age'], ['wcm', 'cm'], ['wcup', 'cup'], ['whips', 'hips']] as const) if (r(k).some(v => v !== '')) w[name] = r(k).map(v => (v === '' ? null : +v))
-  if (Object.keys(w).length) add({ performer: w })
+  for (const [k, name] of [['wage', 'age'], ['wcm', 'cm'], ['wcup', 'cup'], ['whips', 'hips']] as const) if (r(k).some(v => v !== '')) asked.push({ [name]: r(k).map(v => (v === '' ? null : +v)) })
+  const w: Asked = {}
+  if (apart(s)) for (const one of asked) add({ performer: (who && both(who, one)) || one })
+  else {
+    for (const one of asked) for (const [k, v] of Object.entries(one)) if (k === 'in' || k === 'out') { const all = (w[k] ??= {}) as Record<string, unknown[]>; for (const [z, ids] of Object.entries(v as Record<string, unknown[]>)) all[z] = [...(all[z] ?? []), ...ids] } else w[k] = v
+    if (asked.length) add({ performer: w })
+  }
   for (const c of s.conds ?? []) { const one = { field: c.field, op: c.op, ...('value' in c ? { value: c.value } : {}) }; add(!c.invert !== !c.not ? { not: one } : one) }
-  for (const g of s.groups ?? []) if (g !== but && filled(g)) add(node(g))
+  for (const g of s.groups ?? []) if (g !== but && filled(g)) add(node(g, undefined, undefined, s.mode !== 'any' && !g.not && asked.length ? w : undefined))
   const whole = s.mode === 'any' ? { any: units.map(u => (u.length > 1 ? { all: u } : u[0])) } : { all: units.flat() }
   return s.not ? { not: whole } : whole
 }

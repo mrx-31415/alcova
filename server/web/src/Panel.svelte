@@ -116,7 +116,7 @@
   // What was chosen last is what one most likely wants another for.
   let latest = $state(''), had = new Set<string>()
   $effect(() => { const keys = line(view.sets[view.cur]).all.flatMap(x => ('all' in x ? x.all.map(y => (y as Part).key) : [x.key])), fresh = keys.filter(k => !had.has(k)); had = new Set(keys); if (fresh.length) untrack(() => (latest = fresh.at(-1)!)) })
-  const beside = $derived.by(() => { const all = joined(view.sets[view.cur]).all, has = (x: Part | Joined): boolean => ('all' in x ? x.all.some(has) : x.key === latest); return all.find(has) ?? all.at(-1) })
+  const beside = $derived.by(() => { const all = joined(view.sets[view.cur]).all, has = (x: Part | Joined): boolean => ('all' in x ? x.all.some(has) : x.key === latest); const top = all.find(has) ?? all.at(-1); return top && 'all' in top && top.by === 'and' ? (top.all.find(has) ?? top.all.at(-1)) : top })
   const short = (x: Part | Joined): string => ('all' in x ? x.all.map(short).join(' or ') : (x.not ? 'Not ' : '') + x.text)
   /** Fields that have a control of their own, for how they are mostly asked for. */
   const OWN = ['date', 'duration', 'height', 'my.plays', 'my.favorite', 'my.rating']

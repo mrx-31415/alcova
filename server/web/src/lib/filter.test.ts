@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, joined, each, either, type Chip, type Choice, type Joined, type Part, type View, whole } from './filter'
+import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, joined, each, either, loosen, type Chip, type Choice, type Joined, type Part, type View, whole } from './filter'
 const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
 const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
 describe('a set as a question', () => {
@@ -250,10 +250,31 @@ describe('turning the word between two', () => {
     const v = start(s => { s.chips = [{ kind: 'studio', id: 1, name: 'S1', not: false }, T(1), { kind: 'studio', id: 2, name: 'S2', not: false }] }); either(v, v.sets[0], joined(v.sets[0]).all[0], part(v.sets[0], 'T1')); expect(all(v)).toBe('(S1 or S2 or T1)')
     const w = start(s => { s.chips = [T(1), { kind: 'w.hair', id: 'red', name: 'Red', not: false }]; s.r.wage = ['20', ''] }); turn(w, 'T1', 'Performer: Red'); expect(all(w)).toBe('(T1 or (Performer: Red and Performer’s age 20 or more))')
   })
-  it('does not mix up two performers: each keeps what was asked of them', () => {
-    const v = start(s => { s.chips = [T(1)]; s.r.wage = ['20', ''] }); turn(v, 'T1', 'Performer’s age 20 or more'); v.sets[0].chips.push({ kind: 'w.hair', id: 'red', name: 'Red', not: false })
-    either(v, v.sets[0], part(v.sets[0], 'Performer: Red'), joined(v.sets[0], parts(v.sets[0])).all.at(-1)); const g = v.sets[0].groups![0]
-    expect(all(v)).toBe('(T1 or Performer’s age 20 or more or Performer: Red)'); expect([g.chips.map(c => c.name), g.groups!.map(x => x.chips.map(c => c.name))]).toEqual([['T1'], [['Red']]])
+  const red = (id = 'red', not = false): Chip => ({ kind: 'w.hair', id, name: id, not }), AGE = 'Performer’s age 37 or more', CUP = 'Performer’s cup H or more', age = { age: [37, null] }, cup = { cup: [8, null] }, hair = { in: { hair: ['red'] } }
+  const person = (...chips: Chip[]) => start(s => { s.chips = chips; s.r = { wage: ['37', ''], wcup: ['8', ''] } }), asks = (v: View) => question(v).filter
+  it('turns the word between two things asked of a performer, and back', () => {
+    const v = person(); expect(asks(v)).toEqual({ all: [{ performer: { ...age, ...cup } }] }); turn(v, AGE, CUP); expect(all(v)).toBe(`(${AGE} or ${CUP})`); expect(asks(v)).toEqual({ all: [{ any: [{ performer: age }, { performer: cup }] }] })
+    each(v, v.sets[0], v.sets[0].groups![0]); expect(all(v)).toBe(`(${AGE} and ${CUP})`); expect(asks(v)).toEqual({ all: [{ performer: { ...age, ...cup } }] })
+  })
+  it('adds what is chosen after "or" as one that is enough, also for a performer', () => {
+    const v = start(s => { s.r.wage = ['37', ''] }); v.at = turn(v, AGE).id; target(v).r.wcup = ['8', '']; closeGroup(v); expect(all(v)).toBe(`(${AGE} or ${CUP})`)
+    const w = blank(); addGroup(w); target(w).chips.push(red(), red('blond'), red('grey', true), red('bald', true)); target(w).r.wcup = ['8', '']; closeGroup(w)
+    expect(asks(w)).toEqual({ all: [{ any: [{ performer: { in: { hair: ['red', 'blond'] } } }, { performer: { out: { hair: ['grey'] } } }, { performer: { out: { hair: ['bald'] } } }, { performer: cup }] }] })
+  })
+  it('stays with the same performer for the rest that is asked', () => {
+    const v = person(red()); turn(v, AGE, CUP); expect(all(v)).toBe(`(Performer: red and (${AGE} or ${CUP}))`); expect(asks(v)).toEqual({ all: [{ performer: hair }, { any: [{ performer: { ...hair, ...age } }, { performer: { ...hair, ...cup } }] }] })
+    // Another kind of the same goes along, and two answers to one question are about two performers.
+    const g = v.sets[0].groups![0]; g.chips.push({ ...red('Large'), kind: 'w.butt' }, red('blond')); v.sets[0].r.wage = ['', '50']
+    expect((asks(v) as { all: { any: unknown }[] }).all[1].any).toEqual([{ performer: { in: { hair: ['red'], butt: ['Large'] }, age: [null, 50] } }, { performer: { in: { hair: ['blond'] } } }, { performer: age }, { performer: { ...hair, age: [null, 50], ...cup } }])
+    // Leaving out what is in the group has nothing to do with the one beside it.
+    g.not = true; expect(JSON.stringify(asks(v))).toContain(JSON.stringify({ performer: cup }))
+  })
+  it('keeps one who fits all as one beside others, until that word is turned too', () => {
+    const v = person(T(1)); either(v, v.sets[0], ...(joined(v.sets[0]).all as [Part, Joined])); expect(all(v)).toBe(`(T1 or (${AGE} and ${CUP}))`); expect(asks(v)).toEqual({ all: [{ any: [{ field: 'tags', op: 'any', value: [1], children: true }, { performer: { ...age, ...cup } }] }] })
+    const g = v.sets[0].groups![0]; v.sets[0].chips.push(red()); either(v, v.sets[0], part(v.sets[0], 'Performer: red'), joined(v.sets[0], parts(v.sets[0])).all.at(-1)); expect(g.groups!.map(x => x.chips.map(c => c.id))).toEqual([['red']]); g.groups = []
+    loosen(g); expect(all(v)).toBe(`(T1 or ${AGE} or ${CUP})`)
+    // What one has to fit together stays together beside something else about a performer.
+    const w = person(T(1)); turn(w, 'T1', undefined); w.sets[0].groups![0].r.wcm = ['170', '']; either(w, w.sets[0], joined(w.sets[0]), joined(w.sets[0], parts(w.sets[0])).all.at(-1)); expect(all(w)).toBe(`(T1 or Performer’s height 170 cm or more or (${AGE} and ${CUP}))`)
   })
   it('puts two lengths beside each other as groups, and one alone needs none', () => {
     const v = start(s => { s.r.min = ['5', '9'] }); v.at = turn(v, 'Length 5 to 9 min').id; choose(target(v), T(1), false); closeGroup(v); v.sets[0].r.min = ['20', '']

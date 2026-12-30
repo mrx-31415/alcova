@@ -330,6 +330,12 @@ test('the word between two choices is pressed to turn it, and one more is added 
   await side.getByRole('button', { name: 'or: change to and' }).click(); await says('Beach and Boat'); await noSideScroll(page)
   // The one chosen last is the one that gets another beside it. Without another, nothing changes.
   await expect(side.locator('.orto')).toHaveText('Boat or…'); await side.locator('.orto').click(); await expect(side.locator('.grp.on .chip')).toHaveText(['Boat']); await side.getByRole('button', { name: 'Done', exact: true }).click(); await says('Beach and Boat')
+  // The same for what is asked of a performer: "or" adds one that is enough, and the word turns both ways.
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); const set = async (name: string, value: string) => { const x = side.getByLabel(name, { exact: true }); await x.evaluate(e => { for (let d = e.closest('details'); d; d = d.parentElement!.closest('details')) d.open = true }); await x.evaluate(e => e.tagName) === 'SELECT' ? await x.selectOption(value) : (await x.fill(value), await x.press('Tab')) }
+  await set('Performer’s age from', '25'); await side.locator('.orto').click(); await set('Performer’s height from', '170'); await side.getByRole('button', { name: 'Done', exact: true }).click(); const age = { age: [25, null] }, cm = { cm: [170, null] }
+  await says('Performer’s age 25 or more or Performer’s height 170 cm or more or…'); await expect(n).toHaveText(await count({ any: [{ performer: age }, { performer: cm }] }))
+  await side.getByRole('button', { name: 'or: change to and' }).click(); await says('Performer’s age 25 or more and Performer’s height 170 cm or more'); await expect(n).toHaveText(await count({ performer: { ...age, ...cm } }))
+  await side.getByRole('button', { name: 'and: change to or' }).click(); await says('Performer’s age 25 or more or Performer’s height 170 cm or more or…'); await noSideScroll(page)
 })
 
 for (const at of ['scenes', 'moments']) test(`groups of filters are built, cancelled, folded, saved and removed on ${at}`, async ({ page }, info) => {

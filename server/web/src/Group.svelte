@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { alwaysAny, DEEPEST, joined, parts, plain, say, type Choice, type Kind } from './lib/filter'
+  import { alwaysAny, DEEPEST, joined, parts, plain, say, type Choice, type Joined, type Kind } from './lib/filter'
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
@@ -11,13 +11,18 @@
   let more = $state(false)
   $effect(() => { if (!on) more = false })
   const simple = $derived(depth === 1 && plain(g) && !g.folded && !more)
-  /** A scene has one studio, so "each has to fit" says nothing for those alone. */
-  const turns = $derived(!own.every(p => alwaysAny(p.key.split(':')[0] as Kind) && !p.not))
+  /** What pressing a word in the line does. A scene has one studio, so "each has to fit" says nothing for a list of those. */
+  function turn(j: Joined) {
+    if (app.grouping) return
+    if (j.by === 'and') return () => app.loosen(g)
+    const kinds = new Set(j.all.map(x => ('all' in x || x.not ? '' : x.key.split(':')[0])))
+    return kinds.size === 1 && alwaysAny([...kinds][0] as Kind) ? undefined : () => app.each(g)
+  }
   const change = (f: () => void) => { f(); app.changed() }
 </script>
 {#snippet slot()}<span class="next1"><small class="by">{any ? 'or' : 'and'}</small><span>choose below</span></span>{/snippet}
 {#if simple}
-<div class="grp simple" class:on data-edit="group:{g.id}" role="group" aria-label={`Group: ${say(g)}`}><Chips joined={joined(g)} turn={() => (turns && !app.grouping ? () => app.each(g) : undefined)} />{#if !app.grouping}<button class="orin" aria-label="Add one that is enough as well" onclick={() => app.group(g.id)}><Icon name="plus" />or…</button>{:else if on}{@render slot()}<button class="orin" onclick={() => (more = true)}>More ways…</button>{/if}</div>
+<div class="grp simple" class:on data-edit="group:{g.id}" role="group" aria-label={`Group: ${say(g)}`}><Chips joined={joined(g)} {turn} />{#if !app.grouping}<button class="orin" aria-label="Add one that is enough as well" onclick={() => app.group(g.id)}><Icon name="plus" />or…</button>{:else if on}{@render slot()}<button class="orin" onclick={() => (more = true)}>More ways…</button>{/if}</div>
 {:else}
 <div class="grp" data-edit="group:{g.id}" class:on class:not={g.not} role="group" aria-label={some ? `Group: ${g.not ? 'not ' : ''}${say(g)}` : 'Empty group'}>
   <div class="gtop">
