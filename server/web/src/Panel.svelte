@@ -5,7 +5,7 @@
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
-  import { around, cleared, isAny, joined, LACKS, MOMENT_HAS, none, parts, question, RANGES, say, type RangeKey } from './lib/filter'
+  import { alwaysAny, around, cleared, groups, isAny, joined, LACKS, MOMENT_HAS, none, parts, question, RANGES, say, type RangeKey, type Choice, type Joined, type Kind, type Part } from './lib/filter'
   import { ADDED, called, inPart, lost, partOf, search, taken, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
@@ -105,6 +105,19 @@
     for (let d = it?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
     it?.focus({ preventScroll: true }); it?.scrollIntoView({ block: 'center' })
   }
+  /** What is chosen in a set, in one line with its groups, also one that is still empty while it is changed. */
+  const line = (s: Choice): Joined => { const own = joined(s), all = parts(s), more = (s.groups ?? []).filter(g => parts(g).length || g.id === view.at || groups(g).some(([x]) => x.id === view.at)).map(g => all.find(p => p.group === g) ?? { key: 'group:' + g.id, text: '', not: false, drop: () => {}, group: g }); return more.length ? { by: 'and', all: [...own.all, ...more] } : own }
+  /** Presses on the words between: "and" becomes "or" for the two beside it, and back. A scene has one studio, so between those it is always "or". */
+  function turn(s: Choice, j: Joined, i: number) {
+    if (j.by === 'and') return () => app.either(j.all[i - 1], j.all[i])
+    const kind = (j.all[0] as Part).key.split(':')[0] as Kind
+    return alwaysAny(kind) ? undefined : () => { s.any[kind] = false; app.changed() }
+  }
+  // What was chosen last is what one most likely wants another for.
+  let latest = $state(''), had = new Set<string>()
+  $effect(() => { const keys = line(view.sets[view.cur]).all.flatMap(x => ('all' in x ? x.all.map(y => (y as Part).key) : [x.key])), fresh = keys.filter(k => !had.has(k)); had = new Set(keys); if (fresh.length) untrack(() => (latest = fresh.at(-1)!)) })
+  const beside = $derived.by(() => { const all = joined(view.sets[view.cur]).all, has = (x: Part | Joined): boolean => ('all' in x ? x.all.some(has) : x.key === latest); return all.find(has) ?? all.at(-1) })
+  const short = (x: Part | Joined): string => ('all' in x ? x.all.map(short).join(' or ') : (x.not ? 'Not ' : '') + x.text)
   /** Fields that have a control of their own, for how they are mostly asked for. */
   const OWN = ['date', 'duration', 'height', 'my.plays', 'my.favorite', 'my.rating']
   const conds = (name: string) => (set.conds ?? []).filter(c => { const f = fields.find(f => f.field === c.field); return f && partOf(f) === name }).length
@@ -116,6 +129,7 @@
   const finds = $derived(ORDER.filter(k => listed.includes(k)).map(kind => ({ kind, name: NAMES[kind], cut: hunt.lists[kind] ?? browse[kind] })))
   const nothing = $derived(!!words && hunt.words === words && !hits.length && !finds.some(l => l.cut?.items.length) && !(called('Details missing', words) || LACKS.some(x => x.name.toLowerCase().includes(words.toLowerCase()))))
 </script>
+{#snippet group(g: Choice)}{#if view.sets[view.cur].groups?.includes(g)}<Group {g} />{:else}<small class="gsum word">{g.not ? 'Not ' : ''}{say(g)}</small>{/if}{/snippet}
 {#snippet two(k: RangeKey, min: number, max: number, step = 1)}
   <div class="two" data-edit={k}>{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
 {/snippet}
@@ -139,16 +153,15 @@
       {#each view.sets as s, i (i)}
         <div class="set" class:on={many && i === view.cur}>
           {#if many}<button class="which" aria-pressed={i === view.cur} onclick={() => { if (app.grouping) app.grouped(true); view.cur = i; app.changed() }}>{i ? 'or' : 'Either'}{#if i !== view.cur}<small>Edit</small>{/if}</button>{/if}
-          <div class="chips">{#if parts(s).some(p => !p.group)}<Chips joined={joined(s)} />{:else if !s.groups?.length}<small>Choose filters below</small>{/if}</div>
-          {#each s.groups ?? [] as g, n (g.id)}{#if n || parts(s).some(p => !p.group)}<small class="by">and</small>{/if}{#if !many || i === view.cur}<Group {g} />{:else}<small class="gsum word">{g.not ? 'Not ' : ''}{say(g)}</small>{/if}{/each}
+          <div class="chips">{#if line(s).all.length}<Chips joined={line(s)} {group} turn={(j, n) => (many && i !== view.cur || app.grouping ? undefined : turn(s, j, n))} />{:else}<small>Choose filters below</small>{/if}</div>
         </div>
       {/each}
     </div>
   {/if}
-  {#if app.grouping}<div class="ging" role="status"><span>Choices go into the group</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
+  {#if app.grouping}<div class="ging" role="status"><span>Add more below</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
 </div>
 {#if some && !app.grouping}<Help of="filters" title="There is more to filters" says="Want a quick look at how to combine and save them?" />{/if}
-{#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Any of these…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>{many ? 'Or another filter…' : 'Or a second filter…'}</button>{/if}</div>{/if}
+{#if !app.grouping}<div class="comb">{#if beside}<button class="addor orto" onclick={() => app.or(beside)}><span>{short(beside)}</span> or…</button>{/if}{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>{many ? 'Or another filter…' : 'Or a second filter…'}</button>{/if}</div>{/if}
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 {#if app.page === 'scenes' && app.me?.can_edit && total && (some || view.q) && !app.grouping}<button class="do putall" onclick={() => (collecting = true)}><Icon name="plus" />Put {total === 1 ? 'this scene' : `all ${num(total)}`} in a collection…</button>{/if}
 {#if collecting && total}<Collect n={total} what={{ query: question(view) }} close={() => (collecting = false)} done={() => { collecting = false; app.panel = false }} />{/if}
@@ -184,7 +197,9 @@
 {/if}
 <style>
   .ffind { margin: 10px 0 6px; }
-  .set > .by { display: block; margin: 6px 0 -2px; padding: 0 4px; color: var(--dim); font-size: 13px; font-weight: 600; }
+  .orto { display: flex; align-items: center; gap: .3em; max-width: 100%; } .orto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .set > .chips { padding-top: 5px; }
+  .set :global(.grp:not(.simple)) { flex: 1 0 100%; min-width: 0; }
   .comb { display: flex; flex-wrap: wrap; gap: 0 12px; }
   /* What can be done with all that was found is a button, unlike what changes the filter. */
   .putall { width: 100%; min-height: 44px; margin: 6px 0 10px; } .putall :global(svg) { color: var(--accent); } .putall:hover :global(svg) { color: inherit; }

@@ -1,5 +1,5 @@
 import type { Need } from './settings'
-import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, groups, type Chip, type Part, type View } from './filter'
+import { addGroup, blank, closeGroup, dropGroup, each, either, switchedOff, target, tidy, whole, groups, type Chip, type Choice as Chosen, type Joined, type Part, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
@@ -191,6 +191,15 @@ class Shown {
     if (id == null) addGroup(this.view); else this.view.at = id
     this.changed()
   }
+  /** What is chosen next is enough as well: this one and that go in a group together. */
+  or(x: Part | Joined) {
+    this.#whole ??= $state.snapshot(this.view) as View
+    this.view.at = either(this.view, this.view.sets[this.view.cur], x).id
+    this.changed()
+  }
+  /** Turns the word between two that are chosen: one of them is enough, or each has to fit. */
+  either(a: Part | Joined, b: Part | Joined) { either(this.view, this.view.sets[this.view.cur], a, b); this.changed() }
+  each(g: Chosen) { each(this.view, this.view.sets[this.view.cur], g); this.changed() }
   /** The part whose values are being changed, by its key, until the panel has opened it. */
   editing = $state('')
   /** Opens a part where it was chosen: in its own set or group, with the panel open where it isn't always. */

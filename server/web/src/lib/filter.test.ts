@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, joined, type Chip, type Choice, type Joined, whole } from './filter'
+import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, joined, each, either, type Chip, type Choice, type Joined, type Part, type View, whole } from './filter'
 const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
 const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
 describe('a set as a question', () => {
@@ -221,4 +221,38 @@ it('says between what is chosen what the question asks', () => {
   expect(said(joined(set([chip('studio', 1), chip('tags', 1), chip('studio', 2)], { mode: 'any' })))).toBe('studio1 or studio2 or tags1')
   expect(said(joined(set([chip('tags', 1), chip('w.hair', 1), chip('w.hair', 2)], { mode: 'any', r: { wage: ['20', ''] } })))).toBe('tags1 or ((Performer: w.hair1 or Performer: w.hair2) and Performer’s age 20 or more)')
   expect(joined(none()).all).toEqual([])
+})
+
+describe('turning the word between two', () => {
+  const T = (id: number, not = false): Chip => ({ kind: 'tags', id, name: 'T' + id, not }), start = (f: (s: Choice) => void) => { const v = blank(); f(v.sets[0]); return v }
+  const part = (s: Choice, text: string) => { const find = (j: Joined): Part | Joined | undefined => j.all.find(x => ('all' in x ? find(x) : x.text === text)); return find(joined(s, parts(s)))! }
+  const all = (v: View) => say(v.sets[0]), turn = (v: View, a: string, b?: string) => either(v, v.sets[0], part(v.sets[0], a), b ? part(v.sets[0], b) : undefined)
+  it('makes one of the two enough, takes in a third, and goes back', () => {
+    const v = start(s => { s.chips = [T(1), T(2), T(3)] }); turn(v, 'T1', 'T2'); expect(all(v)).toBe('(T3 and (T1 or T2))')
+    turn(v, 'T3', '(T1 or T2)'); expect(all(v)).toBe('(T1 or T2 or T3)'); expect(v.sets[0].groups).toHaveLength(1)
+    expect(question(v).filter).toEqual({ all: [{ any: [1, 2, 3].map(i => ({ field: 'tags', op: 'any', value: [i], children: true })) }] })
+    each(v, v.sets[0], v.sets[0].groups![0]); expect(all(v)).toBe('(T1 and T2 and T3)'); expect(v.sets[0].groups).toEqual([])
+  })
+  it('makes one group of two, and leaves one alone that says more', () => {
+    const v = start(s => { s.chips = [T(1), T(2), T(3), T(4, true)] }); turn(v, 'T1', 'T2'); turn(v, 'T3', 'T4'); expect(all(v)).toBe('((T1 or T2) and (T3 or not T4))')
+    turn(v, '(T1 or T2)', '(T3 or T4)'.replace('T4', 'not T4')); expect(all(v)).toBe('(T3 or not T4 or T1 or T2)'); expect(v.sets[0].groups).toHaveLength(1)
+    const w = start(s => { s.chips = [T(5)] }); addGroup(w); choose(target(w), T(1), false); choose(target(w), T(2), false); target(w).not = true; closeGroup(w)
+    turn(w, 'T5', '(T1 or T2)'); expect(all(w)).toBe('(T5 or not (T1 or T2))')
+  })
+  it('moves conditions, single parts and what is switched off as they are', () => {
+    const c = (text: string) => ({ field: text, op: 'eq', value: 1, text }), v = start(s => { s.conds = [c('A'), c('B'), c('C')]; s.height = 2000; s.unplayed = s.fav = true; s.r.min = ['5', '9']; s.away = ['fav', 'min']; s.saved = { name: 'Mine', filter: { field: 'id', op: 'any', value: [3] } } })
+    turn(v, 'A', 'B'); turn(v, 'Favourites', '(A or B)'); expect(v.sets[0].groups![0].conds!.map(x => x.text)).toEqual(['A', 'B']); expect([v.sets[0].groups![0].away, v.sets[0].away]).toEqual([['fav'], ['min']])
+    for (const t of ['4K', 'Not watched yet', 'Mine', 'Length 5 to 9 min', 'C']) either(v, v.sets[0], part(v.sets[0], t), joined(v.sets[0], parts(v.sets[0])).all.at(-1))
+    const g = v.sets[0].groups![0]; expect(parts(v.sets[0])).toHaveLength(1); expect(parts(g)).toHaveLength(8); expect(parts(g).filter(p => p.off).map(p => p.key).sort()).toEqual(['fav', 'min'])
+    each(v, v.sets[0], g); expect(parts(v.sets[0])).toHaveLength(8); expect(v.sets[0].height).toBe(2000)
+  })
+  it('keeps together what is one thing: any of several studios, and what one performer has to fit', () => {
+    const v = start(s => { s.chips = [{ kind: 'studio', id: 1, name: 'S1', not: false }, T(1), { kind: 'studio', id: 2, name: 'S2', not: false }] }); either(v, v.sets[0], joined(v.sets[0]).all[0], part(v.sets[0], 'T1')); expect(all(v)).toBe('(S1 or S2 or T1)')
+    const w = start(s => { s.chips = [T(1), { kind: 'w.hair', id: 'red', name: 'Red', not: false }]; s.r.wage = ['20', ''] }); turn(w, 'T1', 'Performer: Red'); expect(all(w)).toBe('(T1 or (Performer: Red and Performer’s age 20 or more))')
+  })
+  it('puts two lengths beside each other as groups, and one alone needs none', () => {
+    const v = start(s => { s.r.min = ['5', '9'] }); v.at = turn(v, 'Length 5 to 9 min').id; choose(target(v), T(1), false); closeGroup(v); v.sets[0].r.min = ['20', '']
+    either(v, v.sets[0], part(v.sets[0], 'Length 20 min or more'), joined(v.sets[0], parts(v.sets[0])).all.at(-1)); expect(all(v)).toBe('(T1 or Length 5 to 9 min or Length 20 min or more)')
+    const w = start(s => { s.chips = [T(1), T(2)] }); w.at = turn(w, 'T1').id; expect(all(w)).toBe('(T2 and T1)'); closeGroup(w); expect([w.sets[0].groups, all(w)]).toEqual([[], '(T2 and T1)'])
+  })
 })

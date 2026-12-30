@@ -57,13 +57,14 @@ export function parts(s: Choice): Part[] {
   for (const g of s.groups ?? []) if (parts(g).length) out.push({ key: 'group:' + g.id, off: !!g.off, turn: () => { g.off = !g.off }, text: say(g), not: !!g.not, group: g, edit: true, of: s, drop: () => { s.groups = s.groups!.filter(x => x !== g) } })
   return out
 }
+const PERSON: RangeKey[] = ['wage', 'wcm', 'wcup', 'whips'], isPerson = (key: string) => key.startsWith('w.') || (PERSON as string[]).includes(key)
 /** Things with "and" or "or" between them. Those inside belong together first. */
 export type Joined = { by: 'and' | 'or'; all: (Part | Joined)[] }
 /** How what is chosen in a set goes together, the same way as `node` asks for it. Its groups have a place of their own, so they are left out. */
 export function joined(s: Choice, some = parts(s).filter(p => !p.group)): Joined {
   const by = s.mode === 'any' ? 'or' : 'and', whole: Joined = { by, all: [] }, /** One and the same performer has to fit all of this */ someone: Joined = { by: 'and', all: [] }, lists = new Map<string, Joined>()
   for (const p of some) {
-    const kind = p.key.split(':')[0] as Kind, person = kind.startsWith('w.') || ['wage', 'wcm', 'wcup', 'whips'].includes(kind)
+    const kind = p.key.split(':')[0] as Kind, person = isPerson(p.key)
     const into = person ? someone : whole
     if (person && !someone.all.length) whole.all.push(someone)
     if (p.not || !p.key.includes(':') || !isAny(s, kind)) { into.all.push(p); continue }
@@ -107,17 +108,76 @@ export const DEEPEST = 5
 export const target = (v: View): Choice => (v.at != null ? groups(v.sets[v.cur]).find(([g]) => g.id === v.at)?.[0] : undefined) ?? v.sets[v.cur]
 /** Puts an empty group in what is being changed, and goes on in it. Two parts of a set both have to fit, so a group starts with any. */
 export function addGroup(v: View) {
-  const all = v.sets.flatMap(s => groups(s)), id = 1 + Math.max(0, ...all.map(([g]) => g.id!)), into = target(v)
+  const id = freshId(v), into = target(v)
   into.groups = [...(into.groups ?? []), { ...none(), id, mode: 'any' }]; v.at = id
+}
+/** A group where any one is enough, and nothing more: it is shown as choices with "or" between them. */
+export const plain = (g: Choice) => g.mode === 'any' && !g.not && !g.groups?.length
+const freshId = (v: View) => 1 + Math.max(0, ...v.sets.flatMap(s => groups(s)).map(([g]) => g.id!))
+const RANGE_KEYS = Object.keys(RANGES) as RangeKey[]
+/** Some parts of a set. Conditions are named by their place, which changes when others go, so they are here themselves. */
+type Some = { keys: Set<string>; conds: Cond[] }
+/** Moves these parts of a set out of it, as they are. */
+function take(s: Choice, { keys, conds }: Some): Choice {
+  const out = none(), away = new Set(s.away), split = <T,>(l: T[], is: (x: T, i: number) => boolean) => [l.filter(is), l.filter((x, i) => !is(x, i))]
+  ;[out.chips, s.chips] = split(s.chips, c => keys.has(c.kind + ':' + c.id))
+  if (s.conds) [out.conds, s.conds] = split(s.conds, c => conds.includes(c))
+  if (s.groups) [out.groups, s.groups] = split(s.groups, g => keys.has('group:' + g.id))
+  for (const k of RANGE_KEYS) if (keys.has(k) && s.r[k]) { out.r[k] = s.r[k]; delete s.r[k] }
+  if (keys.has('height')) { out.height = s.height; s.height = 0 }
+  if (keys.has('unplayed')) { out.unplayed = s.unplayed; s.unplayed = false }
+  if (keys.has('fav')) { out.fav = s.fav; s.fav = false }
+  if (keys.has('saved') && s.saved) { out.saved = s.saved; delete s.saved }
+  const off = [...away].filter(k => keys.has(k)); if (off.length) { out.away = off; s.away = s.away!.filter(k => !keys.has(k)) }
+  return out
+}
+const someone = (s: Choice) => s.chips.some(c => c.kind.startsWith('w.')) || PERSON.some(k => s.r[k]?.some(v => v !== ''))
+/** Whether two hold something there is one of in a set, such as a length, or are about two people. */
+const clash = (a: Choice, b: Choice) => RANGE_KEYS.some(k => a.r[k] && b.r[k]) || !!(a.height && b.height || a.unplayed && b.unplayed || a.fav && b.fav || a.saved && b.saved) || b.mode === 'any' && someone(a) && someone(b)
+/** Puts what was taken in another set. What can't be beside what is there becomes a group of its own in it. */
+function pour(v: View, x: Choice, to: Choice) {
+  if (clash(x, to)) { to.groups = [...(to.groups ?? []), { ...x, id: freshId(v), mode: undefined, not: undefined }]; return }
+  to.chips.push(...x.chips.filter(c => !to.chips.some(o => o.kind === c.kind && o.id === c.id)))
+  if (x.conds?.length) to.conds = [...(to.conds ?? []), ...x.conds]
+  if (x.groups?.length) to.groups = [...(to.groups ?? []), ...x.groups]
+  Object.assign(to.r, x.r)
+  if (x.height) to.height = x.height
+  if (x.unplayed) to.unplayed = true
+  if (x.fav) to.fav = true
+  if (x.saved) to.saved = x.saved
+  if (x.away?.length) to.away = [...(to.away ?? []), ...x.away]
+}
+/** What moves along with one that is chosen: a list where any is enough as a whole, and all that is asked of one performer. */
+function along(s: Choice, x: Part | Joined): Some {
+  const of = (y: Part | Joined): string[] => ('all' in y ? y.all.flatMap(of) : isPerson(y.key) ? parts(s).map(p => p.key).filter(isPerson) : [y.key]), keys = new Set(of(x))
+  return { keys, conds: (s.conds ?? []).filter((_, i) => keys.has('cond:' + i)) }
+}
+/** One of these is enough from now on, instead of each of them: they go in a group, that of either if it has one. Alone, it is a group others can be added to. */
+export function either(v: View, s: Choice, a: Part | Joined, b?: Part | Joined): Choice {
+  const own = (x?: Part | Joined) => (x && !('all' in x) && x.group && plain(x.group) && !x.off ? x.group : undefined), old = own(b) ?? own(a), into: Choice = old ?? { ...none(), id: freshId(v), mode: 'any' }
+  const moved = [a, b].filter(x => !!x && own(x) !== into).map(x => ({ g: own(x), some: along(s, x!) })).flatMap(({ g, some }) => {
+    const out = take(s, some)
+    // What was a group itself goes in one by one.
+    return g ? joined(g).all.map(y => along(g, y)).map(y => take(g, y)) : [out]
+  })
+  if (!old) s.groups = [...(s.groups ?? []), into]
+  for (const x of moved) pour(v, x, into)
+  into.folded = undefined
+  return into
+}
+/** Each of them has to fit again: what is in the group goes back beside the rest. */
+export function each(v: View, s: Choice, g: Choice) {
+  s.groups = s.groups!.filter(x => x !== g)
+  pour(v, { ...g, id: undefined, mode: undefined }, s)
 }
 export function dropGroup(v: View, id: number) {
   const without = (s: Choice) => { if (s.groups) { s.groups = s.groups.filter(g => g.id !== id); s.groups.forEach(without) } }
   v.sets.forEach(without)
   if (v.at != null && !groups(v.sets[v.cur]).some(([g]) => g.id === v.at)) v.at = undefined
 }
-/** Ends changing a group: those left empty go. */
+/** Ends changing a group: those left empty go, and what is alone where any is enough needs no group. */
 export function closeGroup(v: View) {
-  const without = (s: Choice) => { if (s.groups) { s.groups.forEach(without); s.groups = s.groups.filter(g => parts(g).length) } }
+  const without = (s: Choice) => { if (s.groups) { s.groups.forEach(without); s.groups = s.groups.filter(g => parts(g).length); if (s.mode !== 'any') for (const g of s.groups) if (plain(g) && !g.off && parts(g).length === 1 && !clash(g, s)) each(v, s, g) } }
   v.sets.forEach(without); v.at = undefined
 }
 

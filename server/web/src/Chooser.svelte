@@ -37,7 +37,8 @@
   {#if l.length}<section><h4>{name}</h4><ul>{#each l.slice(0, MOST.found) as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}{#if fits > MOST.found || !open}{@render left(n - MOST.found, 'Type more of the name')}{:else if n > MOST.found}<li class="none"><button class="addor" onclick={open}>Open {name} to see {num(n - MOST.found)} more</button></li>{/if}</ul></section>{/if}
 {/snippet}
 {#snippet list()}
-  {#if !alwaysAny(kind) && within(set, kind).length > 1}
+  <!-- In a group any one is enough already, whatever list it is from. -->
+  {#if !alwaysAny(kind) && within(set, kind).length > 1 && set.mode !== 'any'}
     <div class="seg small">{#each [[false, 'All of these'], [true, 'Any of these']] as const as [any, t] (t)}<button aria-pressed={!!set.any[kind] === any} onclick={() => { set.any[kind] = any; changed() }}>{t}</button>{/each}</div>
   {/if}
   {#if !all && (cut ? cut.all + cut.kept.length : items.length) > MOST.first || text}<input type="search" placeholder="Find {name.toLowerCase()}" aria-label="Find {name.toLowerCase()}" bind:value={typed[pre + kind]} />{/if}
