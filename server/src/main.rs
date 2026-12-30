@@ -25,6 +25,7 @@ mod recommend;
 mod results;
 mod unsure;
 mod tracks;
+mod guide;
 mod icons;
 mod index;
 mod lookup;
@@ -37,7 +38,9 @@ mod phash;
 mod pictures;
 mod play;
 mod plugin_api;
+mod better;
 mod plugins;
+mod holds;
 mod load;
 mod machine;
 mod remote;
@@ -50,18 +53,23 @@ mod services;
 mod sources;
 mod stash;
 mod stash_live;
+mod stash_find;
 mod stash_api;
 mod stash_copy;
 mod stash_sync;
 mod stash_send;
 mod stash_leave;
+mod stash_pictures;
 mod system;
 mod studios;
 mod tags;
 mod examples;
 mod groups;
 mod themes;
+mod timing;
 mod trash;
+mod unreadable;
+mod tree;
 mod trial;
 mod work;
 mod worker;
@@ -107,6 +115,8 @@ mod stash_sync_tests;
 #[cfg(test)]
 mod stash_leave_tests;
 #[cfg(test)]
+mod stash_pictures_tests;
+#[cfg(test)]
 mod stash_send_tests;
 #[cfg(test)]
 mod tests;
@@ -136,6 +146,9 @@ enum Command {
         /// Makes a new link for setting the administrator's name and password, if it was forgotten
         #[arg(long)]
         set_up_again: bool,
+        /// Keeps where the time of each request goes, for finding what is slow. Also timings = true in config.toml
+        #[arg(long)]
+        timings: bool,
     },
     /// Prints the description of the API (OpenAPI)
     Openapi,
@@ -199,7 +212,7 @@ fn work_here(home: &std::path::Path) -> Result<()> { if cfg!(windows) { service:
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
-        Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
+        Command::Serve { listen, set_up_again, timings } => return serve::run(&args.data, listen, set_up_again, timings),
         Command::Openapi => println!("{}", serve::description()),
         Command::Worker { what: WorkerCommand::Join { server, code } } => {
             let home = service::home()?;
@@ -212,7 +225,7 @@ fn main() -> Result<()> {
         Command::Look => return media::helper(),
         Command::Frames => return media::frames(),
         Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {
-            let o = stash::Options { database, pictures, map, leave: leave_tags, owner };
+            let o = stash::Options { database, pictures, keep: Default::default(), known: Default::default(), map, leave: leave_tags, owner };
             let l = stash::look(&o)?;
             println!("In Stash:");
             for (what, n) in &l.counts { println!("  {n:>8} {what}"); }

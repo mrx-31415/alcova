@@ -3,13 +3,18 @@
   import { api, type Schemas } from './lib/api'
   import { day, lines, num, time, together } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { demo } from './lib/demo.svelte'
+  import { startHelp, tried } from './lib/tour.svelte'
   import Icon from './Icon.svelte'
+  import Help from './Help.svelte'
   import Match from './Match.svelte'
   import Picture from './Picture.svelte'
   /** What a scan found: looking it up, choosing, and filling it in. */
   type New = Schemas['NewScene']
   type Choice = Schemas['Choice']
-  let all = $state<Schemas['NewScenes'] | null>(null), wrong = $state(''), chosen = $state<number[]>([]), words = $state<Record<number, string>>({}), searching = $state<number | null>(null)
+  let got = $state<Schemas['NewScenes'] | null>(null), wrong = $state(''), chosen = $state<number[]>([]), words = $state<Record<number, string>>({}), searching = $state<number | null>(null)
+  // Help shows an example in place of what is there.
+  const all = $derived(demo.matching?.all ?? got)
   const of = (...states: New['state'][]) => (all?.scenes ?? []).filter(s => states.includes(s.state)), ids = (l: New[]) => l.map(s => s.scene.id)
   const is = (n: number) => (n === 1 ? 'scene' : 'scenes'), all_of = (n: number) => (n === 1 ? 'it' : `all ${num(n)}`)
   let reading = false, again = false
@@ -17,18 +22,18 @@
     // Things can change faster than they are read; then once more is enough.
     if (reading) { again = true; return }
     reading = true
-    try { do { again = false; all = await api.get<Schemas['NewScenes']>('/new-scenes') } while (again) } catch (e) { wrong = (e as Error).message } finally { reading = false }
+    try { do { again = false; got = await api.get<Schemas['NewScenes']>('/new-scenes') } while (again) } catch (e) { wrong = (e as Error).message } finally { reading = false }
     const here = new Set(of('new', 'ready', 'choice', 'nothing').map(s => s.scene.id))
     chosen = chosen.filter(i => here.has(i))
   }
   $effect(() => { void app.work; void app.revision; untrack(read) })
   async function save(f: () => Promise<unknown>) { wrong = ''; try { await f(); await read() } catch (e) { wrong = (e as Error).message } }
   const find = (l: number[]) => save(async () => { await api.post('/new-scenes/look-up', { scenes: l }); chosen = [] })
-  const add = (l: Choice[], first = false) => save(async () => { await api.post('/new-scenes/add', { scenes: l, first }); chosen = [] })
+  const add = (l: Choice[], first = false) => demo.matching ? tried() : save(async () => { await api.post('/new-scenes/add', { scenes: l, first }); chosen = [] })
   const plain = (l: New[]): Choice[] => l.map(s => ({ scene: s.scene.id, people: {} }))
   const leave = (l: number[]) => save(async () => { await api.post('/new-scenes/leave', { scenes: l }); chosen = [] })
-  const undo = (run: number, scenes?: number[]) => save(() => api.post(`/runs/${run}/undo`, scenes ? { scenes } : {}))
-  const search = (s: New) => save(async () => { searching = s.scene.id; try { await api.post(`/new-scenes/${s.scene.id}/search`, { words: words[s.scene.id] ?? '' }) } finally { searching = null } })
+  const undo = (run: number, scenes?: number[]) => demo.matching ? undefined : save(() => api.post(`/runs/${run}/undo`, scenes ? { scenes } : {}))
+  const search = (s: New) => demo.matching ? tried() : save(async () => { searching = s.scene.id; try { await api.post(`/new-scenes/${s.scene.id}/search`, { words: words[s.scene.id] ?? '' }) } finally { searching = null } })
   const set = (new_files: Schemas['NewFiles']) => save(() => api.patch('/settings', { new_files }))
   const toggle = (i: number) => (chosen = chosen.includes(i) ? chosen.filter(x => x !== i) : [...chosen, i])
   const picked = $derived((all?.scenes ?? []).filter(s => chosen.includes(s.scene.id))), toFind = $derived(picked.filter(s => s.askable && ['new', 'nothing'].includes(s.state))), toAdd = $derived(picked.filter(s => ['ready', 'choice'].includes(s.state)))
@@ -58,21 +63,22 @@
     {/if}
     {#if all.trouble}<p class="wrong" role="alert">Looking up didn't work: {all.trouble}. {app.me?.administrator ? 'It is tried a few times by itself.' : ''}</p>{/if}
     {#if all.last}{@const l = all.last}<div class="strip" role="status"><span><b>{num(l.scenes)} {is(l.scenes)} filled in</b>{#if l.performers.length}, with {l.performers.length > 5 ? `${num(l.performers.length)} new performers` : 'new: ' + together(l.performers)}{/if}</span><button class="do" onclick={() => undo(l.run)}>Undo all</button></div>{/if}
-    {#if queue.length && cur}{@const ms = cur.matches}{@const k = Math.min(pick[cur.scene.id] ?? 0, Math.max(ms.length - 1, 0))}{@const m = ms[k]}
+    {#if queue.length && cur}{@const ms = cur.matches}{@const k = Math.min(demo.matching?.pick ?? pick[cur.scene.id] ?? 0, Math.max(ms.length - 1, 0))}{@const m = ms[k]}
+      {#if m}<Help of="matching" title="Alcova isn't sure about this one" says="Want a quick look at how to choose? It takes half a minute." />{/if}
       <section class="npart iti" aria-label="Is this it?">
-        <h2>{m ? 'Is this it?' : 'Nothing found'} <span class="n">{num(order.indexOf(cur) + 1)} of {num(order.length)}</span></h2>
+        <h2>{m ? 'Is this it?' : 'Nothing found'} <span class="n">{num(order.indexOf(cur) + 1)} of {num(order.length)}</span>{#if m}<button class="help6" aria-label="Help with choosing a match" title="Help with choosing a match" onclick={() => startHelp('matching')}>?</button>{/if}</h2>
         <div class="nw iti-one" role="region" aria-label="Review {cur.file}">
           <p class="iti-l">Your file</p>
           <div class="nrow">{@render file(cur)}</div>
           {#if m}
             <p class="iti-l">{ms.length > 1 ? `Is it this one? Match ${k + 1} of ${ms.length}` : 'Is it this one?'}</p>
-            <div class="cands">{#key m.id}<Match {m} label="Yes, use it" use={people => add([{ scene: cur.scene.id, match: m.id, people }])} />{/key}</div>
+            <div class="cands">{#key m.id}<Match {m} length={cur.scene.duration} picture={demo.matching?.pictures[m.id]} label="Yes, use it" use={people => add([{ scene: cur.scene.id, match: m.id, people }])} />{/key}</div>
             <div class="iti-do">
-              {#if ms.length > 1}<button class="do" onclick={() => (pick[cur.scene.id] = (k + 1) % ms.length)}>Show the other match{ms.length > 2 ? 'es' : ''}</button>{/if}
-              <button class="do" aria-expanded={own === cur.scene.id} onclick={() => (own = own === cur.scene.id ? null : cur.scene.id)}>No, search myself</button>
+              {#if ms.length > 1}<button class="do" onclick={() => { if (demo.matching) demo.matching.pick = (k + 1) % ms.length; else pick[cur.scene.id] = (k + 1) % ms.length }}>Show the other match{ms.length > 2 ? 'es' : ''}</button>{/if}
+              <button class="do" aria-expanded={own === cur.scene.id} onclick={() => { if (demo.matching) demo.matching.own = !demo.matching.own; else own = own === cur.scene.id ? null : cur.scene.id }}>No, search myself</button>
               <button class="do" onclick={skip}>Skip for now</button>
             </div>
-            {#if own === cur.scene.id}{@render other(cur)}{/if}
+            {#if demo.matching ? demo.matching.own : own === cur.scene.id}{@render other(cur)}{/if}
           {:else}
             <p class="mock">Neither the file nor its name led anywhere. Try other words, or paste a link.</p>
             {@render other(cur)}
@@ -88,7 +94,7 @@
       {#each raw as s (s.scene.id)}<div class="nw one">{@render tick(s)}{@render file(s)}{#if s.askable && all.services}<button class="do" onclick={() => find([s.scene.id])}>Find details</button>{/if}</div>{/each}</section>{/if}
     {#if ready.length}{@const p = added(ready)}<section class="npart">{@render head('Ready to add', ready, 'Each of these has one certain match.')}
       <div class="nact"><button class="do main" onclick={() => add(plain(ready))}><Icon name="check" />Add details to {all_of(ready.length)}</button>{#if p.length}<span>Also adds {p.length === 1 ? 'a performer' : `${num(p.length)} performers`} you don't have yet: {together(p.length > 8 ? [...p.slice(0, 8), `${p.length - 8} more`] : p)}.</span>{/if}</div>
-      {#each ready as s (s.scene.id)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div><div class="cands"><Match m={s.matches.find(m => m.sure)!} label="Add" use={people => add([{ scene: s.scene.id, match: s.matches.find(m => m.sure)!.id, people }])} /></div></div>{/each}</section>{/if}
+      {#each ready as s (s.scene.id)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div><div class="cands"><Match m={s.matches.find(m => m.sure)!} length={s.scene.duration} label="Add" use={people => add([{ scene: s.scene.id, match: s.matches.find(m => m.sure)!.id, people }])} /></div></div>{/each}</section>{/if}
     {#if done.length}<section class="npart">{@render head('Filled in', done, 'These need nothing more. They stay here for a week.', false)}
       {#each done as s (s.scene.id)}<div class="nw one"><a class="nfile" href="#/scene/{s.scene.id}">{@render pic(s)}<div><b>{s.scene.title}</b><small>{[s.scene.studio?.name, day(s.scene.date)].filter(Boolean).join(' · ')}</small><small>{s.scene.performers.map(p => p.name).join(', ')}</small>{#if s.note}<small class="why sure"><Icon name="check" />{s.note}</small>{/if}{@render asked(s)}</div></a>{#if s.run}<button class="do" onclick={() => undo(s.run!, [s.scene.id])}>Undo</button>{/if}</div>{/each}</section>{/if}
     {#if all.services && app.me?.administrator}<div class="auto"><b>When a scan finds new files</b><div class="seg" role="group" aria-label="When a scan finds new files">{#each SCANNED as [v, t] (v)}<button aria-pressed={all.new_files === v} onclick={() => set(v)}>{t}</button>{/each}</div><p>{MEANS[all.new_files]}</p></div>{/if}

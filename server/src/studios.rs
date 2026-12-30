@@ -4,9 +4,10 @@ use crate::auth::Who;
 use crate::problem::{Json, Path, R};
 use crate::tags::Named;
 use crate::App;
+use anyhow::Result;
 use axum::extract::State;
-use rusqlite::OptionalExtension;
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -26,21 +27,20 @@ async fn list(State(a): S, who: Who) -> R<Json<Vec<StudioCard>>> {
     blocking(move || {
         let mut l = a.db.read(|c| {
             let rows = a.index.studios(c, &who.viewer)?;
-            let ids: std::collections::HashSet<i64> = rows.iter().map(|r| r.id).collect();
-            let mut q = c.prepare_cached("SELECT cover FROM scenes WHERE id=?1 AND cover IS NOT NULL")?;
-            let mut names = c.prepare_cached("SELECT alias FROM aliases WHERE kind='studio' AND item=?1 ORDER BY alias")?;
-            let mut about = c.prepare_cached("SELECT EXISTS(SELECT 1 FROM external_ids WHERE kind='studio' AND item=?1),EXISTS(SELECT 1 FROM studios WHERE id=?1 AND trim(coalesce(details,''))<>'')")?;
-            let mut out = vec![];
-            for r in rows {
-                let aliases = names.query_map([r.id], |x| x.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-                let (linked, described) = about.query_row([r.id], |x| Ok((x.get(0)?, x.get(1)?)))?;
-                let mut covers = vec![];
-                for s in &r.newest { if let Some(h) = q.query_row([s], |x| x.get::<_, String>(0)).optional()? { covers.push(h); } }
-                out.push(StudioCard { id: r.id, name: r.name, picture: r.picture, parent: r.parent.filter(|p| ids.contains(p)), scenes: r.scenes, own: r.own, below: r.below, covers, aliases, linked, described });
-            }
+            let ids: HashSet<i64> = rows.iter().map(|r| r.id).collect();
+            // Each of these asked once for all of them: a question for each studio adds up with a thousand.
+            let covers: HashMap<i64, String> = c.prepare_cached("SELECT s.id,s.cover FROM json_each(?1) j JOIN scenes s ON s.id=j.value WHERE s.cover IS NOT NULL")?
+                .query_map([serde_json::to_string(&rows.iter().flat_map(|r| &r.newest).collect::<Vec<_>>())?], |x| Ok((x.get(0)?, x.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            let mut aliases: HashMap<i64, Vec<String>> = HashMap::new();
+            for x in c.prepare_cached("SELECT item,alias FROM aliases WHERE kind='studio' ORDER BY item,alias")?.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))? { let (i, a) = x?; aliases.entry(i).or_default().push(a); }
+            let all = |sql: &str| -> Result<HashSet<i64>> { Ok(c.prepare_cached(sql)?.query_map([], |x| x.get(0))?.collect::<rusqlite::Result<_>>()?) };
+            let linked = all("SELECT item FROM external_ids WHERE kind='studio'")?;
+            let described = all("SELECT id FROM studios WHERE trim(coalesce(details,''))<>''")?;
+            let out: Vec<StudioCard> = rows.into_iter().map(|r| StudioCard { covers: r.newest.iter().filter_map(|s| covers.get(s).cloned()).collect(), aliases: aliases.remove(&r.id).unwrap_or_default(), linked: linked.contains(&r.id), described: described.contains(&r.id),
+                id: r.id, name: r.name, picture: r.picture, parent: r.parent.filter(|p| ids.contains(p)), scenes: r.scenes, own: r.own, below: r.below }).collect();
             Ok(out)
         })?;
-        l.sort_by(|a, b| b.scenes.cmp(&a.scenes).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        l.sort_by_cached_key(|s| (std::cmp::Reverse(s.scenes), s.name.to_lowercase()));
         Ok(Json(l))
     }).await
 }

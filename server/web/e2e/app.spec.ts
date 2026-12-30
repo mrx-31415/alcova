@@ -20,6 +20,149 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
+/** What help presses on the way to its next step has been pressed. */
+const arrived = (page: Page) => expect(page.locator('.tour.busy')).toHaveCount(0, { timeout: 60_000 })
+/** What the help says slides to its place. Pressed on the way there, Playwright scrolls the page up and down to get at the button, and may miss it. */
+const still = (page: Page) => page.evaluate(async () => {
+  for (let quiet = 0, n = 0; quiet < 5 && n < 200; n++) { await new Promise(r => setTimeout(r, 30)); quiet = document.querySelector('.tour .tip3')?.getAnimations().length ? 0 : quiet + 1 }
+})
+for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 8], ['Editing a scene', 7], ['Tidying tags', 7], ['Background work', 7], ['Moving for good', 6]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+  // Without the presses in between, which have a test of their own.
+  test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
+  const box = page.locator('.tour .tip3')
+  await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const sent: string[] = []; page.on('request', r => { if (r.method() !== 'GET' && !/\/(query|facets|filter-lists|names|places|folders|playback|me)$/.test(new URL(r.url()).pathname)) sent.push(r.method() + ' ' + r.url()) })
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: ' + name, exact: true }).click()
+  for (let i = 1; i <= n; i++) {
+    await expect(box).toContainText(`${i} of ${n}`, { timeout: 15000 }); await expect(box).toBeInViewport({ ratio: 1 })
+    await box.getByRole('button', { name: i < n ? 'Next' : 'Done', exact: true }).click()
+  }
+  await expect(page.locator('.tour')).toHaveCount(0); await noSideScroll(page); expect(sent).toEqual([])
+})
+test('the help for filters builds an example, draws it, and puts your own filter back', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.goto('/#/scenes'); await filters(page); const side = page.locator('#side'), box = page.locator('.tour .tip3'), next = async () => { await still(page); await box.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }
+  await side.getByLabel('Not watched yet').evaluate((x: HTMLElement) => { x.closest('details')!.open = true; x.click() })
+  await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet'])
+  const own = await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))
+  await side.getByRole('button', { name: 'Help with filters' }).click()
+  await expect(box).toContainText('1 of 8', { timeout: 15000 }); await expect(side.locator('.picked .chip')).toHaveCount(1); await expect(side.locator('.picked')).not.toContainText('Not watched yet'); await next()
+  await expect(side.locator('.picked .chip')).toHaveCount(2); await next()
+  await expect(side.locator('.why .venn').first()).toBeInViewport(); await next()
+  await expect(side.locator('.why .wl .bar').first()).toBeInViewport()
+  await side.locator('.why .wl input').first().click(); await expect(side.locator('.why .wsay')).toContainText('one part off'); await next()
+  await expect(side.locator('.picked .grp')).toBeInViewport(); await expect(side.locator('.picked .grp .by').first()).toHaveText('or'); await next()
+  await expect(side.locator('.picked .set')).toHaveCount(2)
+  // An example is never kept, so even leaving in the middle loses nothing.
+  expect(await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))).toBe(own)
+  await next(); await next(); await next()
+  await expect(page.locator('.tour')).toHaveCount(0); await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet']); await expect(side.locator('.why')).toHaveCount(0)
+})
+test('help with editing a scene can be opened while editing, and what was changed is still there after it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const sent: string[] = []; page.on('request', r => { if (r.method() === 'PATCH' && /\/scenes\/\d+$/.test(r.url())) sent.push(r.url()) })
+  const ed = page.getByRole('dialog', { name: 'Edit scene' }), tour = page.locator('.tour'), why = ed.getByRole('button', { name: 'Help with editing a scene' })
+  await page.goto('/#/scene/4'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); const was = await ed.getByLabel('Title', { exact: true }).inputValue()
+  await ed.getByLabel('Title', { exact: true }).fill('Half a title'); await ed.getByLabel('Add to tags').fill('Something of my own'); await ed.getByLabel('Add to tags').press('Enter'); await ed.getByLabel('Add to performers').fill('Ad')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/edit-help-${test.info().project.name}.png` })
+  await why.click(); await expect(tour).toContainText('Change what it says', { timeout: 15000 }); await expect(ed).toHaveCount(0)
+  // Left in the middle, while the example is open.
+  await tour.getByRole('button', { name: 'Next' }).click(); await expect(tour).toContainText('Its title'); await expect(ed.getByLabel('Title', { exact: true })).toHaveValue('A walk by the sea'); await expect(why).toHaveCount(0)
+  await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
+  await expect(ed.getByLabel('Title', { exact: true })).toHaveValue('Half a title'); await expect(ed).toContainText('Something of my own'); await expect(ed.getByLabel('Add to performers')).toHaveValue('Ad'); await expect(why).toBeFocused(); await noSideScroll(page)
+  // Closed without saving, it is gone for good.
+  await ed.getByRole('button', { name: 'Cancel' }).click(); await expect(ed).toHaveCount(0); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await expect(ed.getByLabel('Title', { exact: true })).toHaveValue(was); expect(sent).toEqual([])
+})
+test('help keeps still while something is pressed', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  const tour = page.locator('.tour'), go = tour.getByRole('button', { name: 'Next' }), y = () => page.evaluate(() => scrollY)
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: Choosing a match' }).click(); await expect(tour).toContainText('Say this just came in'); await expect(go).toBeVisible()
+  // A moment after it has begun, it brings back what has left the screen. That is when Next is held here.
+  const box = (await go.boundingBox())!; await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down()
+  await page.evaluate(() => { const lit = document.querySelector('.tour .hole')!.getBoundingClientRect(); scrollBy({ top: lit.top - 20, behavior: 'instant' }) }); const was = await y()
+  await page.waitForTimeout(1300); expect(await y()).toBe(was)
+  // Let go, it goes on as before: the light is on what the next step is about.
+  await page.mouse.up(); await go.click(); await expect(tour).toContainText('Is it this one?')
+  await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector('.tour .hole')!.getBoundingClientRect().top + 6 - document.querySelector('.iti .cand')!.getBoundingClientRect().top))).toBeLessThan(2)
+})
+test('help shows its examples live, and whatever is pressed there changes nothing', async ({ page }) => {
+  test.setTimeout(240_000)
+  const sent: string[] = [], tour = page.locator('.tour'), press = (name: string | RegExp) => page.getByRole('button', { name }).first().click(), next = async () => { await still(page); await tour.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }, at = (title: string) => expect(tour).toContainText(title, { timeout: 15000 })
+  page.on('request', r => { if (r.method() !== 'GET' && !/\/(query|facets|filter-lists|names|places|folders|playback|me)$/.test(new URL(r.url()).pathname)) sent.push(r.method() + ' ' + r.url()) })
+  const start = async (name: string) => { await page.goto('/#/settings/help'); await press('Show me: ' + name) }
+  await start('Choosing a match'); await at('Say this just came in'); const file = page.locator('.iti-one .fn'); await expect(file).toHaveText(/\.mp4$/); const name = (await file.textContent())!; await next()
+  await at('Is it this one?'); await next(); await at('Then look at the next'); await next()
+  await page.locator('.whois').getByRole('button').first().click(); await next()
+  await at('This is the one'); await press('Yes, use it'); await at('All filled in'); await expect(page.locator('.newp>.strip')).toContainText('1 scene filled in'); await next()
+  await expect(page.locator('.iti .lookup')).toBeInViewport(); await expect(page.locator('.iti .lookup input')).not.toHaveValue(''); await page.locator('.iti .lookup .do').click(); await at('Found it'); await next(); await expect(tour).toHaveCount(0); await expect(file.filter({ hasText: name })).toHaveCount(0)
+  await start('Duplicates'); await at('One video, two files'); await expect(page.locator('.dp-group')).toHaveCount(1); await noSideScroll(page); await next(); await next(); await next()
+  await press('Make one scene'); await at('One scene now'); await expect(page.locator('.dp-group article')).toHaveCount(1); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toBeVisible(); await noSideScroll(page)
+  await page.locator('.dp-one').getByRole('button', { name: 'Move the other file to the trash' }).click(); await at('It waits in the trash'); await expect(page.locator('.dp-can li')).toContainText('moved'); await next()
+  await at('Gone for good'); await expect(page.locator('.dp-acts')).toContainText('Delete 1 file for good'); await next(); await at('More than one kind'); await expect(page.locator('.dp-can')).toHaveCount(0); await next(); await expect(tour).toHaveCount(0); await expect(page).toHaveURL(/duplicates\/same$/); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toHaveCount(0)
+  await start('Moments'); await at('A moment is a time'); const v = page.locator('.player video'), was = await v.evaluate((x: HTMLVideoElement) => x.currentTime); await expect(page.locator('.player')).not.toContainText('only an example'); const all = page.locator('.marks .mk'), n = await all.count(); await next(); await next()
+  await page.locator('.marks').getByRole('button', { name: 'Add a moment' }).click(); const box = page.locator('dialog.medit'); await at('Say what it is'); await expect(box).toBeVisible(); await expect(box.locator('.ec')).toHaveCount(0); await next()
+  await at('And save it'); await expect(box.locator('.ec')).toHaveCount(1); const tag = (await box.locator('.ec>span').textContent())!; await box.getByRole('button', { name: 'Save' }).click(); await at('There it is'); await expect(box).toHaveCount(0); await expect(all).toHaveCount(n + 1); await expect(page.locator('.marks .example')).toContainText(tag); await next(); await next()
+  await expect(tour).toHaveCount(0); await expect(page.locator('.marks .example')).toHaveCount(0)
+  // The video is back where it was, and trying the example wasn't watching it.
+  await expect.poll(() => v.evaluate((x: HTMLVideoElement) => [x.paused, Math.round(x.currentTime)])).toEqual([true, Math.round(was)])
+  expect(sent).toEqual([])
+})
+test('help presses what one would press, and a second press does not wait for it', async ({ page }) => {
+  test.setTimeout(180_000)
+  const tour = page.locator('.tour'), next = tour.getByRole('button', { name: /^(Next|Done)$/ }), hand = tour.locator('.hand')
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: Filters', exact: true }).click(); await expect(tour).toContainText('1 of 8', { timeout: 15000 })
+  await still(page); await next.click(); await expect(hand).toBeVisible(); await expect(tour).toContainText('2 of 8', { timeout: 40_000 }); await arrived(page); await expect(hand).toHaveCount(0)
+  // What was typed to find it is gone, and the choice is made.
+  await expect(page.locator('#side .picked .chip')).toHaveCount(2); expect(await page.locator('#side details input[type=search]').evaluateAll(l => l.map(x => (x as HTMLInputElement).value).join(''))).toBe('')
+  for (const i of [3, 4]) { await still(page); await next.click(); await expect(tour).toContainText(`${i} of 8`, { timeout: 40_000 }); await arrived(page) }
+  // Safari on a Mac doesn't focus what is clicked, so nothing has the focus then.
+  await still(page); await next.click(); await expect(hand).toBeVisible(); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('Enter'); await expect(tour).toContainText('5 of 8', { timeout: 2500 }); await expect(page.locator('#side .picked .grp')).toBeVisible()
+  // Leaving in the middle of it leaves nothing behind.
+  await still(page); await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('#side .picked')).toHaveCount(0)
+})
+test('the help of a page is offered once, when there is something to show', async ({ page }) => {
+  let helped = {}
+  await page.route('**/api/v1/me', async r => {
+    if (r.request().method() === 'PATCH') { helped = r.request().postDataJSON().settings.helped; return r.fulfill({ status: 204 }) }
+    const got = await r.fetch(), me = await got.json(); await r.fulfill({ response: got, json: { ...me, settings: { ...me.settings, helped } } })
+  })
+  const card = page.getByRole('region', { name: 'Help', exact: true })
+  await page.goto('/#/health/duplicates/same'); await expect(card).toContainText('more than once')
+  await card.getByRole('button', { name: 'No thanks' }).click(); await expect(card).toHaveCount(0); expect(helped).toEqual({ duplicates: true })
+  await page.reload(); await expect(page.locator('.dp-group').first()).toBeVisible(); await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: 'Help with duplicates' }).click(); await expect(page.locator('.tour .tip3')).toContainText('One video, two files', { timeout: 15000 })
+})
+test('the quick tour lights up each thing, lets SFW mode be tried, and leaves everything as it was', async ({ page }) => {
+  test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page); await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click()
+  await expect(page).toHaveURL(/#\/scenes$/)
+  const tour = page.locator('.tour').getByRole('dialog'), hole = page.locator('.tour .hole'), next = tour.getByRole('button', { name: 'Next' }), root = page.locator('html')
+  // What is lit is where the thing is, and what is said doesn't cover it.
+  const lights = async (what: string) => { await expect(next.or(tour.getByRole('button', { name: 'Done' }))).toBeFocused(); await expect(async () => {
+    const a = (await page.locator(what).locator('visible=true').first().boundingBox())!, h = (await hole.boundingBox())!, t = (await tour.boundingBox())!, wide = await page.evaluate(() => [innerWidth, innerHeight])
+    for (const [x, y] of [[h.x, a.x - 6], [h.y, a.y - 6], [h.width, a.width + 12], [h.height, Math.min(a.height, wide[1] - 12 - a.y) + 12]]) expect(Math.abs(x - y)).toBeLessThan(2)
+    expect(t.x >= 0 && t.y >= 0 && t.x + t.width <= wide[0] && t.y + t.height <= wide[1]).toBe(true)
+    expect(t.x >= a.x + a.width || t.x + t.width <= a.x || t.y >= a.y + a.height || t.y + t.height <= a.y).toBe(true)
+  }).toPass({ timeout: 10_000 }); await noSideScroll(page) }
+  await expect(tour).toContainText('1 of 5'); await lights('#main .card'); await next.click()
+  await expect(tour).toContainText('Narrow it down'); await expect(page.locator('#side .picked .chip')).toHaveCount(1); await lights('#side .picked'); await next.click()
+  await expect(tour).toContainText('Jump anywhere'); await expect(page.locator('#fq')).not.toHaveValue(''); await lights('#found section'); await expect(page.locator('#side .picked .chip')).toHaveCount(0); await next.click()
+  const sfw = page.locator('.sfwb').locator('visible=true').first()
+  await expect(tour).toContainText('Someone walking in?'); await expect(page.locator('#find')).toHaveCount(0); await lights('.sfwb'); await expect(sfw).toHaveAttribute('aria-pressed', 'true'); await sfw.click(); await expect(sfw).toHaveAttribute('aria-pressed', 'false'); await next.click()
+  await expect(tour).toContainText('Library and Settings'); await expect(tour.getByRole('button', { name: 'Skip' })).toHaveCount(0); await lights('#menu .mline'); await expect(page.locator('#menu .sfwb')).toHaveAttribute('aria-pressed', 'false')
+  await tour.getByRole('button', { name: 'Done' }).click(); await expect(tour).toHaveCount(0); await expect(page.locator('#menu')).toBeHidden(); await expect(root).toHaveAttribute('data-page', 'scenes')
+  // The menu closes at a press outside it again, and Escape ends the tour at any stop.
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click(); await next.click(); await expect(tour).toContainText('Narrow it down'); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
+  expect(await page.locator('#menu').getAttribute('popover')).toBe('auto')
+})
+test('the quick tour presses what it is about, and stopping in the middle leaves nothing behind', async ({ page }) => {
+  test.setTimeout(180_000); await open(page); await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click()
+  const tour = page.locator('.tour'), next = tour.getByRole('button', { name: 'Next' }), at = async (n: number) => { await expect(tour).toContainText(`${n} of 5`, { timeout: 40_000 }); await arrived(page) }
+  await at(1); await next.click(); await expect(tour.locator('.hand')).toBeVisible(); await at(2); await expect(page.locator('#side .picked .chip')).toHaveCount(1)
+  await next.click(); await at(3); await expect(page.locator('#found section').first()).toBeVisible(); await next.click(); await at(4); await expect(page.locator('html')).toHaveAttribute('data-sfw')
+  await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('html')).not.toHaveAttribute('data-sfw'); await expect(page.locator('#find')).toHaveCount(0); await expect(page.locator('#side .picked .chip')).toHaveCount(0)
+})
+
 test('only administrators are offered the review tour', async ({ page }) => {
   await page.route('**/api/v1/me', async route => {
     const r = await route.fetch()
@@ -124,6 +267,50 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
   await expect(n).toHaveText((all - codecs[0].count).toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is not H.264')
 })
 
+for (const [list, name, card] of [['scenes', 'Cover size', '.grid .card'], ['performers', 'Photo size', '.people .person']]) {
+  test(`find and select everything with a small ${name.toLowerCase()} on ${list}`, async ({ page }, info) => {
+    await page.goto('/#/' + list)
+    const cards = page.locator(`#main ${card}`).filter({ visible: true })
+    await expect(cards.first()).toBeVisible()
+    await filters(page)
+    const side = page.locator('#side:visible')
+    await side.getByRole('searchbox', { name: 'Find a filter' }).fill(name.toLowerCase())
+    if (list === 'scenes') {
+      await side.getByRole('button', { name: /^Cover size/ }).filter({ visible: true }).click()
+      await side.getByLabel('How').selectOption({ label: 'at most' })
+      await side.getByLabel('Value', { exact: true }).fill('700')
+      await expect(side.getByText('1 would match')).toBeVisible()
+      await side.getByRole('button', { name: 'Add', exact: true }).click()
+    } else {
+      await side.getByLabel('Photo size at most').fill('700')
+      await side.getByLabel('Photo size at most').press('Tab')
+    }
+    await expect(cards).toHaveCount(1)
+    await expect(cards.first()).toHaveAttribute('data-id', list === 'scenes' ? '3' : '1')
+    await noSideScroll(page)
+    const saved = side.getByRole('group', { name: 'Saved filters' }), title = `${name} up to 700 on ${info.project.name} ${info.retry}`
+    const button = (n: string) => saved.getByRole('button', { name: n, exact: true })
+    await button('Save current filter').click()
+    await saved.getByLabel('Filter name').fill(title)
+    await button('Save').click()
+    await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+    await button('Saved filters').click()
+    await side.getByRole('button', { name: 'Clear', exact: true }).click()
+    await expect(cards.nth(1)).toBeVisible()
+    await button('Saved filters').click()
+    await button(title).click()
+    await expect(cards).toHaveCount(1)
+    await page.getByRole('button', { name: 'Select several' }).filter({ visible: true }).click()
+    const bar = page.getByRole('region', { name: 'Selected' }).filter({ visible: true })
+    await bar.getByRole('button', { name: /^All / }).click()
+    await expect(bar).toContainText('1 selected')
+    await expect(cards.first()).toHaveClass(/picked1/)
+    const mine = (await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]
+    const row = mine.find(f => f.name === title)!
+    await page.request.delete('/api/v1/me/filters/' + row.id, { headers: { origin: new URL(page.url()).origin } })
+  })
+}
+
 test('what I stopped part-way without it counting is found, and how long I watched', async ({ page }) => {
   await open(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   // A scene of its own for every kind of client, as they all run at once.
@@ -162,18 +349,37 @@ test('gaps in scenes are found from the panel, and by how many tags or performer
   await page.reload(); await expect(total(page)).toHaveText(await count({ field: 'tag_count', op: 'lte', value: 2 }))
 })
 
+test('the word between two choices is pressed to turn it, and one more is added beside them', async ({ page }) => {
+  await open(page); await filters(page); const side = page.locator('#side'), chips = side.locator('.picked .chips').first(), says = (t: string) => expect.poll(async () => (await chips.innerText()).replace(/\s+/g, ' ').trim()).toBe(t), n = page.locator('#main .head:visible h1 .n').first(), headers = { origin: new URL(page.url()).origin }
+  const pick = async (name: string) => { const find = side.getByRole('searchbox', { name: 'Find a filter' }); await find.fill(name); await side.locator('.finds li .yes', { hasText: name }).first().click(); await find.fill('') }
+  const facets = (await (await page.request.post('/api/v1/scenes/filter-lists', { headers, data: { filter: null, q: '', lists: [{ list: 'tags', limit: 40 }] } })).json())[0].items as { id: number; name: string }[], id = (name: string) => facets.find(t => t.name === name)!.id
+  const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en'), has = (name: string) => ({ field: 'tags', op: 'any', value: [id(name)], children: true })
+  await pick('Beach'); await pick('Boat'); await says('Beach and Boat'); await expect(n).toHaveText(await count({ all: [has('Beach'), has('Boat')] }))
+  await side.getByRole('button', { name: 'and: change to or' }).click(); await says('Beach or Boat or…'); await expect(n).toHaveText(await count({ any: [has('Beach'), has('Boat')] })); await noSideScroll(page)
+  // One more goes in the same frame, and Cancel leaves it out.
+  await side.getByRole('button', { name: 'Add one that is enough as well' }).click(); await pick('Forest'); await expect(side.locator('.grp .chip')).toHaveCount(3); await side.getByRole('button', { name: 'Cancel', exact: true }).click(); await says('Beach or Boat or…')
+  await side.getByRole('button', { name: 'or: change to and' }).click(); await says('Beach and Boat'); await noSideScroll(page)
+  // The one chosen last is the one that gets another beside it. Without another, nothing changes.
+  await expect(side.locator('.orto')).toHaveText('Boat or…'); await side.locator('.orto').click(); await expect(side.locator('.grp.on .chip')).toHaveText(['Boat']); await side.getByRole('button', { name: 'Done', exact: true }).click(); await says('Beach and Boat')
+  // The same for what is asked of a performer: "or" adds one that is enough, and the word turns both ways.
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); const set = async (name: string, value: string) => { const x = side.getByLabel(name, { exact: true }); await x.evaluate(e => { for (let d = e.closest('details'); d; d = d.parentElement!.closest('details')) d.open = true }); await x.evaluate(e => e.tagName) === 'SELECT' ? await x.selectOption(value) : (await x.fill(value), await x.press('Tab')) }
+  await set('Performer’s age from', '25'); await side.locator('.orto').click(); await set('Performer’s height from', '170'); await side.getByRole('button', { name: 'Done', exact: true }).click(); const age = { age: [25, null] }, cm = { cm: [170, null] }
+  await says('Performer’s age 25 or more or Performer’s height 170 cm or more or…'); await expect(n).toHaveText(await count({ any: [{ performer: age }, { performer: cm }] }))
+  await side.getByRole('button', { name: 'or: change to and' }).click(); await says('Performer’s age 25 or more and Performer’s height 170 cm or more'); await expect(n).toHaveText(await count({ performer: { ...age, ...cm } }))
+  await side.getByRole('button', { name: 'and: change to or' }).click(); await says('Performer’s age 25 or more or Performer’s height 170 cm or more or…'); await noSideScroll(page)
+})
+
 for (const at of ['scenes', 'moments']) test(`groups of filters are built, cancelled, folded, saved and removed on ${at}`, async ({ page }, info) => {
   test.slow() // The longest one: on a busy machine WebKit needs more than the usual time for all of its steps.
   await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!; await filters(page)
-  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, group = side.locator('.grp'), done = side.getByRole('button', { name: 'Done', exact: true }), start = side.getByRole('button', { name: 'Add a group…' })
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, group = side.locator('.grp'), done = side.getByRole('button', { name: 'Done', exact: true }), or = side.locator('.orto'), ways = side.getByRole('button', { name: 'More ways…' })
   const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en')
   const over = async (min: string, max: string) => { await side.getByLabel('Length from', { exact: true }).fill(min); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill(max); await side.getByLabel('Length to', { exact: true }).press('Tab') }
   const long = (a: number, b: number) => [{ field: 'duration', op: 'gte', value: a * 60 }, { field: 'duration', op: 'lt', value: b * 60 + 60 }]
   // (4K or a length of 5 to 10 minutes) and not (a length of 8 to 20 minutes and not organized)
-  await start.click(); await expect(group.getByText('Empty: choose filters below')).toBeVisible(); await expect(n).toHaveText(everything)
-  await side.getByRole('button', { name: '4K', exact: true }).click(); await over('5', '10')
+  await expect(or).toHaveCount(0); await side.getByRole('button', { name: '4K', exact: true }).click(); await expect(or).toHaveText('4K or…'); await or.click(); await expect(group.getByText('choose below')).toBeVisible(); await over('5', '10')
   const first = { any: [{ field: 'height', op: 'gte', value: 2000 }, { all: long(5, 10) }] }, any = await count({ any: [{ all: long(5, 10) }, first.any[0]] }); await expect(n).toHaveText(any); await done.click(); await expect(done).toHaveCount(0)
-  await start.click(); const second = group.nth(1); await second.getByRole('button', { name: 'All of', exact: true }).click(); await second.getByRole('button', { name: 'Not', exact: true }).click(); await over('8', '20')
+  await over('8', '20'); await or.click(); await ways.click(); const second = group.nth(1); await second.getByRole('button', { name: 'All of', exact: true }).click(); await second.getByRole('button', { name: 'Not', exact: true }).click()
   await side.getByRole('searchbox', { name: 'Find a filter' }).fill('organized'); await side.getByRole('button', { name: 'Organized' }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'no' }); await side.getByRole('button', { name: 'Add', exact: true }).click(); await done.click()
   const whole = { all: [first, { not: { all: [...long(8, 20), { field: 'organized', op: 'eq', value: false }] } }] }, both = await count(whole)
   await expect(n).toHaveText(both); expect(both).not.toBe(any); await noSideScroll(page)
@@ -181,7 +387,7 @@ for (const at of ['scenes', 'moments']) test(`groups of filters are built, cance
   const saved = side.getByRole('group', { name: 'Saved filters' }), title = `Groups on ${at} ${info.project.name} ${info.retry}`, button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true'); await button('Saved filters').click()
   // Changed and cancelled: as it was, also what was inside the other group.
-  await second.getByRole('button', { name: 'Edit', exact: true }).click(); await second.getByRole('button', { name: 'Remove Length 8 to 20 min' }).click(); await expect(second.locator('.chip')).toHaveCount(1); await side.getByRole('button', { name: 'Remove the group' }).first().click(); await expect(group).toHaveCount(1)
+  await second.getByRole('button', { name: 'Edit', exact: true }).click(); await second.getByRole('button', { name: 'Remove Length 8 to 20 min' }).click(); await expect(second.locator('.chip')).toHaveCount(1); for (const what of ['4K', 'Length 5 to 10 min']) await group.first().getByRole('button', { name: 'Remove ' + what }).click(); await expect(group).toHaveCount(1)
   await side.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(group).toHaveCount(2); await expect(second.locator('.chip')).toHaveCount(2); await expect(n).toHaveText(both); await expect(saved.getByText('Edited')).toHaveCount(0)
   await second.getByRole('button', { name: 'Fold the group' }).click(); await expect(second.locator('.gsum')).toHaveText('Not (Length 8 to 20 min and Organized: no)'); await expect(second.locator('.chip')).toHaveCount(0)
   await page.reload(); await expect(n).toHaveText(both); await filters(page); await expect(second.locator('.gsum')).toBeVisible()
@@ -196,8 +402,8 @@ for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing i
   await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, title = `Finds nothing ${at} ${info.project.name} ${info.retry} ${info.repeatEachIndex}`, why = side.getByRole('region', { name: 'What each part does' }), says = why.getByRole('status')
   // A length the wrong way round, beside 4K, in a group; saved by the page's own Save.
-  await filters(page); await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByRole('button', { name: 'All of', exact: true }).click()
-  await side.getByLabel('Length from', { exact: true }).fill('30'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill('5'); await side.getByLabel('Length to', { exact: true }).press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByRole('button', { name: 'Done', exact: true }).click(); await expect(n).toHaveText('0')
+  await filters(page); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.locator('.orto').click(); await side.getByRole('button', { name: 'More ways…' }).click(); await side.getByRole('button', { name: 'All of', exact: true }).click()
+  await side.getByLabel('Length from', { exact: true }).fill('30'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill('5'); await side.getByLabel('Length to', { exact: true }).press('Tab'); await side.getByRole('button', { name: 'Done', exact: true }).click(); await expect(n).toHaveText('0')
   const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true'); await button('Saved filters').click(); await closeFilters(page)
   const stored = async () => ((await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]).find(f => f.name === title)!, before = await stored()
@@ -252,6 +458,27 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
 })
 
+test('the filter panel stays where it is when the lists above become shorter', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), four = side.locator('.seg').getByRole('button', { name: '4K', exact: true }), long = side.getByLabel('Length from', { exact: true }), chips = side.locator('.chips').first()
+  const boat = side.getByRole('button', { name: /^Boat/ }); await expect(boat).toBeVisible(); await long.click(); await long.fill('900'); await four.evaluate(b => b.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300)
+  const at = (await four.boundingBox())!; await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down(); await page.waitForTimeout(90); await page.mouse.up()
+  await expect(chips).toContainText('4K'); await expect(chips).toContainText('Length 900 min or more')
+  // Nothing fits, so the lists above have become much shorter by now. What was pressed is still there.
+  await expect(side.locator('h2 .n')).toHaveText('0'); await expect(boat).toHaveCount(0); await page.waitForTimeout(300)
+  expect(Math.abs((await four.boundingBox())!.y - at.y)).toBeLessThan(60)
+})
+
+test('what one moves to in the filter panel is never behind its heading', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), long = side.getByLabel('Length from', { exact: true }), four = side.locator('.seg').getByRole('button', { name: '4K', exact: true }); await expect(side.getByRole('button', { name: /^Boat/ })).toBeVisible()
+  // From below, so that it comes in at the top.
+  for (const [it, go] of [[long, () => long.evaluate((e: HTMLElement) => e.focus())], [four, () => four.scrollIntoViewIfNeeded()]] as const) {
+    await side.evaluate(s => { s.scrollTop = s.scrollHeight }); await page.waitForTimeout(300); await go(); await page.waitForTimeout(300)
+    expect((await it.boundingBox())!.y).toBeGreaterThanOrEqual(await side.locator('.top').first().evaluate(e => e.getBoundingClientRect().bottom) - 1)
+  }
+})
+
 for (const at of ['scenes', 'moments']) test(`circles that share nothing stand apart, on ${at}`, async ({ page }) => {
   await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), venn = why.getByRole('img', { name: /^How the parts overlap/ }), rings = venn.locator('.ring')
@@ -276,19 +503,46 @@ for (const at of ['scenes', 'moments']) test(`circles that share nothing stand a
   await noSideScroll(page)
 })
 
+test('what each part does is asked for again when a count got lost', async ({ page }) => {
+  await page.goto('/#/scenes'); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), numbers = side.locator('.why .venn text.n1'), long = side.getByLabel('Length from', { exact: true })
+  await long.fill('20'); await long.press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await expect(side.getByRole('button', { name: 'See what each part does…' })).toBeVisible()
+  let lost = 0
+  await page.route('**/api/v1/scenes/query', route => (route.request().postDataJSON().limit === 0 && lost < 2 ? (lost++, route.abort()) : route.continue()))
+  await side.getByRole('button', { name: 'See what each part does…' }).click(); await expect(numbers).toHaveCount(3); expect(lost).toBe(2)
+  // One the server can't use is asked once: it says why, and leaves it.
+  let wrong = 0; await page.unroute('**/api/v1/scenes/query')
+  await page.route('**/api/v1/scenes/query', route => (wrong++, route.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Not like this', field: null } } })))
+  await long.fill('21'); await long.press('Tab'); await expect(side.locator('.why .wsay')).toContainText('Not like this'); await page.waitForTimeout(700); const n = wrong; await page.waitForTimeout(1500); expect(wrong).toBe(n)
+})
+
+test('a database that is dragged to another place stays there while the page reads its lists', async ({ page }) => {
+  // While scenes are linked, the page reads its lists every two seconds. The answer still has the order from before.
+  let order = ['https://one.example/graphql', 'https://two.example/graphql'], read = 0; const sent: string[][] = []
+  const known = (endpoint: string, i: number) => ({ endpoint, name: ['One', 'Two'][+endpoint.includes('two')], account: null, has_key: true, unlinked: 5, linked: null, linking: i ? null : { done: 1, of: 5 } })
+  await page.route(/\/api\/v1\/services$/, route => { read++; return route.fulfill({ json: order.map(known) }) })
+  await page.route(/\/api\/v1\/services\/order$/, route => { order = route.request().postDataJSON().endpoints; sent.push(order); return route.fulfill({ status: 204 }) })
+  await page.goto('/#/settings/metadata')
+  const rows = page.locator('.keys1 [data-keyed] b'), grips = page.locator('.keys1 .grip'); await expect(rows).toHaveText(['One', 'Two']); await grips.nth(1).scrollIntoViewIfNeeded(); await page.waitForTimeout(300)
+  const from = (await grips.nth(1).boundingBox())!, to = (await grips.nth(0).boundingBox())!, was = read
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(to.x + to.width / 2, to.y + 4, { steps: 5 }); await expect(rows).toHaveText(['Two', 'One'])
+  await expect.poll(() => read, { timeout: 10_000 }).toBeGreaterThan(was + 1); await expect(rows).toHaveText(['Two', 'One']); await page.mouse.up()
+  await expect.poll(() => sent).toEqual([['https://two.example/graphql', 'https://one.example/graphql']]); await expect(rows).toHaveText(['Two', 'One'])
+})
+
 for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whether any, all or none of it has to fit, on ${at}`, async ({ page }) => {
   await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), drawing = why.getByRole('img', { name: /^The parts of the group/ }), group = side.locator('.grp')
   const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 0 } })).json()) as { total: number }).total
   const four = { field: 'height', op: 'gte', value: 2000 }, long = { field: 'duration', op: 'gte', value: 20 * 60 }, n = (x: number) => x.toLocaleString('en')
-  await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByLabel('Length from', { exact: true }).fill('20'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  await side.getByRole('button', { name: '4K', exact: true }).click(); await side.locator('.orto').click(); await side.getByLabel('Length from', { exact: true }).fill('20'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   const [a, b, both, everything] = [await count(four), await count(long), await count({ all: [four, long] }), await count(null)], areas = [n(a - both), n(b - both), n(both)].sort()
   const numbers = (which: string) => expect.poll(async () => (await drawing.locator('text.n1' + which).allTextContents()).sort())
   // Any of them: every circle is coloured. Each has its name on it.
   await side.getByRole('button', { name: 'See what each part does…' }).click(); await numbers('').toEqual(areas); await numbers('.lit').toEqual(areas); expect((await drawing.boundingBox())!.width).toBeGreaterThan(140)
   await expect(drawing.locator('text.name textPath')).toHaveText(['Length 20 min or more', '4K'])
   // All of them: only what they share.
-  await group.getByRole('button', { name: 'All of', exact: true }).click(); await numbers('.lit').toEqual([n(both)]); await numbers('').toEqual(areas)
+  await group.getByRole('button', { name: 'Add one that is enough as well' }).click(); await group.getByRole('button', { name: 'More ways…' }).click(); await group.getByRole('button', { name: 'All of', exact: true }).click(); await side.locator('.ging').getByRole('button', { name: 'Done', exact: true }).click(); await numbers('.lit').toEqual([n(both)]); await numbers('').toEqual(areas)
   // Not all of them: everything but that, also what is in neither.
   const neither = n(everything - a - b + both); await group.getByRole('button', { name: 'Not', exact: true }).click(); await numbers('.lit').toEqual([n(a - both), n(b - both), neither].sort())
   // Not any of them: only what is outside.
@@ -318,11 +572,11 @@ for (const at of ['scenes', 'moments']) test(`a filter is changed by tapping it,
   // Taken away while it is open, there is nothing left to change.
   await side.getByRole('button', { name: 'Not Number of tags at most 3', exact: true }).click(); await expect(box).toBeVisible(); await side.getByRole('button', { name: 'Remove Number of tags at most 3' }).click(); await expect(box).toHaveCount(0); await expect(chips).toHaveText(['Year 2021 or more'])
   // In a group it is the group's own that is changed.
-  await side.getByRole('button', { name: 'Add a group…' }).click(); await from.fill('2015'); await from.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  await side.getByLabel('Not watched yet').evaluate((x: HTMLElement) => { x.closest('details')!.open = true; x.click() }); await side.locator('.orto', { hasText: 'Not watched yet' }).click(); await from.fill('2015'); await from.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   await side.locator('.grp').getByRole('button', { name: 'Year 2015 or more', exact: true }).click(); await expect(from).toHaveValue('2015'); await expect(from).toBeFocused(); await page.keyboard.type('2016'); await page.keyboard.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
-  await expect(side.locator('.grp .chip')).toHaveText(['Year 2016 or more']); await expect(side.locator('.set > .chips .chip')).toHaveText(['Year 2021 or more']); await noSideScroll(page)
+  await expect(side.locator('.grp .chip')).toHaveText(['Year 2016 or more', 'Not watched yet']); await expect(side.locator('.set > .chips > .chip')).toHaveText(['Year 2021 or more']); await noSideScroll(page)
   // A group opens too, also a folded one that is left out, and stays as it is.
-  await side.locator('.grp').getByRole('button', { name: 'Not', exact: true }).click(); await side.getByRole('button', { name: 'Fold the group' }).click(); await closeFilters(page); const left = chips.filter({ hasText: '2016' }); await expect(left).toHaveText(/^Not /)
+  await side.getByRole('button', { name: 'Add one that is enough as well' }).click(); await side.getByRole('button', { name: 'More ways…' }).click(); await side.locator('.grp').getByRole('button', { name: 'Not', exact: true }).click(); await side.getByRole('button', { name: 'Done', exact: true }).click(); await side.getByRole('button', { name: 'Fold the group' }).click(); await closeFilters(page); const left = chips.filter({ hasText: '2016' }); await expect(left).toHaveText(/^Not /)
   await left.getByRole('button').first().click(); await expect(side.locator('.grp').getByRole('button', { name: 'Not', exact: true })).toBeFocused(); await expect(left).toHaveText(/^Not /)
 })
 
@@ -442,8 +696,8 @@ test('the parts of the filter panel are one line each until they are opened, and
   await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
   await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
   await expect(part('Performers')).toBeVisible(); await expect(side.locator('details[open]')).toHaveCount(0); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(side.getByLabel('Favourites', { exact: true })).toBeHidden(); await noSideScroll(page)
-  // What is asked for most comes first, what I watched right after the video, and a group is started where it will be shown.
-  await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watched and rated'); await expect(side.getByRole('button', { name: 'Add a group…' })).toBeInViewport()
+  // What is asked for most comes first, what I watched right after the video, and what is saved is near the top.
+  await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watched and rated'); await expect(side.getByRole('group', { name: 'Saved filters' })).toBeInViewport()
   await part('Watched and rated').locator('summary').click(); await expect(part('Watched and rated').getByRole('checkbox')).toHaveCount(2); await side.getByLabel('Favourites', { exact: true }).check(); await expect(part('Watched and rated').getByLabel('1 chosen')).toBeVisible(); await part('Watched and rated').locator('summary').click()
   await side.locator('.chip').getByRole('button', { name: 'Favourites', exact: true }).click(); await expect(side.getByLabel('Favourites', { exact: true })).toBeFocused(); await part('Watched and rated').locator('summary').click(); await side.getByRole('button', { name: 'Remove Favourites' }).click()
   await part('Video').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('10'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: '720p', exact: true }).click()
@@ -451,6 +705,8 @@ test('the parts of the filter panel are one line each until they are opened, and
   await part('Video').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Video').getByLabel('2 chosen')).toBeVisible()
   await side.locator('.chip').getByRole('button', { name: /^Length/ }).click(); await expect(side.getByLabel('Length from', { exact: true })).toBeFocused()
   await part('Studios').locator('summary').click(); await expect(part('Studios').locator('li').first()).toBeVisible()
+  // The browser tells the page a moment after a part opened, and only then it is remembered.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage['alcova-open']).length)).toBe(2)
   await page.reload(); await expect(page.locator('#main .card').first()).toBeVisible(); await filters(page); await expect(side.locator('details[open]')).toHaveCount(2); await expect(part('Studios')).toHaveAttribute('open')
 })
 
@@ -509,6 +765,21 @@ test('the search for filters gives the same controls as the parts, knows the par
   await expect(find).toHaveValue(''); await expect(tags).toHaveAttribute('open'); await expect(tags.locator('summary')).toBeFocused(); await expect(tags.getByText(/^\d+ more\. Type above to find them\.$/)).toBeVisible()
 })
 
+test('the filter panel only gets what it shows, and finds the rest by name', async ({ page }) => {
+  const sizes: number[] = [], whole: string[] = []
+  page.on('response', async r => { const at = new URL(r.url()).pathname; if (at.endsWith('/scenes/filter-lists')) sizes.push(...((await r.json()) as { items: unknown[] }[]).map(l => l.items.length)); else if (/scenes\/(facets|folders)$/.test(at)) whole.push(at) })
+  await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  const { tags } = (await (await page.request.post('/api/v1/scenes/facets', { headers, data: { limit: 5000 } })).json()) as { tags: { name: string; count: number }[] }
+  const part = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }), rows = part.locator('li .yes'), find = part.getByLabel('Find tags'), last = tags.at(-1)!
+  if (!(await part.getAttribute('open').then(o => o !== null))) await part.locator('summary').click()
+  expect(tags.length).toBeGreaterThan(12); await expect(rows).toHaveCount(7); await expect(part.getByText(`${tags.length - 7} more. Type above to find them.`)).toBeVisible()
+  // One that isn't among the first is found, chosen, and stays there with its number.
+  await find.fill(last.name.toUpperCase()); await expect(rows.filter({ hasText: last.name }).first()).toBeVisible(); await rows.filter({ hasText: last.name }).first().click()
+  await expect(side.locator('.picked .chip')).toHaveCount(1); await find.fill(''); await expect(rows.first()).toHaveText(new RegExp(`${last.name}\\s*${last.count}`)); await expect(rows.first()).toHaveAttribute('aria-pressed', 'true')
+  await find.fill('nothing like it'); await expect(part.getByText('Nothing found')).toBeVisible(); await noSideScroll(page)
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(20); expect(whole).toEqual([])
+})
+
 test('Enter in the search for filters adds what was named, and nothing that only stands first', async ({ page }) => {
   await open(page); await filters(page); const side = page.locator('#side'), find = side.getByLabel('Find a filter'), first = side.locator('.finds li .yes').first(), chip = side.locator('.picked .chip')
   await find.fill('studios'); await expect(first).toBeVisible(); await find.press('Enter'); await expect(first).toBeFocused(); await expect(chip).toHaveCount(0)
@@ -547,6 +818,59 @@ test('library health counts what may need work, and each check opens the list wi
   await page.goBack(); await expect(card('Not linked to a database')).toBeVisible()
   const linked = (await card('Not linked to a database').locator('.hl-n').textContent())!
   await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
+})
+
+test('files that can’t be read are listed under what is wrong with them, and can be tried again', async ({ page }) => {
+  const file = (id: number, name: string, reason: string, more = {}) => ({ id, name, folder: 'new/deeper', library: 'Films', size: 5_000_000, reason, said: 'it is damaged, or not a video', tried_at: 1_700_000_000, trying: false, scene: null, ...more })
+  let files = [file(1, 'half of it.mp4', 'cut_off'), file(2, 'nothing.mp4', 'empty', { size: 0 }), file(3, 'the other half with quite a long name that has to go on a second line somewhere.mp4', 'cut_off')], away = [{ library: 'Old disk', files: 2 }], stuck = true
+  const asked: unknown[] = []
+  await page.route('**/api/v1/files/unreadable', r => r.fulfill({ json: { total: files.length, files, away } }))
+  await page.route('**/api/v1/files/unreadable/retry', async r => {
+    if (stuck) { stuck = false; return r.fulfill({ status: 500, json: { error: { code: 'broken', message: 'Not just now' } } }) }
+    const only = r.request().postDataJSON().files as number[] | undefined; asked.push(only ?? 'all'); files = only ? files.filter(f => !only.includes(f.id)) : files.map(f => ({ ...f, trying: true })); await r.fulfill({ status: 204 })
+  })
+  // Work that failed, as a plugin's does, says nothing about files.
+  await page.route('**/api/v1/jobs', r => r.fulfill({ json: { running: [], waiting: [], failed: [], failed_total: 93, paused: false, recent: [] } }))
+  await open(page); await page.goto('/#/settings/libraries')
+  await expect(page.locator('#s-look')).toContainText('3 files can’t be read'); await page.locator('#s-look').getByRole('link', { name: 'See why' }).click()
+  await expect(page).toHaveURL(/#\/health\/unreadable$/); await expect(page.locator('main h1:visible')).toHaveText('Files that can’t be read')
+  const cut = page.getByRole('region', { name: 'Cut off' }), empty = page.getByRole('region', { name: 'Empty' })
+  await expect(cut.getByRole('listitem')).toHaveCount(2); await expect(empty).toContainText('There is nothing in the file.'); await expect(empty).toContainText('Films / new / deeper'); await noSideScroll(page)
+  await expect(page.getByText('A folder of Old disk can’t be reached')).toBeVisible()
+  await expect(empty.getByText('it is damaged, or not a video')).toBeHidden(); await empty.getByText('Show the message').click(); await expect(empty.getByText('it is damaged, or not a video')).toBeVisible()
+  await page.getByRole('button', { name: 'Try nothing.mp4 again' }).click(); await expect(page.getByRole('alert')).toHaveText('Not just now'); await expect(empty).toBeVisible()
+  await page.getByRole('button', { name: 'Try nothing.mp4 again' }).click(); await expect(empty).toHaveCount(0); await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try all again' }).click(); await expect(page.getByText('Trying 2 files again.')).toBeVisible(); await expect(page.getByRole('button', { name: 'Try all again' })).toBeDisabled()
+  expect(asked).toEqual([[2], 'all'])
+  await page.getByRole('link', { name: 'Health', exact: true }).click(); await expect(page.getByRole('button', { name: /^2 Files that can’t be read/ })).toBeVisible()
+  files = []; away = []; await page.getByRole('button', { name: /Files that can’t be read/ }).click(); await expect(page.getByText('Every file can be read.')).toBeVisible()
+})
+
+test('files that can’t be read go to the trash after another try, and those that stay say why', async ({ page }) => {
+  const file = (id: number, name: string, reason: string) => ({ id, name, folder: '', library: 'Films', size: 5000, reason, said: 'no', tried_at: 1_700_000_000, trying: false, scene: null })
+  const all = [file(1, 'half.mp4', 'cut_off'), file(2, 'mended.mp4', 'cut_off'), file(3, 'locked.mp4', 'not_allowed')]
+  let gone: number[] = [], on = false, whole = false
+  const asked: unknown[] = []
+  await page.route('**/api/v1/files/unreadable', r => { const files = all.filter(f => !gone.includes(f.id) && !(whole && f.id === 2)); return r.fulfill({ json: { total: files.length, files, away: [] } }) })
+  await page.route('**/api/v1/trash', r => r.fulfill({ json: { on, size: 5000 * gone.length, files: gone.map(id => ({ id, name: all[id - 1].name, path: '/made-up/' + all[id - 1].name, size: 5000, at: 1_700_000_000, scene: 7, title: 'Half a film', reason: 'cut_off', last: true })) } }))
+  await page.route('**/api/v1/trash/unreadable', r => { const { files } = r.request().postDataJSON(); asked.push(files); whole = true; gone = files.filter((f: number) => f !== 2); return r.fulfill({ json: { files: gone, failed: files.includes(2) ? [{ file: 2, name: 'mended.mp4', why: 'it can be read after all, so it stays' }] : [] } }) })
+  await page.route('**/api/v1/trash/restore', r => { const { files } = r.request().postDataJSON(); gone = []; return r.fulfill({ json: { files, failed: [] } }) })
+  await open(page); await page.goto('/#/health/unreadable')
+  const cut = page.getByRole('region', { name: 'Cut off' }), move = page.getByRole('button', { name: 'Move 2 to the trash' })
+  await expect(cut.getByRole('listitem')).toHaveCount(2); await expect(page.getByText('Turn it on under')).toBeVisible(); await expect(move).toHaveCount(0)
+  on = true; await page.reload(); await expect(move).toBeVisible(); await noSideScroll(page)
+  // Nothing can be said about what is in it, so it isn't offered.
+  await expect(page.getByRole('button', { name: 'Move locked.mp4 to the trash' })).toHaveCount(0)
+  await move.click(); await page.getByRole('button', { name: 'Cancel' }).click(); expect(asked).toEqual([])
+  await move.click(); await page.getByRole('button', { name: 'Move them' }).click()
+  await expect(page.getByRole('alert')).toHaveText('“mended.mp4”: it can be read after all, so it stays.'); await expect(page.getByText('1 file moved to the trash')).toBeVisible(); await expect(cut).toHaveCount(0)
+  expect(asked).toEqual([[1, 2]])
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect(cut.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Move half.mp4 to the trash' }).click(); await expect(cut).toHaveCount(0); await expect(page.getByRole('alert')).toHaveCount(0)
+  // The trash says what was wrong, and what is lost when it is emptied.
+  await page.goto('/#/health/duplicates/trash'); const trash = page.getByRole('region', { name: 'Files in the trash' }); await expect(trash).toContainText('Cut off')
+  await trash.getByRole('button', { name: 'Empty the trash' }).click(); await expect(trash).toContainText('1 scene has no other file.'); await noSideScroll(page)
+  await trash.getByRole('button', { name: 'Cancel' }).click()
 })
 
 test('duplicates are shown side by side: the same file, those that look alike, and those of another length', async ({ page }) => {
@@ -589,10 +913,27 @@ test('duplicates become one scene, what is too many can go, and it is undone', a
   await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), kinds = page.getByRole('group', { name: 'Which duplicates' })
   await expect(group).toContainText('stays. It gets the tags, performers, moments, plays and files of the other'); await group.getByRole('button', { name: 'Make one scene' }).click()
   await expect(page.getByRole('status').filter({ hasText: '2 scenes are one now' })).toBeVisible(); await expect(group.getByRole('article')).toHaveCount(1); await expect(kinds.getByRole('button', { name: /^Can go/ })).toHaveText('Can go1'); await noSideScroll(page)
-  await group.getByRole('link', { name: 'Can go' }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await expect(page.getByText('Keep kept.mp4')).toBeVisible(); await noSideScroll(page)
+  await expect(group).toContainText('The other file takes up 2.3 MB'); await group.getByRole('button', { name: 'See what can go' }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await expect(page.getByText('Keep kept.mp4')).toBeVisible(); await noSideScroll(page)
   expect(decodeURIComponent((await page.getByRole('link', { name: 'Save the list' }).getAttribute('href'))!.split(',')[1])).toBe('/videos/a/can go.mp4\n')
   await page.getByRole('button', { name: 'Undo' }).click(); await expect(page.getByText('Nothing can go yet.')).toBeVisible(); expect(calls).toEqual([{ into: 144, scenes: [143], play: 143 }, 'undo'])
   await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(group.getByRole('article')).toHaveCount(2)
+})
+
+test('a file that one scene has too many goes to the trash from where the scenes were merged', async ({ page }) => {
+  const sent: unknown[] = []; let one = false, bin = false
+  await page.route('**/api/v1/scenes/merge', async r => { one = true; await r.fulfill({ json: { run: 7 } }) })
+  await page.route('**/api/v1/duplicates?*', async r => { const a = await r.fetch(), v = await a.json(); if (one) for (const g of v.groups) { g.into = null; g.scenes[0].files.push(...g.scenes.splice(1).flatMap((s: { files: unknown[] }) => s.files)) } if (bin) v.groups.shift(); await r.fulfill({ response: a, json: v }) })
+  await page.route('**/api/v1/duplicates/extra', async r => { const g = (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0]; await r.fulfill({ json: one && !bin ? { size: 5e8, files: [{ file: { ...g.scenes[1].files[0], size: 5e8 }, scene: 143, title: 'Two of it', path: null, keep: 'kept.mp4' }] } : { size: 0, files: [] } }) })
+  await page.route('**/api/v1/trash', async r => {
+    if (r.request().method() === 'POST') { sent.push(r.request().postDataJSON().files); bin = true; return r.fulfill({ json: { files: r.request().postDataJSON().files, failed: [] } }) }
+    await r.fulfill({ json: { on: true, size: bin ? 5e8 : 0, files: bin ? [{ id: 77, name: 'too many.mp4', path: '/videos/a/too many.mp4', size: 5e8, at: Date.now() / 1000 - 60, scene: 143, title: 'Two of it' }] : [] } })
+  })
+  const spare = (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0].scenes[1].files[0].id
+  await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), said = page.locator('.dp-said'), move = group.getByRole('button', { name: 'Move the other file to the trash' })
+  await expect(group.getByRole('button', { name: 'Make one scene' })).toBeVisible(); await expect(move).toHaveCount(0)
+  await group.getByRole('button', { name: 'Make one scene' }).click(); await expect(move).toBeVisible(); await noSideScroll(page); await move.click()
+  await expect(said).toContainText('1 file moved to the trash. It takes up space until you empty it.'); expect(sent).toEqual([[spare]]); await noSideScroll(page)
+  await said.getByRole('button', { name: 'See the trash' }).click(); await expect(page.getByText('/videos/a/too many.mp4')).toBeVisible(); await expect(said.getByRole('button', { name: 'See the trash' })).toHaveCount(0)
 })
 
 test('files that can go are moved to the trash, put back, and deleted only when it is emptied', async ({ page }) => {
@@ -659,7 +1000,7 @@ test('searching everything finds settings too, last, and also when the library c
   await open(page)
   const find = () => (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
   const sets = page.locator('#found .fsets a'), power = page.locator('#s-power [aria-pressed=true]')
-  await find(); await page.locator('#fq').fill('cpu'); await expect(sets).toHaveCount(1); await expect(sets).toContainText('Use the computer'); await expect(sets).toContainText('Background work'); await expect(page.locator('#found :is(.hint,.every)')).toHaveCount(0)
+  await find(); await page.locator('#fq').fill('cpu'); await expect(sets).toHaveCount(1); await expect(sets).toContainText('How hard may the server work?'); await expect(sets).toContainText('Background work'); await expect(page.locator('#found :is(.hint,.every)')).toHaveCount(0)
   await page.locator('#fq').press('Enter')
   await expect(page).toHaveURL(/#\/settings\/work\/power$/); await expect(page.locator('#find')).toHaveCount(0); await expect(power).toBeFocused()
   // The setting that is open already is shown again.
@@ -890,9 +1231,25 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
   await expect(page.locator('.folders')).toHaveCount(0)
 })
 
+test('while the server keeps timings, pages say how long they took, and the log saves them', async ({ page }) => {
+  const told: { page: string; first_ms: number; done_ms: number }[] = []; let over = 0
+  await page.route('**/api/v1/me', async r => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), timings: true } }) })
+  await page.route('**/api/v1/server/timings**', r => { if (r.request().method() === 'POST') told.push(r.request().postDataJSON()); else over++; return r.fulfill({ status: 204 }) })
+  await open(page)
+  await expect.poll(() => told.map(t => t.page)).toEqual(['start scenes'])
+  await page.goto('/#/tags'); await expect.poll(() => told.map(t => t.page)).toEqual(['start scenes', 'tags'])
+  await page.goto('/#/settings/system/log')
+  const bar = page.getByRole('group', { name: 'Timings' })
+  await expect(bar.getByRole('link', { name: 'Save timings' })).toHaveAttribute('href', '/api/v1/server/timings?download=true')
+  await bar.getByRole('button', { name: 'Start over' }).click()
+  await expect(bar.getByRole('status')).toHaveText('Started over'); expect(over).toBe(1)
+  await noSideScroll(page)
+  for (const t of told) { expect(t.page).toMatch(/^[a-z/ -]+$/); expect(t.done_ms).toBeGreaterThanOrEqual(t.first_ms); expect(t.done_ms).toBeLessThan(15000) }
+})
+
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'help', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -902,7 +1259,7 @@ test('every settings page fits, and colours change', async ({ page }) => {
 test('a setting is found by another word for it, opened, marked, and the search is still there on the way back', async ({ page }) => {
   await open(page); await page.goto('/#/settings')
   const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')
-  await box.fill('cpu'); await expect(hits).toHaveCount(1); await expect(hits).toContainText('Use the computer'); await expect(hits).toContainText('Background work'); await noSideScroll(page)
+  await box.fill('cpu'); await expect(hits).toHaveCount(1); await expect(hits).toContainText('How hard may the server work?'); await expect(hits).toContainText('Background work'); await noSideScroll(page)
   await hits.click()
   await expect(page).toHaveURL(/#\/settings\/work\/power$/)
   const row = page.locator('#s-power'); await expect(row).toBeInViewport(); await expect(row).toHaveClass(/foundset/)
@@ -991,20 +1348,20 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   await page.goto('/#/settings/look')
   const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   const before = await bg()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
-  await page.getByRole('button', { name: /^Ember/ }).click()
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
+  await page.getByRole('button', { name: /^Ember Near/ }).click()
   await expect(root).toHaveAttribute('data-theme', 'ember')
   await expect.poll(bg).not.toBe(before)
   await noSideScroll(page)
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'ember')
-  await expect(page.getByRole('button', { name: /^Ember/ })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await expect(page.getByRole('button', { name: /^Ember Near/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await expect.poll(bg).toBe(before)
 
   await page.evaluate(() => { localStorage.theme = 'from-a-newer-version' })
   await page.reload()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
   await page.evaluate(() => { localStorage.removeItem('theme') })
 })
 
@@ -1048,7 +1405,7 @@ test('your own theme is made, kept, refused when broken, and removed', async ({ 
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(accent).toBe('#ff8a3d')
   await page.getByRole('button', { name: 'Remove' }).click()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
 })
 
 test('a card lifts and says what it holds, and a scene page takes a wash from its cover, except in SFW mode', async ({ page }) => {
@@ -1066,14 +1423,13 @@ test('a card lifts and says what it holds, and a scene page takes a wash from it
   await page.keyboard.press('Alt+s')
 })
 
-test('cards follow the theme until a layout is picked, in every list, and fit', async ({ page }) => {
+test('cards are laid out as picked whatever the theme, and shown before they are picked', async ({ page }) => {
   await open(page)
   const root = page.locator('html')
   await page.goto('/#/settings/look')
   await expect(root).toHaveAttribute('data-cards', 'over')
   await page.getByRole('button', { name: /^Onyx/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  await expect(root).toHaveAttribute('data-theme', 'onyx'); await expect(root).toHaveAttribute('data-cards', 'over')
   // Focus (or the mouse) shows a layout in the preview before it is picked.
   await page.getByRole('button', { name: 'Glass label', exact: true }).focus()
   await expect(root).toHaveAttribute('data-cards', 'glass')
@@ -1082,17 +1438,15 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
     await page.getByRole('button', { name: 'Big first', exact: true }).hover()
     await expect(root).toHaveAttribute('data-cards', 'big')
   }
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).focus()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
-  // Your own theme can name a layout for Theme's choice.
-  await page.getByRole('button', { name: 'Make your own' }).click()
-  await page.getByLabel('Card layout').selectOption('big')
-  await page.getByRole('button', { name: 'Save and use' }).click()
-  await expect(root).toHaveAttribute('data-cards', 'big')
-  await page.getByRole('button', { name: 'Remove' }).click()
-  await page.getByRole('button', { name: /^Onyx/ }).click()
-  for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['List', 'list']]) {
+  await page.getByRole('button', { name: 'On the picture', exact: true }).focus()
+  await expect(root).toHaveAttribute('data-cards', 'over')
+  await expect(page.getByRole('button', { name: 'On the picture', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['Picture wall', 'wall'], ['List', 'list']]) {
+  test(`the card layout ${name} fits, keeps its text and is remembered`, async ({ page }) => {
+    await open(page)
+    const root = page.locator('html')
     await page.goto('/#/settings/look')
     await page.getByRole('button', { name, exact: true }).click()
     await expect(root).toHaveAttribute('data-cards', id)
@@ -1105,13 +1459,56 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
     const { card: c, text: x, pic } = await card.evaluate(e => { const r = (q: string) => { const b = (q ? e.querySelector(q)! : e).getBoundingClientRect(); return { right: b.right, bottom: b.bottom } }; return { card: r(''), text: r('.text'), pic: r('.pic') } })
     expect(x.bottom).toBeLessThanOrEqual(c.bottom + 1)
     expect(pic.right).toBeLessThanOrEqual(c.right + 1)
-  }
+    await page.reload()
+    await expect(root).toHaveAttribute('data-cards', id)
+  })
+}
+
+test('who left the layout to the theme, as one could in 0.4, keeps what they had', async ({ page }) => {
+  await open(page)
+  const root = page.locator('html')
+  await page.evaluate(() => { localStorage.cards = 'theme'; localStorage.cardsNow = 'below' })
   await page.reload()
-  await expect(root).toHaveAttribute('data-cards', 'list')
+  await expect(root).toHaveAttribute('data-cards', 'below')
   await page.goto('/#/settings/look')
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
-  await page.getByRole('button', { name: /^Alcova/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'over')
+  await expect(page.getByRole('button', { name: 'Text below', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the storyboard shows frames that open their place, and SFW mode covers them', async ({ page }) => {
+  const sheet = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  await page.route('**/api/v1/scenes/*/sprites', r => r.fulfill({ contentType: 'image/png', body: sheet }))
+  await open(page); await page.evaluate(() => { localStorage.cards = 'board' }); await page.goto('/#/scenes'); await page.reload()
+  const card = page.locator('#main .grid > .card').first(), frames = card.locator('.frames a').filter({ visible: true })
+  await expect(card).toBeVisible(); await noSideScroll(page)
+  await expect(frames).toHaveCount(page.viewportSize()!.width > 760 ? 6 : 4)
+  await expect(frames.first()).toHaveCSS('background-image', /sprites/)
+  const [c, f] = [await card.boundingBox(), await frames.last().boundingBox()]
+  expect(f!.x + f!.width).toBeLessThanOrEqual(c!.x + c!.width + 1); expect(f!.y + f!.height).toBeLessThanOrEqual(c!.y + c!.height + 1)
+  await page.evaluate(() => { document.documentElement.dataset.sfw = '' })
+  await expect(frames.first()).toHaveCSS('background-image', 'none')
+  await page.evaluate(() => { delete document.documentElement.dataset.sfw })
+  const at = (await frames.last().getAttribute('href'))!; expect(at).toMatch(/^#\/scene\/\d+\/\d+$/)
+  await frames.last().click(); await expect(page).toHaveURL(new RegExp(at + '$'))
+})
+
+test('the table lines up, sorts by its headings, and lets scenes be selected', async ({ page }) => {
+  await open(page); await page.evaluate(() => { localStorage.cards = 'table' }); await page.goto('/#/scenes'); await page.reload()
+  const lines = page.locator('#main .grid > .card'), wide = page.viewportSize()!.width > 760, head = page.locator('#main .lhead')
+  await expect(lines.first().locator('.c-title')).toBeVisible(); await noSideScroll(page)
+  expect((await lines.first().boundingBox())!.height).toBeLessThan(100)
+  if (wide) {
+    const left = (l: ReturnType<typeof page.locator>) => l.evaluate(e => e.getBoundingClientRect().left)
+    expect(Math.abs(await left(head.locator('.c-date')) - await left(lines.first().locator('.c-date')))).toBeLessThan(2)
+    const asked = page.waitForRequest(r => /sort/.test(r.url() + (r.postData() ?? '')) && /duration/.test(r.url() + (r.postData() ?? '')))
+    await head.getByRole('button', { name: /^Sort by length/ }).click(); await asked
+    await expect(head.getByRole('button', { name: /^Sort by length, now/ })).toBeVisible()
+    const before = await head.getByRole('button', { name: /^Sort by length/ }).getAttribute('aria-label')
+    await head.getByRole('button', { name: /^Sort by length/ }).click()
+    await expect(head.getByRole('button', { name: /^Sort by length/ })).not.toHaveAttribute('aria-label', before!)
+  } else await expect(head).toBeHidden()
+  await page.getByRole('button', { name: 'Select several' }).filter({ visible: true }).click()
+  await lines.nth(1).click(); await expect(lines.nth(1)).toHaveClass(/picked1/)
+  await expect(page.getByRole('region', { name: 'Selected' }).filter({ visible: true })).toContainText('1 selected')
 })
 
 test('cards come in three sizes, and performer and studio lists follow the layout', async ({ page }) => {
@@ -1146,7 +1543,7 @@ test('cards come in three sizes, and performer and studio lists follow the layou
     expect(name!.x).toBeGreaterThan(pic!.x + pic!.width - 1)
   }
   await page.goto('/#/settings/look')
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
+  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: 'On the picture' }).click()
   await page.goto('/#/performers')
   const one = page.locator('#main .person').first(), [pic, name] = [await one.locator('.photo').boundingBox(), await one.locator('.name').boundingBox()]
   expect(name!.y + name!.height).toBeLessThanOrEqual(pic!.y + pic!.height + 1)
@@ -1182,30 +1579,176 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   await page.keyboard.press('Alt+s')
   await expect(letters).toBeHidden()
   await page.keyboard.press('Alt+s')
-  // Grain is drawn only by the themes that have it.
+  // Grain is only drawn when picked, or by a theme that has it, with one speck for each pixel of the screen.
   const grain = () => page.evaluate(() => getComputedStyle(document.documentElement, '::before').backgroundColor)
   expect(await grain()).toBe('rgba(0, 0, 0, 0)')
-  await page.evaluate(() => { localStorage.theme = 'hearth'; dispatchEvent(new StorageEvent('storage')) })
+  await page.evaluate(() => { localStorage.backdrop = 'grain'; dispatchEvent(new StorageEvent('storage')) })
+  expect(await page.evaluate(() => [getComputedStyle(document.documentElement, '::before').maskImage.slice(0, 15), Math.round(parseFloat(document.documentElement.style.getPropertyValue('--speck')) * devicePixelRatio)])).toEqual(['url("data:image', 256])
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
+})
+
+test('on Aurora only text that lies on the backdrop has a shadow, not what is written on a button', async ({ page }) => {
+  await open(page); await page.goto('/#/health/duplicates/alike'); const button = page.getByRole('button', { name: 'Not duplicates' }).first(); await expect(button).toBeVisible()
+  await page.evaluate(() => { const d = document.documentElement.dataset; d.mode = 'dark'; d.bg = 'aurora' })
+  await expect(page.locator('main .dp-lead:visible')).not.toHaveCSS('text-shadow', 'none'); await expect(button).toHaveCSS('text-shadow', 'none')
+  await button.hover(); await expect(button).toHaveCSS('text-shadow', 'none')
 })
 
 test('a backdrop follows the theme until one is picked, and is kept', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
   const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
+  await expect(behind).toHaveAttribute('data-kind', 'fells')
+  await page.getByRole('button', { name: /^Midnight/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'crescent')
+  await page.getByRole('button', { name: /^High contrast/ }).click()
   await expect(root).toHaveAttribute('data-bg', 'theme')
   await expect(behind).toHaveCount(0)
   await page.getByRole('button', { name: /^Lapis/ }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'facets')
+  await expect(behind).toHaveAttribute('data-kind', 'lapis')
   await group.getByRole('button', { name: 'Layers' }).click()
-  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await page.reload()
   await expect(behind).toHaveAttribute('data-kind', 'layers')
   await noSideScroll(page)
+  // Panels are glass over a backdrop, and solid without one.
+  const pane = () => page.locator('.sets').first().evaluate(e => { const c = getComputedStyle(e).backgroundColor; return /^rgb\(/.test(c) ? 'solid' : 'glass' })
+  expect(await pane()).toBe('glass')
   await group.getByRole('button', { name: 'Plain' }).click()
   await expect(behind).toHaveCount(0)
+  await expect.poll(pane).toBe('solid')
   await group.getByRole('button', { name: "Theme's choice" }).click()
-  await expect(root).toHaveAttribute('data-bg', 'theme')
+  await expect(behind).toHaveAttribute('data-kind', 'fells')
+})
+
+test('a backdrop with depth shifts as the page scrolls, except on a TV or when asked for less motion', async ({ page }, info) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const last = page.locator('.behind:not(.small) .plane').last(), moved = () => last.evaluate(e => (e as SVGElement).style.transform)
+  await expect(last).toBeAttached()
+  await page.evaluate(() => scrollTo(0, 400))
+  if (info.project.name === 'tv') { await page.waitForTimeout(300); expect(await moved()).toBe('') }
+  else await expect.poll(moved).toMatch(/translate3d\(0px, -\d/)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(moved).toBe('')
+})
+
+test('the northern lights move, but not on a TV, when asked for less motion, or while a video plays', async ({ page }, info) => {
+  await open(page)
+  const sky = page.locator('.behind:not(.small) canvas'), look = () => sky.evaluate(c => (c as HTMLCanvasElement).toDataURL())
+  const moves = async () => { const a = await look(); await page.waitForTimeout(400); return a !== await look() }
+  await expect(sky).toBeAttached()
+  // What is written right on it has an edge in the page's own colour.
+  await expect.poll(() => page.locator('main').evaluate(e => getComputedStyle(e).textShadow)).not.toBe('none')
+  // How strong they are can be set.
+  expect(await sky.evaluate(c => { const b = c.closest<HTMLElement>('.behind')!, all = getComputedStyle(c).opacity; b.style.setProperty('--much', '0.5'); const half = getComputedStyle(c).opacity; b.style.removeProperty('--much'); return [all, half] })).toEqual(['1', '0.5'])
+  // Something is drawn, also where it stands still.
+  await expect.poll(() => sky.evaluate(c => (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data.some(x => x > 60))).toBe(true)
+  if (info.project.name === 'tv') { expect(await moves()).toBe(false); return }
+  await expect.poll(moves).toBe(true)
+  // Not every browser here can play the videos, so this one only says that it does.
+  await page.evaluate(() => { const v = document.createElement('video'); v.id = 'made-up'; v.hidden = true; document.body.append(v); v.dispatchEvent(new Event('play')) })
+  await expect.poll(moves).toBe(false)
+  await page.evaluate(() => document.querySelector('#made-up')!.dispatchEvent(new Event('pause')))
+  await expect.poll(moves).toBe(true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(moves).toBe(false)
+  // No night sky on a light page, but a sunrise, with clouds that drift as slowly.
+  await page.evaluate(() => { localStorage.mode = 'light'; dispatchEvent(new StorageEvent('storage')) })
+  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'daybreak')
+  await expect.poll(moves).toBe(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect.poll(moves).toBe(true)
+})
+
+test('a backdrop is adjusted, and kept', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const behind = page.locator('.behind:not(.small)'), drawn = () => behind.locator('path').last().getAttribute('d'), panel = page.getByRole('group', { name: 'Adjust the backdrop' })
+  // A theme picked before keeps its look.
+  await page.getByRole('button', { name: /^Petrol and lilac/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'pavilion')
+  await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Arches', exact: true }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'arches')
+  const ours = await drawn()
+  await page.getByRole('button', { name: 'Adjust', exact: true }).click()
+  await panel.getByRole('button', { name: 'Drawing 2' }).click()
+  await expect.poll(drawn).not.toBe(ours)
+  await expect(page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Arches' })).toHaveAttribute('aria-pressed', 'true')
+  const planes = behind.locator('.plane')
+  await panel.getByRole('slider', { name: 'Arches' }).fill('5')
+  await expect(planes).toHaveCount(5)
+  await panel.getByRole('button', { name: 'More' }).click()
+  await panel.getByRole('button', { name: 'Mirrored' }).click()
+  await expect(behind).toHaveClass(/mirrored/)
+  await noSideScroll(page)
+  const mine = await drawn()
+  await page.reload()
+  await expect(planes).toHaveCount(5); expect(await drawn()).toBe(mine)
+  // Another backdrop has no such settings of its own yet, and one without depth has none at all.
+  await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Facets' }).click()
+  await expect(page.getByRole('button', { name: 'Adjust', exact: true })).toHaveCount(0)
+  await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: "Theme's choice" }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'pavilion')
+})
+
+test('a painted backdrop has layers that shift, a fire that stands still when it should, and only the settings it can have', async ({ page }, info) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const behind = page.locator('.behind:not(.small)'), fire = behind.locator('.flickers'),
+    // A computer that is slow with it shows no fire that moves, which a busy one here can turn out to be.
+    burns = () => fire.evaluate(e => { document.documentElement.classList.remove('slow'); return getComputedStyle(e).animationName !== 'none' })
+  await page.getByRole('button', { name: /^Hearth/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'coals')
+  expect(await behind.locator('.plane > i').evaluateAll(all => Promise.all(all.map(e => fetch(/url\("(.+)"\)/.exec(getComputedStyle(e).backgroundImage)![1]).then(r => r.headers.get('content-type')))))).toEqual(['image/webp', 'image/webp'])
+  if (info.project.name === 'tv') expect(await burns()).toBe(false)
+  else {
+    await expect.poll(burns).toBe(true)
+    await page.evaluate(() => { const v = document.createElement('video'); v.id = 'made-up'; v.hidden = true; document.body.append(v); v.dispatchEvent(new Event('play')) })
+    await expect.poll(burns).toBe(false)
+    await page.evaluate(() => document.querySelector('#made-up')!.dispatchEvent(new Event('pause')))
+    await expect.poll(burns).toBe(true)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(burns).toBe(false)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
+  // Sparks drift among the trees, and are as still as the fire on a TV.
+  await page.getByRole('button', { name: /^Forest/ }).click()
+  await expect(behind.locator('.sparks b')).toHaveCount(24)
+  expect(await behind.locator('.sparks b').first().evaluate(e => getComputedStyle(e).animationName)).toBe(info.project.name === 'tv' ? 'none' : 'drift')
+  if (info.project.name !== 'tv') {
+    const at = () => behind.locator('.sparks b').first().evaluate(e => Number(e.getAnimations()[0]?.currentTime ?? 0)), was = await at()
+    await expect.poll(async () => { await page.evaluate(() => document.documentElement.classList.remove('slow')); return at() }).toBeGreaterThan(was)
+  }
+  await page.getByRole('button', { name: /^Egypt/ }).click()
+  await expect(behind.locator('.plane')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Adjust', exact: true }).click()
+  const panel = page.getByRole('group', { name: 'Adjust the backdrop' })
+  await expect(panel.getByRole('slider')).toHaveCount(2); await expect(panel.getByRole('button', { name: 'Shuffle' })).toHaveCount(0)
+  await panel.getByRole('slider', { name: 'Strength' }).fill('50')
+  await expect(behind).toHaveCSS('opacity', '0.5')
+  await panel.getByRole('button', { name: 'Mirrored' }).click()
+  await page.reload()
+  await expect(behind).toHaveClass(/mirrored/); await expect(behind).toHaveCSS('opacity', '0.5')
+  await noSideScroll(page)
+})
+
+test('a backdrop is set in a theme of your own, and the page shows it before it is kept', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const behind = page.locator('.behind:not(.small)'), planes = behind.locator('.plane')
+  await page.getByRole('button', { name: 'Make your own' }).click()
+  const editor = page.getByRole('group', { name: 'Your own theme' })
+  await editor.getByLabel('Backdrop').selectOption('swell')
+  await expect(behind).toHaveAttribute('data-kind', 'swell')
+  await editor.getByRole('button', { name: 'Adjust', exact: true }).click()
+  await editor.getByRole('slider', { name: 'Waves' }).fill('4')
+  await expect(planes).toHaveCount(5)
+  await editor.getByRole('button', { name: 'Edit as a file' }).click()
+  await expect(editor.getByLabel('Theme file')).toHaveValue(/\[backdrop\]\namount = 4\n/)
+  await editor.getByRole('button', { name: 'Save and use' }).click()
+  await page.reload()
+  await expect(behind).toHaveAttribute('data-kind', 'swell'); await expect(planes).toHaveCount(5)
 })
 
 test('several themes of your own are kept, and a file from a newer version still opens', async ({ page }) => {
@@ -1235,7 +1778,7 @@ test('several themes of your own are kept, and a file from a newer version still
   await expect(root).toHaveAttribute('data-theme', 'custom')
   await page.getByRole('button', { name: 'Remove' }).click()
   await expect(before).toHaveCount(0)
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
   await harbour.click()
   await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByLabel('Name', { exact: true }).fill('Harbour at night')
@@ -1310,7 +1853,9 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   await expect(match.getByRole('button', { name: 'Yes, use it' })).toBeDisabled()
   await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Yes, use it' }).click()
   const done = page.locator('.npart', { hasText: 'Filled in' }).locator('.nw').filter({ has: page.locator(`a[href="${at}"]`) })
-  await expect(done).toContainText('Chosen by you')
+  await expect(done).toContainText('Chosen by you'); if (process.env.SHOT) await done.screenshot({ path: `${process.env.SHOT}/undo-${test.info().project.name}.png` })
+  // Its button is as wide as its word.
+  expect(await done.getByRole('button', { name: 'Undo' }).evaluate(x => x.scrollWidth <= x.clientWidth)).toBe(true)
   await done.getByRole('button', { name: 'Undo' }).click()
   await choose(); await expect(one).toContainText(/Match [12] of 2/)
   // Searching by oneself is behind its own button once something was found.
@@ -1604,6 +2149,57 @@ test('some scenes are chosen from any number on, and all between two', async ({ 
   await expect(on).toHaveCount(4); await expect(bar).toContainText('4 selected')
 })
 
+test('performers can be selected in the displayed order or from any number on', async ({ page }) => {
+  const people = Array.from({ length: 642 }, (_, i) => ({
+    id: i + 1, name: `Example ${String([3, 1, 4, 2][i] ?? i + 1).padStart(3, '0')}`, died: false, my: {}, scenes: 0,
+  }))
+  const byName = [...people].sort((a, b) => a.name.localeCompare(b.name))
+  const portions: [number, number][] = []
+  await page.route('**/api/v1/performers/query', async route => {
+    const { sort, offset = 0, limit = 60 } = route.request().postDataJSON()
+    if (limit !== 60) portions.push([offset, limit])
+    await route.fulfill({ json: { total: people.length, items: (sort === 'name' ? byName : people).slice(offset, offset + limit) } })
+  })
+  await page.goto('/#/performers')
+  const select = page.getByRole('button', { name: 'Select several' })
+  const bar = page.getByRole('region', { name: 'Selected' })
+  const cards = page.locator('main .person[data-id]'), picked = page.locator('main .person.picked1')
+  const card = (id: number) => cards.and(page.locator(`[data-id="${id}"]`))
+  const touch = test.info().project.use.hasTouch
+  const hold = async (id: number) => {
+    await card(id).scrollIntoViewIfNeeded()
+    await card(id).dispatchEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  }
+  const release = (id: number) => card(id).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  await expect(cards.first()).toHaveAttribute('data-id', '1')
+  await select.click(); await card(1).click()
+  await expect(bar).toContainText('another for all between'); await noSideScroll(page)
+  await page.locator('.head .sel select:visible').selectOption('name')
+  await expect(cards.first()).toHaveAttribute('data-id', '2')
+  if (touch) await hold(5)
+  else await card(5).click({ modifiers: ['Shift'] })
+  await expect(bar).toContainText('3 selected')
+  await expect(card(3)).toHaveClass(/picked1/); await expect(card(2)).not.toHaveClass(/picked1/)
+  if (touch) { await release(5); await hold(2) }
+  else await card(2).click({ modifiers: ['Shift'] })
+  await expect(picked).toHaveCount(5)
+  if (touch) { await release(2); await card(2).tap(); await expect(picked).toHaveCount(4) }
+  await bar.getByRole('button', { name: 'Stop selecting' }).click()
+  await expect(picked).toHaveCount(0)
+  await select.click()
+
+  const some = bar.getByRole('button', { name: 'Some…' }), submit = bar.getByRole('button', { name: 'Select', exact: true })
+  const from = bar.getByLabel('From number'), count = bar.getByLabel('How many')
+  await some.click(); await noSideScroll(page)
+  await count.fill('40'); await from.fill('100'); await submit.click()
+  await expect(bar).toContainText('40 selected')
+  await some.click(); await expect(from).toHaveValue('140'); await expect(count).toHaveValue('40'); await submit.click()
+  await expect(bar).toContainText('80 selected')
+  await some.click(); await expect(from).toHaveValue('180'); await from.fill('640'); await submit.click()
+  await expect(bar).toContainText('83 selected')
+  expect(portions).toEqual([[99, 40], [139, 40], [639, 3]])
+})
+
 test('a handle beside a long list goes anywhere in it, and what is in sight stays put', async ({ page }) => {
   await open(page); const asked: { offset?: number; limit?: number }[] = []; page.on('request', r => { if (r.url().endsWith('/scenes/query')) asked.push(r.postDataJSON()) })
   await page.getByLabel('Sort', { exact: true }).selectOption('date'); const q = { sort: 'date', desc: true }
@@ -1738,6 +2334,25 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work-${test.info().project.name}.png`, fullPage: true })
 })
 
+test('a plugin that cannot start says why, and is tried again when asked, on its own page and under background work', async ({ page }) => {
+  const by = { plugin: 'finder', name: 'Finder', task: 'moments' }, asks = { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }
+  let cant: object | null = { why: 'It stopped before it was ready', last: "No module named 'example'", missing: false, machine: 'Attic', next: Math.floor(Date.now() / 1000) + 290, asleep: false }, tries = 0
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { running: [], waiting: [{ kind: 'plugin', only: 'finder:moments', count: 6, done: 0, by, ...(cant ? { held: 'cant_start', cant } : {}) }], paused: false, failed_total: 0, failed: [], recent: [] } }))
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings: {}, help: {}, choices: {}, scans: { new: false, keep: 'ask' }, selection: { query: {}, limit: null }, media: 0, media_bytes: 0, store_bytes: 0, place: 'away', workers: [], source: null, before: null, runtime: null, trial: false, cant }] }))
+  await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
+  await page.route('**/api/v1/plugins/finder/try', route => { tries++; cant = null; return route.fulfill({ status: 204 }) })
+  await page.goto('/#/settings/work'); const said = page.getByRole('note').filter({ hasText: 'so its work waits' })
+  await expect(said).toContainText('Finder can’t start on Attic'); await expect(said).toContainText("No module named 'example'"); await expect(said).toContainText('in about 5 minutes'); await noSideScroll(page)
+  await expect(page.locator('.lines[aria-live]')).toContainText('6 scenes')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/cant-work-${test.info().project.name}.png` })
+  await said.getByRole('link', { name: 'Its settings' }).click()
+  const card = page.locator('[data-plugin="finder"]'); await expect(card.getByRole('note').filter({ hasText: 'so its work waits' })).toContainText('Finder can’t start on Attic'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/cant-settings-${test.info().project.name}.png` })
+  await card.getByRole('button', { name: 'Try now' }).click(); await expect(card.getByRole('button', { name: 'Try now' })).toHaveCount(0); expect(tries).toBe(1)
+  // One that isn't set up on this server isn't started there, and says what else there is.
+  cant = { why: "It needs Python 3.12, which isn't set up for it here", last: null, missing: true, machine: null, next: Math.floor(Date.now() / 1000) + 20, asleep: false }
+  await page.goto('/#/settings/work'); await page.reload(); await expect(said).toContainText('Finder isn’t set up on this server'); await expect(said).toContainText('let it run on a worker machine'); await expect(said).toContainText('in less than a minute')
+})
 test('work of a plugin that indexes videos has words of its own, and any other says whose it is', async ({ page }) => {
   const work = (task: string, name: string) => ({ kind: 'plugin', only: `${name.toLowerCase()}:${task}`, by: { plugin: name.toLowerCase(), name, task } })
   const eyes = work('frame-embeddings', 'Eyes'), odd = work('something-new', 'Oddity')
@@ -1771,6 +2386,14 @@ test('the changes made are listed, and each run has its own page', async ({ page
   await page.goto('/#/changes'); await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true'); await noSideScroll(page)
   const first = page.locator('.chr').first()
   if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true') }
+})
+
+test('the files of the app come packed, for who takes that', async ({ page }) => {
+  await page.goto('/#/scenes'); const file = new URL((await page.locator('script[src*="/assets/"]').first().getAttribute('src'))!, page.url()).href
+  const ask = async (how: string) => { const r = await page.request.get(file, { headers: { 'accept-encoding': how } }); expect(r.headers()['content-type']).toContain('javascript'); expect(r.headers()['cache-control']).toContain('immutable'); return [r.headers()['content-encoding'], await r.text()] }
+  const [none, plain] = await ask('identity'); expect(none).toBeUndefined()
+  for (const how of ['gzip', 'br']) expect(await ask(how), how).toEqual([how, plain])
+  expect((await ask('gzip, deflate, br'))[0]).toBe('br')
 })
 
 test('a list opened before comes back at once, and starts loading when its link is pressed', async ({ page }) => {
@@ -1916,7 +2539,7 @@ test('performers are found by the studio, tags and more of a scene they are in',
   // Saved, and the same after a reload.
   const title = `In scenes ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(n).toHaveText(total)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
   await page.reload(); await filters(page); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
   for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
@@ -1938,7 +2561,9 @@ for (const at of ['studios', 'tags'] as const) test(`${at} are found by the scen
   await part('With a performer who is…').getByLabel('Performer’s age from').fill('20'); await part('With a performer who is…').getByLabel('Performer’s age from').press('Tab'); await expect(chip).toHaveCount(3); await expect(n).toHaveText(await want({ all: [one, { field: 'date', op: 'gte', value: '2018' }, { performer: { age: [20, null] } }] })); const total = (await n.textContent())!, chips = await chip.allInnerTexts()
   const title = `Scenes of ${at} ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(n).toHaveText(everything); await button(title).click(); await expect(n).toHaveText(total)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everything)
+  // The numbers can be the same with and without it, so what was chosen is waited for.
+  await button(title).click(); await expect(chip).toHaveText(chips); await expect(n).toHaveText(total)
   await page.reload(); await expect(n).toHaveText(total); await filters(page); await expect(chip).toHaveText(chips)
   for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
@@ -2774,7 +3399,7 @@ test('For you lists what one hasn’t watched, says why, and follows a new favou
 })
 
 /** A page of lists by a plugin that isn't there: its answers are played here. What it was asked for is given back. */
-async function lister(page: Page, start: 'off' | 'ready') {
+async function lister(page: Page, start: 'off' | 'ready', empty = false) {
   await open(page)
   const base = await page.evaluate(async () => (await fetch('/api/v1/me/for-you?limit=40')).json()), all = base.items.map((x: { scene: object }) => x.scene)
   // The made-up library has no plugin, so its answers are played here.
@@ -2784,7 +3409,7 @@ async function lister(page: Page, start: 'off' | 'ready') {
     const r = route.request()
     if (r.method() === 'PUT') { const { on } = r.postDataJSON(); asked.push(on); state = on ? 'building' : 'off'; asks = 0; return route.fulfill({ json: by() }) }
     if (state === 'building' && ++asks > 2) state = 'ready'
-    if (state !== 'ready') return route.fulfill({ json: { ...base, by: by() } })
+    if (state !== 'ready' || empty) return route.fulfill({ json: { ...base, by: by() } })
     const lane = new URL(r.url()).searchParams.get('lane') ?? 'for-you', of = lane === 'for-you' ? all.slice(0, 6) : all.slice(6, 9)
     const reasons = [{ why: 'like_performer', item: { id: 1, name: 'Someone with a rather long name' }, rating: null }, { why: 'liked_before', item: { id: 1, name: 'x' }, rating: null }, { why: 'tag', item: { id: 2, name: 'Picnic' }, rating: null }]
     await route.fulfill({ json: { total: of.length, offset: 0, revision: lane.length, items: of.map((scene: object, i: number) => ({ scene, reasons: i ? [] : reasons })), lanes, lane, by: by() } })
@@ -2846,6 +3471,13 @@ test('a plugin makes lists for whoever asks', async ({ page }) => {
   await lists.getByRole('link', { name: 'Best bets' }).click()
   await expect(cards).toHaveCount(3); await expect(main).toContainText('The strongest matches'); await expect(lists.getByRole('link', { name: 'Best bets' })).toHaveAttribute('aria-current', 'page')
   await page.goBack(); await expect(cards).toHaveCount(6)
+})
+
+test('a plugin that knows nothing of someone yet leaves the simple list, and says so at the top', async ({ page }) => {
+  await lister(page, 'ready', true)
+  const main = page.locator('#main')
+  await expect(main.locator('.pick').first()).toBeVisible(); await expect(main.getByRole('navigation', { name: 'Lists' })).toHaveCount(0)
+  await expect(main.getByText('Lister has nothing to go by yet')).toBeInViewport(); await expect(main.locator('.made1')).toContainText('Lister last looked'); await noSideScroll(page)
 })
 
 test('a plugin stops making lists when they say so', async ({ page }) => {
@@ -2952,6 +3584,9 @@ test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, nam
   await page.getByRole('button', { name: /^Menu/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Insights' }).click()
   const main = page.locator('#main'), part = (name: string) => main.getByRole('region', { name })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Insights'); await noSideScroll(page)
+  // The way to its lists keeps its words on a phone too, inside the button and on the screen.
+  const back = main.getByRole('link', { name: 'Lister', exact: true }), fits = await back.evaluate(e => ({ inside: e.scrollWidth <= e.clientWidth, right: e.getBoundingClientRect().right <= innerWidth }))
+  expect(fits).toEqual({ inside: true, right: true }); await expect(back).toHaveText('Lister')
   await expect(main.locator('.nums dd')).toHaveText(['1,234', '42%', '14 Nov 2023'])
   // Every bar says its number, and both of a row are on one scale.
   const bars = part('What sets you apart'); await expect(bars.locator('.bar b')).toHaveText(['What you watch: 50%', 'Your library: 10%', 'What you watch: 3.4%', 'Your library: 25%'])
@@ -2971,6 +3606,18 @@ test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, nam
   await plot.dispatchEvent('pointerleave'); await expect(said).toHaveText(['31%', '20%'])
   // Gone since, it says so.
   there = false; await page.reload(); await expect(main).toContainText('This page isn’t there')
+})
+
+test('someone or a scene with the same link twice can be edited', async ({ page }) => {
+  // Databases do say a link twice, and both are kept as they came.
+  const twice = ['https://example.com/a', 'https://example.com/b', 'https://example.com/a']
+  for (const [kind, name] of [['performers', 'Edit performer'], ['scenes', 'Edit scene']]) {
+    await page.route(new RegExp(`/api/v1/${kind}/1$`), async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...await r.json(), links: twice } }) })
+    await page.goto(`/#/${kind.slice(0, -1)}/1`); await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const gone = page.getByRole('dialog', { name }).getByRole('button', { name: 'Remove https://example.com/a' }); await expect(gone).toHaveCount(2)
+    await gone.first().click(); await expect(gone).toHaveCount(1); await page.getByRole('dialog', { name }).getByRole('button', { name: 'Close', exact: true }).first().click()
+    const leave = page.getByRole('button', { name: /Leave|Discard|Throw/ }); if (await leave.count()) await leave.first().click()
+  }
 })
 
 test('each plugin is a card of its own that says whether it is on, and a setting can be a choice', async ({ page }) => {
@@ -2999,6 +3646,20 @@ test('each plugin is a card of its own that says whether it is on, and a setting
   put.length = 0; await card('finder').getByRole('switch', { name: 'Run on new scenes by itself' }).click(); await expect(card('finder').getByRole('switch', { name: 'Run on new scenes by itself' })).toBeChecked()
   const keep = card('finder').getByRole('combobox', { name: 'Moments and tags it finds' }); await expect(keep).toHaveValue('ask'); await keep.selectOption('Add what it is sure of'); await expect(card('finder')).toContainText('The rest waits in the scene'); await noSideScroll(page)
   expect(put).toEqual([{ scans: { new_scenes: true, keep: 'ask' } }, { scans: { new_scenes: true, keep: 'sure' } }]); if (process.env.SHOT) await card('finder').screenshot({ path: `${process.env.SHOT}/settings-${test.info().project.name}.png` })
+})
+
+test('new covers and photos can be made sharper by themselves, and what that made cannot be thrown away by accident', async ({ page }) => {
+  const asks = { adds: ['better-picture'], reads: ['picture'], store: 0, sites: [], gpu: true }, put: unknown[] = []
+  let p = { id: 'sharp', name: 'Sharp', version: '1.2.0', state: 'on', asks, granted: asks, media: 12, media_bytes: 5e6, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null } as Record<string, unknown>, scans: { new_scenes: false, keep: 'ask' } }
+  await page.route('**/api/v1/plugins**', route => { if (route.request().method() === 'PUT') { const b = route.request().postDataJSON(); put.push(b); p = { ...p, selection: b.selection } } return route.fulfill({ json: route.request().method() === 'PUT' ? p : [p] }) })
+  await open(page); await page.goto('/#/settings/plugins'); const card = page.locator('[data-plugin="sharp"]') // The only one there is open already.
+  const covers = card.getByRole('combobox', { name: 'New covers' }), photos = card.getByRole('combobox', { name: 'New photos of performers' })
+  await expect(covers).toHaveValue('no'); await expect(photos).toHaveValue('no'); await noSideScroll(page)
+  await covers.selectOption('Improve all'); await expect(covers).toHaveValue('all'); await photos.selectOption('Improve small ones'); await expect(photos).toHaveValue('small')
+  expect(put).toEqual([{ selection: { query: {}, limit: null, covers: 'all' } }, { selection: { query: {}, limit: null, covers: 'all', photos: 'small' } }])
+  if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/itself-${test.info().project.name}.png` })
+  await expect(card.getByRole('button', { name: /^Free/ })).toHaveCount(0)
+  await card.getByRole('button', { name: 'Uninstall', exact: true }).click(); await expect(card.getByRole('alertdialog')).toContainText('The way back to the originals'); await expect(card.getByRole('alertdialog')).toContainText('that are in use stay')
 })
 
 test('chosen scenes, a studio and a collection can be scanned at once, after saying how many', async ({ page }) => {
@@ -3129,7 +3790,7 @@ test('quick settings in the menu change colours and SFW mode, and leave it open'
   if (phone(page)) await page.setViewportSize({ width: 360, height: 640 })
   expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0)
   // Settings is a line like the others, right under Library.
-  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings'])
+  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings', 'Help'])
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu2-${test.info().project.name}.png` })
   await menu.getByRole('link', { name: 'Settings' }).click(); await expect(menu).toBeHidden()
 })
@@ -3153,7 +3814,7 @@ test('settings that moved open by their old address, and System has tabs', async
 test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
   await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
-  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(6)
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(7)
 })
 
 test('the menu says in how many scenes a plugin’s moments wait, counted when it opens', async ({ page }) => {
@@ -3724,4 +4385,138 @@ test('a picture from a scene becomes an example of a tag, and is changed, taken 
   await part.getByRole('button', { name: 'Undo' }).click(); await expect(one).toHaveCount(2)
   // As it was, for the tests after this.
   for (let n = 1; n >= 0; n--) { await one.first().click(); await look.getByRole('button', { name: 'Remove' }).click(); await expect(one).toHaveCount(n) }
+})
+
+test('the cover in the player is as sharp as the window is wide', async ({ page }) => {
+  const scene = await page.request.get('/api/v1/scenes/1').then(r => r.json()); expect(scene.cover).toBeTruthy()
+  const asked: string[] = []; page.on('request', r => { if (r.url().includes(`/pictures/${scene.cover}?`)) asked.push(new URL(r.url()).searchParams.get('w')!) })
+  await page.goto('/#/scene/1'); await expect.poll(() => asked.length).toBeGreaterThan(0)
+  const want = await page.evaluate(() => (innerWidth * devicePixelRatio > 1200 ? '2560' : '960'))
+  await expect.poll(() => asked).toContain(want)
+})
+
+test('a small photo is made sharper, wipes in, and goes back and forth', async ({ page }) => {
+  test.slow()
+  // The made-up library has no plugin, so what the server says about sharper pictures is played here.
+  const people = (await page.request.get('/api/v1/performers').then(r => r.json())).items as { id: number; picture: string | null }[]
+  const real = await page.request.get('/api/v1/performers/1').then(r => r.json()), other = people.find(p => p.picture && p.picture !== real.picture)!.picture!, src = `/api/v1/pictures/${other}`
+  let state = 'small', done = false, changed = false, wrongly = false; const sent: string[] = []
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }] } }) })
+  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && done) state = wrongly ? 'failed' : 'kept'; const both = state === 'kept' || state === 'ready'; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, note: null, src: both ? src : null, original: both ? real.picture : null, changed: both && changed } }) })
+  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; done = false; if (wrongly) setTimeout(() => (done = true), 2500); sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { queued: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/answer$/, route => { state = 'kept'; sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { run: 1, kept: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/1\/original$/, route => { state = 'ready'; sent.push('original'); return route.fulfill({ json: { run: 2, kept: 0 } }) })
+  await page.goto('/#/performer/1')
+  const edit = page.getByRole('button', { name: 'Edit', exact: true }), box = page.getByRole('dialog', { name: 'Edit performer' })
+  await expect(edit).toBeVisible(); await expect(page.getByRole('button', { name: 'Improve photo' })).toHaveCount(0)
+  await edit.click(); if (process.env.SHOT) { await expect(box.getByRole('button', { name: 'Improve photo' })).toBeVisible(); await page.screenshot({ path: `${process.env.SHOT}/sharper-edit-${test.info().project.name}.png` }) }
+  await box.getByRole('button', { name: 'Improve photo' }).click(); await expect(box).toHaveCount(0)
+  await page.mouse.move(2, 2) // The line follows a mouse that rests where the photo comes.
+  await expect(page.getByText('is setting up the plugin')).toBeVisible(); await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  // It comes by itself and is in use: nothing has to be answered.
+  done = true
+  const line = page.getByRole('slider', { name: /^Compare/ })
+  await expect(line).toHaveAttribute('aria-valuetext', 'Sharper', { timeout: 15_000 }); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-one-${test.info().project.name}.png` })
+  await line.focus(); await page.keyboard.press('Enter'); await expect(line).toHaveAttribute('aria-valuetext', 'Original')
+  await page.keyboard.press('ArrowLeft'); await expect(line).toHaveAttribute('aria-valuenow', '95'); await page.keyboard.press(' '); await expect(line).toHaveAttribute('aria-valuenow', '0')
+  await page.getByRole('button', { name: 'Back to the original' }).click(); await expect(line).toHaveAttribute('aria-valuetext', 'Original')
+  await page.getByRole('button', { name: 'Use the sharper one' }).click(); await expect(line).toHaveAttribute('aria-valuetext', 'Sharper')
+  await page.getByRole('button', { name: 'Close', exact: true }).click(); await expect(line).toHaveCount(0)
+  // Later it is found in the Edit window, and nothing about it is on the page.
+  await page.goto('/#/performers'); await page.goto('/#/performer/1'); await expect(edit).toBeVisible(); await expect(line).toHaveCount(0); await expect(page.getByRole('button', { name: 'Back to the original' })).toHaveCount(0)
+  await edit.click(); await expect(box.getByRole('button', { name: 'Back to the original photo' })).toBeVisible(); await expect(box.getByRole('button', { name: 'Make it again' })).toHaveCount(0)
+  // What was made is still there to look at, without going back to the original.
+  await box.getByRole('button', { name: 'Compare', exact: true }).click(); await expect(box).toHaveCount(0); await expect(line).toBeInViewport(); await expect(line).toHaveAttribute('aria-valuetext', 'Sharper')
+  await line.focus(); await page.keyboard.press('Enter'); await expect(line).toHaveAttribute('aria-valuetext', 'Original'); await page.getByRole('button', { name: 'Close', exact: true }).click(); await edit.click()
+  await box.getByRole('button', { name: 'Back to the original photo' }).click(); await box.getByRole('button', { name: 'Use the sharper photo' }).click(); await expect(box.getByRole('button', { name: 'Back to the original photo' })).toBeVisible()
+  // Other settings since: it can be made again. If that goes wrong it says so, on the page where one waited for it.
+  changed = wrongly = true; await page.goto('/#/performers'); await page.goto('/#/performer/1'); await edit.click()
+  await box.getByRole('button', { name: 'Make it again' }).click(); await expect(box).toHaveCount(0); await expect(page.getByText('It couldn’t be made sharper')).toBeVisible({ timeout: 15_000 })
+  expect(sent).toEqual(['{"ids":[1],"again":true}', 'original', '{"keep":[1]}', 'original', '{"keep":[1]}', '{"ids":[1],"again":true}'])
+})
+
+test('many small photos are made sharper, come in one by one, and each can go back', async ({ page, hasTouch }) => {
+  test.slow()
+  const people = ((await page.request.get('/api/v1/performers').then(r => r.json())).items as { id: number; name: string; picture: string | null }[]).filter(p => p.picture).slice(0, 4) as { id: number; name: string; picture: string }[]
+  expect(people.length).toBeGreaterThan(2)
+  // One was made some other day. The rest is asked for here, and one more is there each time the page asks.
+  const all = people.map((p, i) => ({ id: p.id, name: p.name, picture: p.picture, src: `/api/v1/pictures/${people[(i + 1) % people.length].picture}`, width: 900, height: 1200, used: true })), sent: string[] = []
+  let there = 1, asked = false
+  await page.route('**/api/v1/better-pictures', route => { if (asked && there < all.length) there++; return route.fulfill({ json: { by: 'Sharp', unknown: 0, waits: null, performers: { small: asked ? 0 : all.length - 1, making: asked ? all.length - there : 0, made: there }, scenes: { small: 0, making: 0, made: 0 } } }) })
+  await page.route(/\/better-pictures\/(performer|scene)(\?.*|\/answer|\/\d+\/original)?$/, route => {
+    const r = route.request(), u = new URL(r.url())
+    if (u.pathname.endsWith('/original')) { sent.push(u.pathname.split('/').at(-2)!); return route.fulfill({ json: { run: 5, kept: 0 } }) }
+    if (u.pathname.endsWith('/answer')) { sent.push(JSON.stringify(r.postDataJSON())); return route.fulfill({ json: { run: 6, kept: 1 } }) }
+    if (r.method() === 'POST') { asked = true; return route.fulfill({ json: { queued: all.length - 1 } }) }
+    const items = u.pathname.endsWith('performer') ? all.slice(0, there).reverse() : []
+    return route.fulfill({ json: { items, total: items.length } })
+  })
+  await page.goto('/#/results/sharper')
+  const cards = page.locator('.shrev article'); await expect(cards).toHaveCount(1)
+  await page.getByRole('button', { name: /^Improve (it|them)$/ }).click()
+  await expect(page.getByText(/^Making \d photos? sharper$/)).toBeVisible()
+  // The newest is first, wipes in, and then shows the sharper one.
+  await expect(cards).toHaveCount(all.length, { timeout: 20_000 }); await expect(cards.first().getByRole('link')).toHaveText(all.at(-1)!.name)
+  const first = cards.first().getByRole('slider'); await expect(first).toHaveAttribute('aria-valuetext', 'Sharper', { timeout: 15_000 }); await noSideScroll(page)
+  await expect(page.getByText(/^Making/)).toHaveCount(0)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-many-${test.info().project.name}.png` })
+  // A tap changes from one to the other. With a mouse the line follows it, and goes when it leaves.
+  if (hasTouch) { await first.tap(); await expect(first).toHaveAttribute('aria-valuetext', 'Original'); await first.tap() }
+  else { const b = (await first.boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await expect.poll(async () => +(await first.getAttribute('aria-valuenow'))!).toBeGreaterThan(40); await page.mouse.move(2, 2) }
+  await expect(first).toHaveAttribute('aria-valuetext', 'Sharper')
+  const name = all.at(-1)!.name, id = all.at(-1)!.id
+  await page.getByRole('button', { name: `Back to the original: ${name}` }).click(); await expect(first).toHaveAttribute('aria-valuetext', 'Original')
+  await page.getByRole('button', { name: `Use the sharper one: ${name}` }).click(); await expect(first).toHaveAttribute('aria-valuetext', 'Sharper')
+  expect(sent).toEqual([String(id), `{"keep":[${id}]}`])
+  await page.getByRole('tab', { name: 'Covers' }).click(); await expect(page.getByText('Nothing made sharper yet')).toBeVisible(); await expect(page.getByText('No small covers')).toHaveCount(0)
+})
+
+test('covers are made sharper on a scene and for a selection, whatever their size', async ({ page }) => {
+  test.slow() // Three pages and four windows, one after the other.
+  const sharp = { kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }, asked: Record<string, unknown>[] = []
+  let state = 'fine'
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [sharp] } }) })
+  const scene = await page.request.get('/api/v1/scenes/1').then(r => r.json()), other = (await page.request.get('/api/v1/performers/1').then(r => r.json())).picture as string
+  await page.route(/\/better-pictures\/scene\/1$/, route => route.fulfill({ json: { state, waits: null, note: null, src: state === 'kept' ? `/api/v1/pictures/${other}` : null, original: state === 'kept' ? scene.cover : null, changed: false } }))
+  // Once it is made, the scene has the other cover.
+  await page.route(/\/api\/v1\/scenes\/1$/, async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, cover: state === 'kept' ? other : j.cover } }) })
+  let made = false, old = true
+  await page.route(/\/better-pictures\/(scene|performer)$/, route => { const b = route.request().postDataJSON(); asked.push(b); if (b.again && b.ids) { state = 'making'; setTimeout(() => (state = 'kept'), 1200) } return route.fulfill({ json: { queued: made ? (b.changed ? 1 : 0) : b.small ? 1 : 2, small: 1, before: made ? 2 : 0, changed: made && old ? 1 : 0, without: 0 } }) })
+  await page.goto('/#/scene/1')
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click(); await expect(page.getByRole('button', { name: 'Improve cover' })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-row-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: 'Improve cover' }).click()
+  const cover = page.getByRole('slider', { name: /^Compare the cover/ }); await cover.scrollIntoViewIfNeeded() // It wipes in once it is seen.
+  await expect(cover).toHaveAttribute('aria-valuetext', 'Sharper', { timeout: 15_000 }); await expect(page.getByRole('button', { name: 'Back to the original' })).toBeVisible(); await noSideScroll(page)
+  await expect(page.locator('video').first(), 'the player has the new cover too').toHaveAttribute('poster', new RegExp(other))
+  // The page opened again, the two can still be compared, from the Edit window.
+  await page.reload(); await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible(); await expect(cover).toHaveCount(0); await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit scene' }).getByRole('button', { name: 'Compare', exact: true }).click(); await expect(cover).toBeInViewport(); await expect(cover).toHaveAttribute('aria-valuetext', 'Sharper')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-scene-${test.info().project.name}.png` })
+  expect(asked.pop()).toEqual({ ids: [1], again: true })
+  for (const [at, what] of [['scenes', 'covers'], ['performers', 'photos']]) {
+    await page.goto(`/#/${at}`); await page.getByRole('button', { name: 'Select several' }).click()
+    const cards = page.locator(at === 'scenes' ? '.grid .card' : '.people .person'); await cards.nth(0).click(); await cards.nth(1).click()
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-bar-${at}-${test.info().project.name}.png` })
+    await page.locator('#bulk').getByRole('button', { name: `Improve ${what}` }).click()
+    const box = page.getByRole('dialog', { name: `Improve ${what}` }); await expect(box.getByText(`Make 2 ${what} sharper`)).toBeVisible()
+    await box.getByRole('checkbox', { name: 'smaller than 700 pixels' }).check(); expect((await box.boundingBox())!.height, 'no taller than what it says').toBeLessThan(420); await expect(box.getByText(`Make 1 of 2 ${what} sharper`)).toBeVisible(); await noSideScroll(page)
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-ask-${at}-${test.info().project.name}.png` })
+    await box.getByRole('button', { name: 'Start' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'being made sharper' }).getByRole('link', { name: 'See them come in' })).toBeVisible()
+    const last = asked.pop()!; expect((last.ids as number[]).length).toBe(2); expect(last).toMatchObject({ small: true, changed: false }); expect(last.count).toBeUndefined()
+  }
+  // Those made before are passed over, but for the ones the plugin would make otherwise now.
+  made = true
+  const again = async () => {
+    await page.goto('/#/scenes'); await expect(page.getByRole('heading', { name: /^Scenes/, level: 1 })).toBeVisible(); await page.goto('/#/performers'); await expect(page.getByRole('heading', { name: /^Performers/, level: 1 })).toBeVisible(); await page.getByRole('button', { name: 'Select several' }).click()
+    await page.locator('.people .person').nth(0).click(); await page.locator('.people .person').nth(1).click()
+    await page.locator('#bulk').getByRole('button', { name: 'Improve photos' }).click()
+  }
+  await again()
+  const box = page.getByRole('dialog', { name: 'Improve photos' }); await expect(box.getByText('Make 1 of 2 photos sharper')).toBeVisible()
+  await expect(box.getByRole('checkbox', { name: 'the plugin changed since' })).toBeChecked(); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Start' }).click(); await expect(box).toHaveCount(0); expect(asked.pop()).toMatchObject({ changed: true })
+  old = false; await again(); await expect(box.getByText('They are sharper already')).toBeVisible(); await expect(box.getByRole('checkbox')).toHaveCount(0); await expect(box.getByRole('button', { name: 'Start' })).toBeDisabled()
 })

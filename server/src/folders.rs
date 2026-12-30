@@ -152,7 +152,7 @@ fn prepare(a: &App, base: &Path, kinds: &[Kind]) -> Result<()> {
     ensure!(!within(&real, &a.data), "This is in Alcova’s data folder, where files are already when no folder is chosen");
     let roots: Vec<String> = a.db.read(|c| Ok(c.prepare("SELECT path FROM roots")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
     ensure!(!roots.iter().any(|r| within(&real, Path::new(r))), "This is in a library. Alcova doesn’t write there");
-    ensure!(!a.config.stash_generated.as_ref().is_some_and(|g| within(&real, g)), "This is Stash’s folder. Alcova doesn’t write there");
+    ensure!(!a.generated().is_some_and(|g| within(&real, &g)), "This is Stash’s folder. Alcova doesn’t write there");
     match std::fs::read_to_string(base.join(MARK)) {
         Ok(t) => ensure!(t.trim() == a.folders.id, "Another Alcova keeps its files here"),
         Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -352,7 +352,7 @@ fn clear(a: &App) -> Result<()> {
 
 #[derive(Serialize, ToSchema)]
 #[schema(as = StorageFolder)]
-pub struct Folder { pub kind: Kind, /** The folder it is in now: the data folder or a chosen one */ pub path: String, /** It isn't in the data folder */ pub chosen: bool, /** Why its files can't be used now */ pub problem: Option<String>, /** Bytes its disk has left */ pub room: Option<u64> }
+pub struct Folder { pub kind: Kind, /** The folder it is in now: the data folder or a chosen one */ pub path: String, /** It isn't in the data folder */ pub chosen: bool, /** Why its files can't be used now */ pub problem: Option<String>, /** Bytes its disk has left */ pub room: Option<u64>, /** Bytes its disk has in all */ pub size: Option<u64> }
 #[derive(Serialize, ToSchema)]
 #[schema(as = Storage)]
 pub struct FoldersNow { /** The data folder, with the database, keys and plugins */ pub data: String, /** What config.toml says */ pub set: Places, /** What is used */ pub folders: Vec<Folder>, pub moving: Option<Moving> }
@@ -361,7 +361,8 @@ fn now(a: &App) -> Result<FoldersNow> {
     let folders = KINDS.into_iter().map(|k| {
         let (base, problem) = (a.folders.base(k), a.folders.usable(k).err().map(|e| e.to_string()));
         let dir = base.clone().or_else(|| std::path::absolute(&a.data).ok()).unwrap_or_default();
-        Folder { kind: k, room: problem.is_none().then(|| disk::free(&dir).ok()).flatten(), path: dir.display().to_string(), chosen: base.is_some(), problem }
+        let (room, size) = problem.is_none().then(|| disk::room(&dir).ok()).flatten().unzip();
+        Folder { kind: k, room, size, path: dir.display().to_string(), chosen: base.is_some(), problem }
     }).collect();
     Ok(FoldersNow { data: std::path::absolute(&a.data)?.display().to_string(), set: wanted(a).unwrap_or_default(), folders, moving })
 }

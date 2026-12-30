@@ -10,7 +10,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'theme', name: 'Theme', words: 'colours colors shape skin palette' },
       { id: 'own-theme', name: 'Make your own', words: 'theme custom edit colours colors accent font corners headings open a file toml download share' },
       { id: 'themes', name: 'More themes', words: 'shared community browse find a theme' },
-      { id: 'backdrop', name: 'Backdrop', words: 'background behind the page pattern grain wallpaper' },
+      { id: 'backdrop', name: 'Backdrop', words: 'background behind the page pattern grain wallpaper adjust shuffle strength movement parallax mirrored' },
       { id: 'cards', name: 'Cards', words: 'layout how scenes are laid out in lists grid' },
       { id: 'size', name: 'Size', words: 'small medium large bigger smaller cards zoom columns' },
     ] },
@@ -36,6 +36,12 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'devices', name: 'Signed-in devices', words: 'my devices sessions sign out phone computer tv log out' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
     ] },
+    { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', settings: [
+      { id: 'tour', name: 'Quick tour', words: 'help guide start introduction look around where things are' },
+      { id: 'pages', name: 'How pages work', words: 'help tutorial guide learn explain filters matching moments duplicates tidy tags background work stash move edit' },
+      { id: 'guide', name: 'The guide', words: 'help manual documentation instructions steps' },
+      { id: 'report', name: 'Report a problem or ask for something', words: 'github issue bug feature request feedback contact support' },
+    ] },
     { id: 'api', name: 'API', icon: 'out', about: 'Keys for scripts and other apps', words: 'developer requests', settings: [
       { id: 'keys', name: 'API keys', words: 'token scripts apps access make key remove' },
       { id: 'explorer', name: 'API explorer', words: 'requests developer documentation' },
@@ -56,6 +62,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'new-files', name: 'When a scan finds new files', words: 'fill in ask me do nothing automatic look up details' },
       { id: 'file-names', name: 'If only the name of the file fits', words: 'filename suggest search match' },
       { id: 'add-performers', name: 'Add performers who are', words: 'gender women men trans intersex non-binary leave out' },
+      { id: 'new-tags', name: "Add tags you don't have yet", words: 'new missing create stashdb labels' },
       { id: 'lookups', name: 'Look up scenes', words: 'library details automatic', sometimes: true },
       { id: 'icons', name: 'Show the icons of linked sites', words: 'links favicon privacy' },
     ] },
@@ -63,7 +70,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'scenes', name: 'Fields of scenes', words: 'custom key rename describe description hide remove delete put back' },
       { id: 'performers', name: 'Fields of performers', words: 'custom key rename describe description hide remove delete put back' },
     ] },
-    { id: 'stash', name: 'Connect to Stash', icon: 'down', about: 'Copy, and keep in sync', words: 'import copy migrate move address api key database file blobs folder', needs: 'administrator', settings: [
+    { id: 'stash', name: 'Connect to Stash', icon: 'down', about: 'Copy, and keep in sync', words: 'import copy report migrate move address api key database file blobs folder', needs: 'administrator', settings: [
       { id: 'sync', name: 'Keep in sync', words: 'stash synchronise synchronize sync now how often', sometimes: true },
       { id: 'two-way', name: 'Two-way sync', words: 'stash send changes back both synchronise synchronize', sometimes: true },
       { id: 'leave', name: 'Move for good', words: 'stash leave end disconnect stop migrate only home', sometimes: true },
@@ -78,7 +85,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'remake-clips', name: 'Clips made before', words: 'remake regenerate again redo length moments markers', sometimes: true },
       { id: 'sprites', name: 'Pictures for the timeline', words: 'sprites thumbnails scrubber generate' },
       { id: 'make', name: 'Make what is missing', words: 'generate pictures previews' },
-      { id: 'power', name: 'Use the computer', words: 'cpu power speed gently normally fully performance load threads' },
+      { id: 'power', name: 'How hard may the server work?', words: 'use the computer cpu power speed gently normally fully performance load threads' },
       { id: 'night', name: 'Only at night', words: 'schedule hours time makes pictures' },
       { id: 'busy', name: 'This server', words: 'machine status processor memory ram gpu graphics card busy usage' },
       { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins windows mac linux' },
@@ -104,7 +111,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
   ] },
 ]
 /** Where pages went that had an address of their own, so old links still open them. */
-const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
+const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', 'account/tour': 'help/tour', 'account/help': 'help/pages', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
 /** The parts of an address in Settings, or null when it is right already. */
 export function moved(path: string[]): string[] | null {
   const to = path[0] === 'settings' && (MOVED[path.slice(1, 3).join('/')] ?? MOVED[path[1]])
