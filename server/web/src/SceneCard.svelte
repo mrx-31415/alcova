@@ -6,6 +6,7 @@
   import type { Schemas } from './lib/api'
   import { day, time } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import Frames from './Frames.svelte'
   import Picture from './Picture.svelte'
   let { scene: s, part }: { scene: Schemas['Card']; /** Its number in a collection */ part?: number } = $props()
   let wait = 0, playing = $state(false)
@@ -91,6 +92,8 @@
     <h3>{s.title}</h3>
     <p class="who">{#each s.performers.slice(0, 4) as p, i (p.id)}{i ? ', ' : ''}<button onclick={() => app.only({ kind: 'performers', ...p })}>{p.name}</button>{/each}{s.performers.length > 4 ? ` +${s.performers.length - 4}` : ''}</p>
   </div>
+  {#if device.cards === 'board' && !s.missing}<Frames scene={s} />
+  {:else if device.cards === 'table'}<div class="cells"><a class="c-title" href="#/scene/{s.id}" tabindex="-1">{s.title}</a><span class="c-who">{#each s.performers as p, i (p.id)}{i ? ', ' : ''}<button onclick={() => app.only({ kind: 'performers', ...p })}>{p.name}</button>{/each}</span><span class="c-studio">{#if s.studio}<a href="#/studio/{s.studio.id}">{s.studio.name}</a>{/if}</span><span class="c-date">{s.date ? day(s.date) : ''}</span><span class="c-num">{s.missing ? 'Missing' : time(s.duration)}</span><span class="c-num c-q">{s.height ? (s.height >= 2000 ? '4K' : `${s.height}p`) : ''}</span><span class="c-num c-m">{s.moments || ''}</span><span class="c-num c-r">{s.my.rating ? (s.my.rating / 10).toFixed(1) : ''}</span></div>{/if}
 </article>
 
 <style>

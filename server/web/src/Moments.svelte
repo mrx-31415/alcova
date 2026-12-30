@@ -15,7 +15,7 @@
   import Waiting from './Waiting.svelte'
   /** Every moment, filtered like the scenes: tags are the moments' own. */
   let { total = $bindable(), why = $bindable(null), visible = true }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null; visible?: boolean } = $props()
-  const SORTS = [['created_at', 'Date added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
+  const SORTS = [['created_at', 'Date added'], ['date', 'Release date'], ['title', 'Scene title'], ['cover_size', 'Cover size'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
   let descending = $derived(question(app.moments).desc)
   let items = $state.raw<Schemas['MomentCard'][]>([]), problem = $state(''), end: HTMLElement
   let turn = 0, busy = false, asked = ''

@@ -36,7 +36,7 @@ pub struct People { pub items: Vec<PersonCard>, pub total: usize }
 #[into_params(parameter_in = Query)]
 struct Look {
     /** Words in a name or another name */ #[serde(default)] q: String,
-    /** `scenes` (the default), `name`, `age`, `added` or `rating` */ #[serde(default)] sort: Option<String>, #[serde(default)] desc: Option<bool>,
+    /** `scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size` */ #[serde(default)] sort: Option<String>, #[serde(default)] desc: Option<bool>,
     /** Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */ #[serde(default)] gender: Option<String>,
     /** Only favourites */ #[serde(default)] favorites: bool,
     #[serde(default)] offset: usize, /** 60 if left out, at most 500 */ #[serde(default)] limit: Option<usize>,
@@ -44,16 +44,17 @@ struct Look {
 /// What the list can be filtered and sorted by, about each performer.
 struct Row {
     born: Option<String>, died: Option<String>, gender: Option<String>, added: i64, height: Option<i64>, weight: Option<i64>, bust: Option<i64>, cup: Option<i64>, waist: Option<i64>, hips: Option<i64>,
-    kind: Option<String>, hair: Option<String>, eyes: Option<String>, ethnicity: Option<String>, country: Option<String>, tattoos: bool, piercings: bool, from: Option<i64>, until: Option<i64>, photo: bool, body: body::Body,
+    kind: Option<String>, hair: Option<String>, eyes: Option<String>, ethnicity: Option<String>, country: Option<String>, tattoos: bool, piercings: bool, from: Option<i64>, until: Option<i64>, photo: bool, photo_size: Option<i64>, body: body::Body,
 }
 fn rows(c: &Connection) -> Result<HashMap<i64, Row>> {
     let year = |d: Option<String>| d.and_then(|d| d.get(..4).and_then(|y| y.parse().ok()));
-    Ok(c.prepare_cached("SELECT id,birthdate,death_date,gender,created_at,height_cm,weight_kg,bust,cup,waist,hips,breast_type,hair_color,eye_color,ethnicity,country,tattoos,piercings,career_start,career_end,picture IS NOT NULL FROM performers")?
+    Ok(c.prepare_cached("SELECT p.id,birthdate,death_date,gender,created_at,height_cm,weight_kg,bust,cup,waist,hips,breast_type,hair_color,eye_color,ethnicity,country,tattoos,piercings,career_start,career_end,picture IS NOT NULL,
+        CASE WHEN im.width>0 AND im.height>0 THEN max(im.width,im.height) END FROM performers p LEFT JOIN pictures im ON im.hash=p.picture")?
         .query_map([], |r| {
             let (height, bust, cup, waist, hips) = (r.get(5)?, r.get(7)?, r.get::<_, Option<String>>(8)?.and_then(|c| body::cup(&c)), r.get(9)?, r.get(10)?);
             let marked = |i: usize| -> rusqlite::Result<bool> { Ok(r.get::<_, Option<String>>(i)?.is_some_and(|t| !t.trim().is_empty() && !t.eq_ignore_ascii_case("none"))) };
             Ok((r.get(0)?, Row { born: r.get(1)?, died: r.get(2)?, gender: r.get(3)?, added: r.get(4)?, height, weight: r.get(6)?, bust, cup, waist, hips, kind: r.get(11)?, hair: r.get(12)?, eyes: r.get(13)?, ethnicity: r.get(14)?,
-                country: r.get(15)?, tattoos: marked(16)?, piercings: marked(17)?, from: year(r.get(18)?), until: year(r.get(19)?), photo: r.get(20)?, body: body::body(r.get::<_, Option<String>>(3)?.as_deref(), height, bust, cup, waist, hips) }))
+                country: r.get(15)?, tattoos: marked(16)?, piercings: marked(17)?, from: year(r.get(18)?), until: year(r.get(19)?), photo: r.get(20)?, photo_size: r.get(21)?, body: body::body(r.get::<_, Option<String>>(3)?.as_deref(), height, bust, cup, waist, hips) }))
         })?.collect::<rusqlite::Result<_>>()?)
 }
 fn mine(c: &Connection, who: i64) -> Result<HashMap<i64, MyPerson>> {
@@ -91,11 +92,13 @@ pub struct CustomTest { #[schema(example = "agent")] pub field: String, /** `con
 #[schema(example = json!({"sort": "name", "age": {"from": 25, "to": 35}, "hair": ["Red"], "breast_type": ["Natural"]}))]
 pub struct PeopleQuery {
     /** Words in a name or another name */ #[serde(default)] pub q: String,
-    /** `scenes` (the default), `name`, `age`, `added`, `rating` or `height` */ #[serde(default)] pub sort: Option<String>, #[serde(default)] pub desc: Option<bool>,
+    /** `scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size` */ #[serde(default)] pub sort: Option<String>, #[serde(default)] pub desc: Option<bool>,
     /** Only these genders, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`) */ #[serde(default)] pub gender: Option<Vec<String>>,
     #[serde(default)] pub favorites: bool,
     /** Now, or when they died */ #[serde(default)] pub age: Option<Between>,
     #[serde(default)] pub height_cm: Option<Between>, #[serde(default)] pub weight_kg: Option<Between>,
+    /** Longest side of the original photo, in pixels. A missing or unknown size does not match a bound. */ #[serde(default)] pub photo_size: Option<Between>,
+    /** Whether there is a photo whose size is unknown */ #[serde(default)] pub photo_size_unknown: Option<bool>,
     /** Band, in inches */ #[serde(default)] pub bust: Option<Between>, /** In steps: 0 is AA, 1 A, 4 D, 5 DD or E */ #[serde(default)] pub cup: Option<Between>,
     #[serde(default)] pub waist: Option<Between>, #[serde(default)] pub hips: Option<Between>,
     /** `Natural`, `Fake` */ #[serde(default)] pub breast_type: Option<Vec<String>>,
@@ -155,6 +158,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
             let age = age_of(r);
             let active = q.active.is_none_or(|w| r.from.is_some() && w.to.is_none_or(|t| r.from.unwrap() as f64 <= t) && w.from.is_none_or(|fr| r.until.is_none_or(|u| u as f64 >= fr)));
             let fits = (!q.favorites || my.favorite) && Between::fits(&q.age, f(age)) && Between::fits(&q.height_cm, f(r.height)) && Between::fits(&q.weight_kg, f(r.weight))
+                && Between::fits(&q.photo_size, f(r.photo_size)) && yes(q.photo_size_unknown, r.photo && r.photo_size.is_none())
                 && Between::fits(&q.bust, f(r.bust)) && Between::fits(&q.cup, f(r.cup)) && Between::fits(&q.waist, f(r.waist)) && Between::fits(&q.hips, f(r.hips))
                 && Between::fits(&q.scenes, Some(scenes as f64)) && Between::fits(&q.rating, f(my.rating)) && active
                 && one_of(&q.breast_type, r.kind.as_deref()) && one_of(&q.breasts, r.body.breasts) && one_of(&q.butt, r.body.butt) && one_of(&q.shape, r.body.shape) && one_of(&q.build, r.body.height)
@@ -174,6 +178,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
                 "name" => x.name.to_lowercase().cmp(&y.name.to_lowercase()),
                 "age" => return last(x.age, y.age).then(x.id.cmp(&y.id)),
                 "height" => return last(*xh, *yh).then(y.scenes.cmp(&x.scenes)),
+                "photo_size" => return last(rows[&x.id].photo_size, rows[&y.id].photo_size).then(x.id.cmp(&y.id)),
                 "added" => added(x).cmp(&added(y)),
                 "rating" => return last(x.my.rating, y.my.rating).then(y.scenes.cmp(&x.scenes)),
                 _ => x.scenes.cmp(&y.scenes),
@@ -305,6 +310,8 @@ pub struct PerformerEdit {
     #[serde(default)] pub r#match: Option<i64>,
     /// Use the match's photo
     #[serde(default)] pub photo_from_match: bool,
+    /// Which of its pictures, by an id in the match's `pictures`. The best one if left out
+    #[serde(default)] pub match_picture: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct PerformerEdited { /** To undo it with `/runs/{id}/undo`. None when nothing changed */ pub run: Option<i64>, pub performer: Performer }
@@ -379,11 +386,12 @@ async fn edit(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Performe
                 let (service, external, data): (String, String, String) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT service,external_id,data FROM matches WHERE id=?1 AND kind='performer' AND item=?2")?.query_row([m, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?)?;
                 let p: services::PersonFound = serde_json::from_str(&data)?;
                 // The photo is loaded before anything changes, as it comes from elsewhere.
-                let photo = match (b.photo_from_match, &p.picture) {
+                let photo = match (b.photo_from_match, services::chosen(&p.pictures, p.picture.as_deref(), b.match_picture.as_deref())) {
                     (true, Some(at)) => {
                         let client = services::clients(&a)?.into_iter().find(|c| c.endpoint == service).ok_or_else(|| Problem::new(axum::http::StatusCode::CONFLICT, "no_service", "That database has no key now"))?;
                         Some(crate::pictures::Kept::new(&a, &client.picture(at)?)?)
                     }
+                    (true, None) if b.match_picture.is_some() => return Err(bad("match_picture", "That picture isn't there now. Look again").into()),
                     _ => None,
                 };
                 Some(From { r#match: m, service, external, found: serde_json::to_value(&p)?, photo })
@@ -432,7 +440,7 @@ pub struct LookUp { /** Other words than their name, or their page at a database
 #[derive(Serialize, ToSchema)]
 pub struct PersonMatch {
     /** For `/matches/{id}/picture`, and to save with */ pub id: i64, /** Its address */ pub service: String, #[schema(example = "StashDB")] pub service_name: String,
-    /** Their page there */ pub page: Option<String>, /** Already tied to them there */ pub linked: bool, pub has_picture: bool, pub found: services::PersonFound,
+    /** Their page there */ pub page: Option<String>, /** Already tied to them there */ pub linked: bool, pub has_picture: bool, /** All it has, the best first */ pub pictures: Vec<crate::lookup::MatchPicture>, pub found: services::PersonFound,
 }
 /// Asks every database with a key about a performer: by the id they have there, or else by their name or the words given.
 /// Nothing changes until it is saved with `match`
@@ -455,12 +463,12 @@ async fn look_up(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<LookU
                 (None, None) if !linked.is_empty() => linked.iter().map(|i| client.person(i)).collect::<Result<Vec<_>>>()?.into_iter().flatten().map(|x| (x, true)).collect(),
                 (None, None) => client.people(&p.name)?.into_iter().map(|x| (x, false)).collect(),
             };
-            for (f, was) in all {
+            for (mut f, was) in all {
                 let linked = was || linked.contains(&f.id);
                 let m = a.db.write(|c| Ok(c.query_row("INSERT INTO matches(kind,item,service,external_id,score,data,at) VALUES('performer',?1,?2,?3,?4,?5,?6)
                     ON CONFLICT(kind,item,service,external_id) DO UPDATE SET data=excluded.data,at=excluded.at,score=excluded.score RETURNING id",
                     rusqlite::params![id, client.endpoint, f.id, if linked { 1.0 } else { 0.0 }, serde_json::to_string(&f)?, crate::db::now()], |r| r.get(0))?))?;
-                out.push(PersonMatch { id: m, service_name: services::name(&client.endpoint), page: services::person_page(&client.endpoint, &f.id), linked, has_picture: f.picture.is_some(), service: client.endpoint.clone(), found: f });
+                out.push(PersonMatch { id: m, service_name: services::name(&client.endpoint), page: services::person_page(&client.endpoint, &f.id), linked, has_picture: f.picture.is_some(), pictures: crate::lookup::offered(&std::mem::take(&mut f.pictures)), service: client.endpoint.clone(), found: f });
             }
         }
         // Who is already tied comes first, then whose name is the same.

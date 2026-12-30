@@ -25,8 +25,10 @@ pub struct Config {
     pub stash_generated: Option<PathBuf>,
     /// Where the files Alcova makes are kept, if not in the data folder.
     pub folders: crate::folders::Places,
+    /// Keep where the time of each request goes: see timing.rs.
+    pub timings: bool,
 }
-impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default() } } }
+impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default(), timings: false } } }
 
 /// Lets a player have one file, without the player knowing who it is for.
 pub struct Ticket { pub path: PathBuf, pub plan: play::Plan, pub session: Option<Vec<u8>>, pub until: Instant }
@@ -40,8 +42,12 @@ pub struct App {
     pub db: db::Db,
     /// Where the files it makes are.
     pub folders: crate::folders::Folders,
+    /// Stash's folder with pictures, while Alcova shows them from there.
+    pub stash_pictures: std::sync::RwLock<Option<PathBuf>>,
     pub index: Index,
     pub cache: scenes::Cache,
+    /// Names of custom fields in use, until the library changes.
+    pub custom_names: crate::custom::Names,
     /// Goes up when the library changes.
     pub revision: AtomicU64,
     mine: Mutex<HashMap<i64, u64>>,
@@ -59,8 +65,12 @@ pub struct App {
     pub frames: crate::frames::Frames,
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
-    /// Files Stash made, by name, with their size.
-    pub made: std::sync::OnceLock<HashMap<String, u64>>,
+    /// Stash's folder of previews and timeline pictures, from `config.toml` or the connection.
+    pub generated: std::sync::RwLock<Option<PathBuf>>,
+    /// Files Stash made, by name, with their size. Empty until they were listed.
+    pub made: std::sync::RwLock<Arc<HashMap<String, u64>>>,
+    /// The folder they were listed from. Held while listing, so whoever needs them can wait for it.
+    pub listed: Mutex<Option<PathBuf>>,
     pub work: work::Work,
     /// The files with the vectors of videos.
     pub visual: crate::visual::Store,
@@ -77,6 +87,8 @@ pub struct App {
     pub programs: crate::programs::Programs,
     /// How busy this server is.
     pub load: Mutex<Option<crate::load::MachineLoad>>,
+    /// Where the time of requests went, if that is kept.
+    pub timings: crate::timing::Timings,
 }
 impl App {
     pub fn open(data: &Path, config: Config, set_up_again: bool) -> Result<Arc<Self>> {
@@ -86,7 +98,8 @@ impl App {
             std::fs::create_dir_all(data).with_context(|| format!("making {}", data.display()))?;
             crate::system::only_for_me(data)?;
         }
-        let db = db::Db::open(&path)?;
+        let mut db = db::Db::open(&path)?;
+        if config.timings { db.time()?; }
         let work = work::Work::new(&db)?;
         let (config_file, settings) = crate::config::open(data, &db)?;
         *work.settings.lock().unwrap() = settings;
@@ -97,9 +110,13 @@ impl App {
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        Ok(Arc::new(Self { data: data.into(), config, config_file, db, folders, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), vision: Default::default(), programs: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() }))
+        let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+            passwords: Semaphore::new(2), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
+        crate::stash_pictures::changed(&app)?;
+        Ok(app)
     }
+    pub fn generated(&self) -> Option<PathBuf> { self.generated.read().unwrap().clone() }
+    pub fn made(&self) -> Arc<HashMap<String, u64>> { self.made.read().unwrap().clone() }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
         self.index.changed(&self.db, scenes)?;
@@ -131,29 +148,44 @@ pub fn router(app: Arc<App>) -> Router {
         let more = api::blocking(move || { let mut all: serde_json::Value = serde_json::from_str(&own)?; crate::plugin_api::describe(&a, &who, &mut all)?; Ok(all.to_string()) }).await;
         ([(header::CONTENT_TYPE, "application/json")], more.unwrap_or_else(|_| text.to_string()))
     };
-    api.route("/api/v1/openapi.json", axum::routing::get(whole))
+    let r = api.route("/api/v1/openapi.json", axum::routing::get(whole))
         .fallback_service(Router::new().fallback(web).layer(tower_http::compression::CompressionLayer::new()))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::gate))
         .layer(axum::middleware::map_response(|mut r: Response| async move {
             for (k, v) in [(header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer"), (header::X_FRAME_OPTIONS, "DENY"), (HeaderName::from_static("cross-origin-resource-policy"), "same-origin")] { r.headers_mut().insert(k, HeaderValue::from_static(v)); }
             r
-        }))
-        .with_state(app)
+        }));
+    // Around everything else, so waiting to be let in counts too.
+    let r = if app.config.timings { r.layer(axum::middleware::from_fn_with_state(app.clone(), crate::timing::follow)) } else { r };
+    r.with_state(app)
 }
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "web/dist"]
 #[allow_missing = true]
 struct Web;
+/// Whether this browser takes files packed this way.
+fn takes(h: &axum::http::HeaderMap, how: &str) -> bool {
+    h.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|x| {
+        let mut x = x.split(';').map(str::trim);
+        x.next().is_some_and(|n| n.eq_ignore_ascii_case(how)) && !x.any(|q| q.strip_prefix("q=").is_some_and(|q| q.parse() == Ok(0f32)))
+    })
+}
 async fn web(req: Request) -> Response {
     let path = req.uri().path().trim_start_matches('/');
     if path.starts_with("api/v1") { return Problem::not_found().into_response(); }
     let name = match path { "api" | "api/" => "api.html", p if Web::get(p).is_some() => p, _ => "index.html" };
+    // Packed when the web app was built, smallest first.
+    let packed = [("br", ".br"), ("gzip", ".gz")].into_iter().filter(|(how, _)| takes(req.headers(), how)).find_map(|(how, end)| Some((how, Web::get(&format!("{name}{end}"))?)));
     let Some(f) = Web::get(name) else { return "The web app isn't built: run `npm ci && npm run build` in server/web, then build the server again.".into_response() };
     let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     // Nothing is ever loaded from or sent to another site.
     let rules = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-    ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
+    let about = [(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())];
+    match packed {
+        Some((how, p)) => (about, [(header::CONTENT_ENCODING, how), (header::VARY, "accept-encoding")], p.data.into_owned()).into_response(),
+        None => (about, f.data.into_owned()).into_response(),
+    }
 }
 
 fn at_once(s: &mut tokio::net::TcpStream) { let _ = s.set_nodelay(true); }
@@ -163,23 +195,29 @@ async fn listen_at(at: SocketAddr) -> Result<TapIo<tokio::net::TcpListener, fn(&
     let l = tokio::net::TcpListener::bind(at).await.with_context(|| format!("listening on {at}"))?;
     Ok(l.tap_io(at_once as fn(&mut tokio::net::TcpStream)))
 }
-pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
+pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings: bool) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
     let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => crate::config::read(&t).with_context(|| format!("reading {}", file.display()))?.0, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
     if let Some(l) = listen { config.listen = l; }
+    config.timings |= timings;
+    if config.timings { tracing::info!("Keeping where the time of each request goes: see Settings, System, Log"); }
     let t = Instant::now();
+    crate::system::give_memory_back();
     let app = App::open(data, config, set_up_again)?;
     crate::sources::tidy(&app);
+    if let Err(e) = crate::stash_copy::tidy(&app) { tracing::warn!("tidying what was read from Stash: {e:#}"); }
     if let Err(e) = crate::visual::tidy(&app) { tracing::warn!("tidying the vectors of videos: {e:#}"); }
     tokio::runtime::Runtime::new()?.block_on(async move {
         let l = listen_at(app.config.listen).await?;
         app.helpers.refill();
         let a = app.clone();
         std::thread::spawn(move || {
+            crate::pictures::fill_sizes_logged(&a, None);
             scenes::list_made(&a);
             // After Stash's files are known, so it doesn't look for each one.
             match work::make_moment_cards(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} scenes get their moment pictures made small for cards"), Err(e) => tracing::warn!("making moment cards: {e:#}") }
+            match work::make_covers(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} covers and photos are made small ahead"), Err(e) => tracing::warn!("making covers small: {e:#}") }
             if let Err(e) = crate::stash_sync::resume(&a) { tracing::warn!("planning the next sync with Stash: {e:#}"); }
         });
         if let Err(e) = crate::folders::follow(&app) { tracing::warn!("moving files to the folders in config.toml: {e:#}"); }
@@ -208,4 +246,15 @@ async fn what_is_sent_goes_at_once() {
     let mut l = listen_at(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
     let _browser = tokio::net::TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
     assert!(l.accept().await.0.nodelay().unwrap());
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn files_are_sent_packed_only_to_who_takes_them() {
+        let asks = |v: &str, how: &str| super::takes(&[(axum::http::header::ACCEPT_ENCODING, v.parse().unwrap())].into_iter().collect(), how);
+        assert!(asks("gzip, deflate, br, zstd", "br") && asks("GZIP;q=0.5", "gzip"));
+        assert!(!asks("gzip, deflate", "br") && !asks("br;q=0, gzip", "br") && !asks("br; q=0.000", "br") && !asks("", "gzip") && !asks("brown", "br"));
+        assert!(!super::takes(&Default::default(), "gzip"));
+    }
 }
