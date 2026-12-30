@@ -18,6 +18,7 @@ See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths be
 ```sh
 scripts/check.sh quick        # types, unit tests, server tests: a few seconds once built
 scripts/speed.py target/release/alcova DATA 20   # how fast, with a copy of a library of your own; about 20 minutes
+target/release/alcova --data DATA serve --timings # keeps where the time of each request goes: Settings, System, Log
 node scripts/feel.mjs target/release/alcova       # how fast it feels in a browser, on the made-up library; about 3 minutes
 scripts/check.sh              # full CI suite, for reproducing failures locally
 scripts/check.sh server       # one part of it: web, others, program, server, browsers or reach. `program` builds what the last three use
@@ -36,6 +37,12 @@ waits for all of them and adds up which lines of the server they reached. A devi
 tests can be on different machines, so none may count on an earlier one. Most machines make only what they need of a new
 server (`SHORT_START=1`); one runs every test of that and nothing else. Add a kind of client both to `playwright.config.ts` and to the list
 in `.github/workflows/check.yml`.
+
+**What is slow in real use.** `scripts/dev.py` starts the server with `--timings`. Each answer then has a `Server-Timing` header,
+which the browser shows under Network: `wait` for its turn or a free thread, `db` the database, `own` the rest. What takes 0.1 s or
+more gets a line in the log that starts with `Slow`. Save timings, or `GET /api/v1/server/timings`, has all of it by kind of request,
+with the slowest questions to the database, and each page as browsers saw it. A development build is several times slower than a
+release, so compare only like with like. Without the flag none of this runs. The code is `timing.rs` and `lib/timing.ts`.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).
 

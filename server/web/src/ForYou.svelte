@@ -88,10 +88,10 @@
 {/if}
 {#if by?.state === 'ready'}<p class="made1">Made by {by.name} {ago(by.at!)}{by.done != null ? '. Newer lists are on their way' : ''}.{#if by.error} The last try didn't work: {by.error}.{/if} <button class="link1" disabled={asking} onclick={() => (sure ? want(false) : (sure = true))}>{sure ? 'Delete my lists and what it knows about me' : 'Turn off'}</button></p>{/if}
 <style>
-  .ask1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--bg2); }
+  .ask1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; padding: 14px; border-radius: calc(14px * var(--rs)); background: var(--pane); }
   .ask1 > div:first-child { flex: 1 1 280px; min-width: 0; } .ask1 h2 { margin: 0 0 4px; font-size: 17px; } .ask1 p { margin: 0; color: var(--dim); overflow-wrap: anywhere; } .two1 { display: flex; gap: 8px; }
   .lanes1 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .lanes1 a { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--bg2); color: inherit; text-decoration: none; } .lanes1 small { color: var(--dim); }
+  .lanes1 a { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--pane); color: inherit; text-decoration: none; } .lanes1 small { color: var(--dim); }
   .lanes1 a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
   .made1 { margin-top: 26px; color: var(--dim); font-size: 13px; } .link1 { padding: 4px; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
   .hint2 { margin-bottom: 14px; }

@@ -14,6 +14,8 @@
   import Studio from './Studio.svelte'
   import Studios from './Studios.svelte'
   import Duplicates from './Duplicates.svelte'
+  import Unreadable from './Unreadable.svelte'
+  import Sharper from './Sharper.svelte'
   import ForYou from './ForYou.svelte'
   import PluginPage from './PluginPage.svelte'
   import OfferMenu from './OfferMenu.svelte'
@@ -30,7 +32,9 @@
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import { still } from './lib/still'
   import { forget, listen as warmLinks } from './lib/pages'
+  import { timePages } from './lib/timing'
   import Door from './Door.svelte'
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
@@ -38,13 +42,18 @@
   import Panel from './Panel.svelte'
   import Scene from './Scene.svelte'
   import Scenes from './Scenes.svelte'
+  import Setup from './Setup.svelte'
   import ReviewTour from './ReviewTour.svelte'
   import Settings from './Settings.svelte'
+  import Tour from './Tour.svelte'
+  import { tour } from './lib/tour.svelte'
   import type { Trouble } from './lib/trouble'
   // A page starts loading when its link is pressed, a few hundred milliseconds before it opens.
   warmLinks()
   // When the library changes, by a scan or someone else, pages are asked again.
   $effect(() => { void app.revision; forget() })
+  const timed = $derived(!!app.me?.timings)
+  $effect(() => { if (timed) return timePages(() => app.page === 'settings' && app.path[1] ? 'settings/' + app.path[1] : app.page) })
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
@@ -93,6 +102,8 @@
   }
   // The player has its own button for this.
   $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
+  /** A new server is set up first: from the link it printed, until its last step is done. */
+  const guided = $derived(app.setting_up || (inside ? !!app.me?.setup : !app.trouble && !!app.status?.needs_setup && app.page === 'setup' && !!app.path[1]))
   const working = $derived(app.me?.administrator && !!app.jobs?.running.length)
   const shut = () => document.getElementById('menu')?.hidePopover()
   const MODES = [['dark', 'Dark', 'Dark colours'], ['light', 'Light', 'Light colours'], ['auto', 'Auto', 'Like the device']] as const
@@ -117,13 +128,15 @@
     const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
   }
+  const behind = $derived(device.trying ?? device)
 </script>
 <svelte:window onkeydowncapture={keys} />
 {#snippet workLink(label: boolean)}
   <a class="work-link" href="#/settings/work" aria-label="Background work is running" title="Background work is running" aria-current={app.page === 'settings' && app.path[1] === 'work' ? 'page' : undefined}><Icon name="work" />{#if label}Work{/if}</a>
 {/snippet}
-{#if !['theme', 'plain', 'grain'].includes(device.behind)}<Backdrop kind={device.behind} />{/if}
-{#if !inside}{#if app.status || app.trouble}<Door />{/if}
+{#if !['theme', 'plain', 'grain'].includes(behind.behind)}<Backdrop kind={behind.behind} tune={behind.tune} />{/if}
+{#if guided}<Setup />
+{:else if !inside}{#if app.status || app.trouble}<Door />{/if}
 {:else}
   <header id="bar">
     {#if working}<a class="logo working" href="#/settings/work" aria-label="Alcova, work is running" title="Background work is running"><Logo /></a>{:else}<a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>{/if}
@@ -134,7 +147,7 @@
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if listed === 'studios'}<StudiosPanel total={studiosTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
+    <aside id="side" aria-label="Filters" use:still onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if listed === 'studios'}<StudiosPanel total={studiosTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
     <main id="main">
       <ReviewTour />
       <div hidden={here !== 'scenes'}><Scenes bind:total bind:why /></div>
@@ -143,7 +156,7 @@
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
       {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
       {#if opened.collections}<div hidden={here !== 'collections'}><Collections visible={here === 'collections'} /></div>{/if}
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.path[1] === 'unsure' && app.me?.can_edit}{#key app.path[2]}<Review scene={+app.path[2] || null} />{/key}{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'screen'}{#key `${app.path[1]} ${app.path[2]}`}<Screen plugin={app.path[1]} id={app.path[2]} />{/key}{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.path[1] === 'unsure' && app.me?.can_edit}{#key app.path[2]}<Review scene={+app.path[2] || null} />{/key}{:else if app.page === 'results' && app.path[1] === 'sharper' && app.me?.can_edit}<Sharper />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' && app.path[1] === 'unreadable' && app.me?.can_edit}<Unreadable />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'screen'}{#key `${app.path[1]} ${app.path[2]}`}<Screen plugin={app.path[1]} id={app.path[2]} />{/key}{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -151,7 +164,7 @@
   <nav id="dock">
     <a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" />Scenes</a>
     <a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" />Performers</a>
-    <button onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
+    <button id="dsearch" onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
     <button id="dfilter" onclick={filter}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>
     {#if working}{@render workLink(true)}{/if}
     <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
@@ -170,6 +183,7 @@
     <section class="mline" aria-label="Library and settings">
       {#if app.me?.can_edit}<a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
       <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+      <a href="#/settings/help" onclick={shut}><Icon name="help" /><span>Help</span></a>
     </section>
     <!-- What these change shows behind the menu, so it stays open. -->
     <div class="qset">
@@ -177,6 +191,7 @@
       <button class="sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}>SFW</button>
     </div>
   </div>
+  {#if tour.at >= 0}<Tour />{/if}
 {/if}
 
 <style>

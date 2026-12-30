@@ -2,16 +2,21 @@
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
   import { byId, store } from './lib/tags.svelte'
+  import { demo } from './lib/demo.svelte'
+  import { tried } from './lib/tour.svelte'
+  import { show } from './lib/way'
+  import { untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import TagPick from './TagPick.svelte'
   /** One thing done to several tags: merging them, putting them under another, giving them a category, or deleting them. */
   let { what, ids, done, close, to }: { what: 'merge' | 'move' | 'category' | 'delete'; ids: number[]; done: (run: number | null, said: string) => void; close: () => void; to?: Schemas['TheirTag'] | null } = $props()
-  const m = byId(), tags = $derived(ids.map(i => m.get(i)).filter(t => !!t))
+  const help = untrack(() => !!demo.tidy), m = untrack(() => (demo.tidy ? new Map(demo.tidy.tags.map(t => [t.id, t])) : byId())), tags = $derived(ids.map(i => m.get(i)).filter(t => !!t))
   let keepId = $state(0), under = $state<number | null>(null), cat = $state(''), wrong = $state(''), busy = $state(false), box = $state<HTMLDialogElement>()
-  $effect(() => { box?.showModal() })
+  $effect(() => { if (box) show(box, help) })
   $effect(() => { if (!keepId && tags.length) keepId = [...tags].sort((a, b) => b.scenes - a.scenes)[0].id })
   const title = $derived({ merge: `Merge ${num(ids.length)} tags`, move: `Put ${num(ids.length)} ${ids.length === 1 ? 'tag' : 'tags'} under another`, category: `Category of ${num(ids.length)} ${ids.length === 1 ? 'tag' : 'tags'}`, delete: `Delete ${num(ids.length)} ${ids.length === 1 ? 'tag' : 'tags'}` }[what])
   async function go() {
+    if (help) return tried()
     busy = true; wrong = ''
     try {
       let r: Schemas['TagsChanged']

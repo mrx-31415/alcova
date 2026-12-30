@@ -1,7 +1,7 @@
 # Where plugins come from
 
 Alcova installs, updates and removes plugins under Settings, Plugins. It gets them from **sources**: lists that anyone
-can put on a web server or in a folder. The sources of Alcova's own plugins, which are Auto Seek so far, are built in.
+can put on a web server or in a folder. The sources of Alcova's own plugins, Auto Seek and Sharper pictures so far, are built in.
 
 ## Naming a source
 
