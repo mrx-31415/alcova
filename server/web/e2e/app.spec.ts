@@ -1853,7 +1853,9 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   await expect(match.getByRole('button', { name: 'Yes, use it' })).toBeDisabled()
   await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Yes, use it' }).click()
   const done = page.locator('.npart', { hasText: 'Filled in' }).locator('.nw').filter({ has: page.locator(`a[href="${at}"]`) })
-  await expect(done).toContainText('Chosen by you')
+  await expect(done).toContainText('Chosen by you'); if (process.env.SHOT) await done.screenshot({ path: `${process.env.SHOT}/undo-${test.info().project.name}.png` })
+  // Its button is as wide as its word.
+  expect(await done.getByRole('button', { name: 'Undo' }).evaluate(x => x.scrollWidth <= x.clientWidth)).toBe(true)
   await done.getByRole('button', { name: 'Undo' }).click()
   await choose(); await expect(one).toContainText(/Match [12] of 2/)
   // Searching by oneself is behind its own button once something was found.
