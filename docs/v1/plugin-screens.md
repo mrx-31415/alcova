@@ -100,10 +100,10 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 
 | | Now |
 |---|---|
-| Shapes | `read`, `explore` |
-| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value` |
+| Shapes | `read`, `explore`, `review` |
+| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value`. `listed`: one of what a request of the plugin lists |
 | Sources | `visual.search`: `like`, `unlike`, `filter`. `scenes`: `filter`, `sort`, `desc`, and `where`, a condition as in `/scenes/query` that always counts |
-| Blocks | `text`, `chosen`, `filter`, `choice`, `moments` with up to 4 actions in `more`, `scenes` |
+| Blocks | `text`, `chosen`, `filter`, `choice`, `pick` for a `listed` value, `review`, `moments` with up to 4 actions in `more`, `scenes` |
 | Actions | `add` to a list of times. It leaves the other lists of the page. Opening it is always there and needs no words |
 | Offered in | `player`, `moment` |
 
@@ -116,10 +116,45 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 `GET /me` lists the pages and what they offer. `POST /screens/{plugin}/{screen}/query` shows one:
 
 ```json
-{"values": {"like": [{"scene": 812, "at": 453.5}]}, "press": {"block": "main.0", "action": 1, "thing": {"scene": 77, "at": 124.5}}, "draws": ["text", "moments", "scenes", "chosen", "filter", "choice"]}
+{"values": {"like": [{"scene": 812, "at": 453.5}]}, "press": {"block": "main.0", "action": 1, "thing": {"scene": 77, "at": 124.5}}, "draws": ["text", "moments", "scenes", "chosen", "filter", "choice", "pick", "review"]}
 ```
 
 The answer has the values as they are then and the blocks to draw. `more` with a block and its `next` gives only what follows.
+
+### A page to answer on
+
+`review` shows one picture after another. The plugin says what comes next and what can be said, and keeps the answers, with
+[requests of its own](plugin-api.md). The page only says which request is for what:
+
+```json
+{
+  "id": "sort", "name": "Sort pictures", "shape": "review",
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name"}},
+  "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}],
+  "main": [{"block": "review", "with": {"kind": "$kind"},
+    "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
+}
+```
+
+| Request | Gets, besides what is in `with` | Gives |
+|---|---|---|
+| `next` | `count`, and `waiting`: `scene` and `at` of what the client still has | `items`, each with `views` of one scene: `scene`, `at`, and `rating` with `says` and `revision` if there is one. `unavailable` if it can't get any |
+| `choices` | | `groups` with a `name` and `choices`, each with an id and a `name`. `sets` with a `name` and `says`, to answer with one tap |
+| `save` | `request`, `scene`, `at`, `says`, and `revision` when the picture had a rating | `receipt` |
+| `skip`, optional | `request`, `scene`, `at` | `receipt` |
+| `undo`, optional | `request`, `receipt`, and nothing of `with` | `rating` with `says` and `revision`, if the picture had one before |
+
+- `says` is an object with an answer for each choice: `yes`, `no`, `unsure` or a word of the plugin's. What isn't in it
+  wasn't judged.
+- The id of a choice is called `choice`. With `"key": "class"` it is called `class`.
+- When the plugin is found, Alcova checks that its requests take and give these fields.
+- The next picture is there at once: an answer is sent behind it. If that fails it is sent again with the same `request`, also after
+  a reload, so the plugin has to know a `request` it had before. An answer that is refused comes back with its picture.
+- What was judged is exactly what was shown: a picture that isn't there yet, or can't be shown, can't be answered.
+- An app that can't draw `review` says so. Half an answer would be a wrong one.
+
+The example is [server/fixtures/screens/picture-review](../../server/fixtures/screens/picture-review), with two pages
+that have nothing in common.
 
 ## How it works
 
@@ -194,6 +229,6 @@ A sealed-off frame with the plugin's own scripts would allow anything, and is qu
 | | Alcova gets | Tried with |
 |---|---|---|
 | 1, built | Actions in the player and on moments, `explore`, values, and the blocks `moments`, `chosen` and `filter`; sources for scenes and visual search | "More like this", and "Not seen for long", which has no pictures to compare |
-| 2 | `review` and `compare`, answers, proposals | Missing moments of a tag, and matchups |
+| 2, in part | `review`, with answers a plugin keeps itself. Not yet: `compare`, and proposals Alcova carries out | Sorting pictures, and where parts begin |
 | 3 | Sources a plugin's program answers | Searching with words, if a model can |
 | 4 | `watch` and `map` | What Auto Seek and Curator need |

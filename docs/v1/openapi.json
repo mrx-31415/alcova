@@ -6590,6 +6590,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "large",
+            "in": "query",
+            "description": "Wide enough to look at closely. It takes longer",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10726,7 +10735,9 @@
               "scenes",
               "chosen",
               "filter",
-              "choice"
+              "choice",
+              "pick",
+              "review"
             ]
           },
           "more": {
@@ -19199,6 +19210,39 @@
           }
         }
       },
+      "PluginList": {
+        "type": "object",
+        "description": "Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name.",
+        "required": [
+          "ask",
+          "list",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The plugin's request, asked with `{}`",
+            "example": "classes"
+          },
+          "id": {
+            "type": "string",
+            "description": "What to keep of each",
+            "example": "class"
+          },
+          "list": {
+            "type": "string",
+            "description": "The list in the answer",
+            "example": "classes"
+          },
+          "name": {
+            "type": "string",
+            "description": "What to show of each",
+            "example": "name"
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginPage": {
         "type": "object",
         "description": "A page of a plugin's",
@@ -19772,6 +19816,42 @@
             "description": "The words there are, those in most scenes first"
           }
         }
+      },
+      "ReviewRequests": {
+        "type": "object",
+        "description": "The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives.",
+        "required": [
+          "next",
+          "choices",
+          "save"
+        ],
+        "properties": {
+          "choices": {
+            "type": "string",
+            "description": "What can be said about each"
+          },
+          "next": {
+            "type": "string",
+            "description": "What to show, a few at a time"
+          },
+          "save": {
+            "type": "string"
+          },
+          "skip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Not now"
+          },
+          "undo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "RunCollection": {
         "type": "object",
@@ -21128,6 +21208,88 @@
               }
             ],
             "description": "Cards of scenes. With `at` they play from there"
+          },
+          {
+            "type": "object",
+            "description": "One of what the plugin lists, asked at `/plugins/{plugin}/api/{ask}`. Its id goes in `values` under `value`",
+            "required": [
+              "id",
+              "title",
+              "value",
+              "from",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "pick"
+                ]
+              },
+              "from": {
+                "$ref": "#/components/schemas/PluginList"
+              },
+              "id": {
+                "type": "string"
+              },
+              "now": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/ReviewRequests"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "review"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called in `choices`",
+                "example": "class"
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Something has to be chosen above first"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with every request but `undo`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
           }
         ],
         "description": "One part of a page. `id` is for `press` and `more`"
@@ -21208,7 +21370,8 @@
         "description": "What kind of page it is. A client decides how that looks on its screen",
         "enum": [
           "read",
-          "explore"
+          "explore",
+          "review"
         ]
       },
       "ScreenThing": {

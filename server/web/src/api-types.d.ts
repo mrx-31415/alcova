@@ -3561,7 +3561,9 @@ export interface components {
              *       "scenes",
              *       "chosen",
              *       "filter",
-             *       "choice"
+             *       "choice",
+             *       "pick",
+             *       "review"
              *     ]
              */
             draws?: string[] | null;
@@ -6590,6 +6592,29 @@ export interface components {
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
         };
+        /** @description Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name. */
+        PluginList: {
+            /**
+             * @description The plugin's request, asked with `{}`
+             * @example classes
+             */
+            ask: string;
+            /**
+             * @description What to keep of each
+             * @example class
+             */
+            id: string;
+            /**
+             * @description The list in the answer
+             * @example classes
+             */
+            list: string;
+            /**
+             * @description What to show of each
+             * @example name
+             */
+            name: string;
+        };
         /** @description A page of a plugin's */
         PluginPage: {
             about?: string;
@@ -6798,6 +6823,17 @@ export interface components {
             unsure: number;
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
+        };
+        /** @description The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives. */
+        ReviewRequests: {
+            /** @description What can be said about each */
+            choices: string;
+            /** @description What to show, a few at a time */
+            next: string;
+            save: string;
+            /** @description Not now */
+            skip?: string | null;
+            undo?: string | null;
         };
         /** @description What a run did with one collection. */
         RunCollection: {
@@ -7264,7 +7300,31 @@ export interface components {
         }) | (components["schemas"]["ScreenThings"] & {
             /** @enum {string} */
             block: "scenes";
-        });
+        }) | {
+            /** @enum {string} */
+            block: "pick";
+            from: components["schemas"]["PluginList"];
+            id: string;
+            now?: string | null;
+            title: string;
+            value: string;
+        } | {
+            ask: components["schemas"]["ReviewRequests"];
+            /** @enum {string} */
+            block: "review";
+            id: string;
+            /**
+             * @description How a choice's id is called in `choices`
+             * @example class
+             */
+            key: string;
+            /** @description Something has to be chosen above first */
+            waits: boolean;
+            /** @description Goes with every request but `undo` */
+            with: {
+                [key: string]: string;
+            };
+        };
         ScreenMore: {
             /** @example main.0 */
             block: string;
@@ -7296,7 +7356,7 @@ export interface components {
          * @description What kind of page it is. A client decides how that looks on its screen
          * @enum {string}
          */
-        ScreenShape: "read" | "explore";
+        ScreenShape: "read" | "explore" | "review";
         ScreenThing: {
             /**
              * Format: double
@@ -13635,6 +13695,8 @@ export interface operations {
                 exact?: boolean;
                 /** @description Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps */
                 near?: boolean;
+                /** @description Wide enough to look at closely. It takes longer */
+                large?: boolean;
             };
             header?: never;
             path: {

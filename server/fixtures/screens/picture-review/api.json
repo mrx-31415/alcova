@@ -1,0 +1,590 @@
+{
+ "kinds": {
+  "summary": "What to sort by",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "kinds"
+   ],
+   "properties": {
+    "kinds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "id",
+       "name"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "next": {
+  "summary": "What to look at next",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "kind"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 12
+    },
+    "waiting": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "scene",
+       "at"
+      ],
+      "properties": {
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "views"
+      ],
+      "properties": {
+       "views": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "scene",
+          "at"
+         ],
+         "properties": {
+          "scene": {
+           "type": "integer",
+           "format": "scene"
+          },
+          "at": {
+           "type": "number",
+           "minimum": 0
+          },
+          "rating": {
+           "type": "object",
+           "required": [
+            "says",
+            "revision"
+           ],
+           "properties": {
+            "says": {
+             "type": "object",
+             "additionalProperties": {
+              "type": "string",
+              "enum": [
+               "yes",
+               "no",
+               "unsure"
+              ]
+             }
+            },
+            "revision": {
+             "type": "integer",
+             "minimum": 0
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "choices": {
+  "summary": "What can be said",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "kind"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string",
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "groups",
+    "sets"
+   ],
+   "properties": {
+    "groups": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "choices"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "choices": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "choice",
+          "name"
+         ],
+         "properties": {
+          "choice": {
+           "type": "string",
+           "maxLength": 64
+          },
+          "name": {
+           "type": "string",
+           "maxLength": 64
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "sets": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "says"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "says": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string",
+         "enum": [
+          "yes",
+          "no",
+          "unsure"
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "save": {
+  "summary": "Save an answer",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "kind",
+    "scene",
+    "at",
+    "says"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "kind": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "scene": {
+     "type": "integer",
+     "format": "scene"
+    },
+    "at": {
+     "type": "number",
+     "minimum": 0
+    },
+    "says": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "no",
+       "unsure"
+      ]
+     }
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "receipt"
+   ],
+   "properties": {
+    "receipt": {
+     "type": "string",
+     "maxLength": 64
+    }
+   }
+  }
+ },
+ "skip": {
+  "summary": "Not now",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "kind",
+    "scene",
+    "at"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "kind": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "scene": {
+     "type": "integer",
+     "format": "scene"
+    },
+    "at": {
+     "type": "number",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "receipt"
+   ],
+   "properties": {
+    "receipt": {
+     "type": "string",
+     "maxLength": 64
+    }
+   }
+  }
+ },
+ "undo": {
+  "summary": "Take back the last answer",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "receipt"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "receipt": {
+     "type": "string",
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ },
+ "next-cut": {
+  "summary": "A place where a part may begin",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [],
+   "properties": {
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 12
+    },
+    "waiting": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "scene",
+       "at"
+      ],
+      "properties": {
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "views"
+      ],
+      "properties": {
+       "views": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "scene",
+          "at"
+         ],
+         "properties": {
+          "scene": {
+           "type": "integer",
+           "format": "scene"
+          },
+          "at": {
+           "type": "number",
+           "minimum": 0
+          },
+          "rating": {
+           "type": "object",
+           "required": [
+            "says",
+            "revision"
+           ],
+           "properties": {
+            "says": {
+             "type": "object",
+             "additionalProperties": {
+              "type": "string",
+              "enum": [
+               "yes",
+               "no",
+               "unsure"
+              ]
+             }
+            },
+            "revision": {
+             "type": "integer",
+             "minimum": 0
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "cut-choices": {
+  "summary": "What can be said about it",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "groups",
+    "sets"
+   ],
+   "properties": {
+    "groups": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "choices"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "choices": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "choice",
+          "name"
+         ],
+         "properties": {
+          "choice": {
+           "type": "string",
+           "maxLength": 64
+          },
+          "name": {
+           "type": "string",
+           "maxLength": 64
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "sets": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "says"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "says": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string",
+         "enum": [
+          "yes",
+          "no",
+          "unsure"
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "save-cut": {
+  "summary": "Save whether a part begins there",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "scene",
+    "at",
+    "says"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "scene": {
+     "type": "integer",
+     "format": "scene"
+    },
+    "at": {
+     "type": "number",
+     "minimum": 0
+    },
+    "says": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "no",
+       "unsure"
+      ]
+     }
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [],
+   "properties": {}
+  }
+ }
+}

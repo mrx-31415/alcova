@@ -1,0 +1,10 @@
+manifest = 1
+id = "picture-review"
+name = "Picture review"
+version = "0.1.0"
+protocol = 1
+adds = ["api", "screens"]
+screens = ["sort.json", "cuts.json"]
+api = "api.json"
+serve = "serve"
+store = "10 MB"

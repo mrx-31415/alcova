@@ -1,0 +1,8 @@
+{
+  "id": "sort", "name": "Sort pictures", "shape": "review",
+  "about": "Say what is in one picture after another",
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name"}},
+  "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}],
+  "main": [{"block": "review", "with": {"kind": "$kind"},
+    "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
+}

@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""An example of a plugin with pages to answer about pictures (docs/v1/plugin-screens.md). It offers the first scenes there are."""
+import json
+import sqlite3
+import sys
+
+
+def say(**line):
+    print(json.dumps(line), flush=True)
+
+
+SETS = {"sort": [("A kite", {"kite": "yes"}), ("No kite", {"kite": "no"}), ("Red kite and blue ball", {"red-kite": "yes", "blue-ball": "yes"})],
+        "cuts": [("A part begins here", {"begins": "yes"}), ("It just goes on", {"begins": "no"}), ("Can't tell", {"begins": "unsure"})]}
+GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {t}"} for t in ("kite", "ball")]} for c in ("Red", "Blue")]
+
+
+def following(db, person, kind, count=6, waiting=()):
+    had = {r[0] for r in db.execute("SELECT scene FROM answers WHERE person=? AND kind=?", (person, kind))} | {w["scene"] for w in waiting}
+    left = [s for s in range(1, 41) if s not in had][:count]
+    return {"items": [{"views": [{"scene": s, "at": 10.5}, {"scene": s, "at": 20.5}][: 1 if kind == "cuts" else 2]} for s in left]}
+
+
+def keep(db, person, kind, request, scene, at, says=None, revision=None):
+    # The same request again has the same receipt, and changes nothing.
+    db.execute("INSERT OR IGNORE INTO answers VALUES(?, ?, ?, ?, ?, ?)", (request, person, kind, scene, at, json.dumps(says)))
+    return {"receipt": request}
+
+
+def undo(db, person, request, receipt):
+    db.execute("DELETE FROM answers WHERE person=? AND request=?", (person, receipt))
+    return {}
+
+
+def answer(db, name, person, q):
+    if name == "kinds":
+        return {"kinds": [{"id": "toys", "name": "Toys"}, {"id": "colours", "name": "Colours"}]}
+    if name in ("choices", "cut-choices"):
+        kind = "sort" if name == "choices" else "cuts"
+        return {"groups": GROUPS if kind == "sort" else [], "sets": [{"name": n, "says": s} for n, s in SETS[kind]]}
+    if name == "undo":
+        return undo(db, person, **q)
+    kind = "cuts" if name.endswith("-cut") else q.pop("kind")
+    if name.startswith("next"):
+        return following(db, person, kind, **q)
+    kept = keep(db, person, kind, **q)
+    return {} if kind == "cuts" else kept
+
+
+say(type="ready", protocol=1)
+start = json.loads(sys.stdin.readline())
+db = sqlite3.connect(start["store"] + "/answers.sqlite")
+db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind TEXT, scene INTEGER, at REAL, says TEXT, PRIMARY KEY(person, request))")
+for line in sys.stdin:
+    q = json.loads(line)
+    with db:
+        output = answer(db, q["name"], q["person"], q["input"])
+    say(type="answer", id=q["id"], output=output)

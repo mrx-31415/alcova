@@ -1,0 +1,146 @@
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import { api } from './lib/api'
+  import { time } from './lib/format'
+  import { again, fresh, groupsOf, inputOf, left, picture, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type View } from './lib/answering'
+  import type { Block } from './lib/screens'
+  import { app } from './lib/state.svelte'
+  import Empty from './Empty.svelte'
+  import Icon from './Icon.svelte'
+  /** Pictures to answer about, one after another. The plugin says which, and what can be said. The next one is there at once: what
+   * was said is sent behind it, and comes back when that fails. */
+  let { plugin, block }: { plugin: string; block: Extract<Block, { block: 'review' }> } = $props()
+  const ask = <T,>(name: string, input: object) => api.post<T>(`/plugins/${plugin}/api/${name}`, input)
+  const more = $derived(JSON.stringify(block.with)), store = $derived(`review/${app.me?.id}/${plugin}/${block.ask.save}`)
+  let queue = $state.raw<Item[]>([]), view = $state(0), says = $state.raw<Says>({}), keep = $state(false), group = $state(0)
+  let groups = $state.raw<Group[]>([]), packs = $state.raw<Pack[]>([]), wrong = $state(''), stuck = $state(''), seen = $state(''), broken = $state('')
+  let jobs = $state.raw<Job[]>([]), done = $state.raw<{ receipt?: string; job: Job }[]>([]), sending = $state(false), loading = $state(false), ended = $state(false), unavailable = $state(false), undoing = $state(false), run = 0
+  const item = $derived(queue[0]), now = $derived(item?.views[view]), src = $derived(now ? picture(now) : ''), ready = $derived(!!now && seen === src)
+  const names = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, c.name] as const)))), said = $derived(Object.entries(says)), had = $derived(Object.entries(now?.rating?.says ?? {}))
+  const nameOf = (id: string) => names.get(id) ?? packs.find(p => Object.keys(p.says).length === 1 && p.says[id] === 'yes')?.name ?? id
+
+  // First what an earlier visit left unsent, so those pictures aren't asked for again.
+  $effect(() => { const s = store; untrack(() => { try { jobs = left(localStorage.getItem(s)) } catch { jobs = [] } if (jobs.length) send() }) })
+  // What to look at and what can be said, again when something else is chosen above.
+  $effect(() => { void more; void plugin; untrack(begin) })
+  async function begin() {
+    const mine = ++run
+    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; done = []; wrong = ''; ended = loading = unavailable = false
+    if (block.waits) return
+    fill()
+    try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (mine === run) { groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (mine === run) wrong = (e as Error).message }
+  }
+  async function fill() {
+    if (loading || block.waits) return
+    const mine = run, waiting = [...queue.map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
+    loading = true
+    try {
+      const r = await ask<{ items: Item[]; unavailable?: boolean }>(block.ask.next, { ...block.with, count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
+      if (mine !== run) return
+      const got = fresh(r.items, waiting.map(v => v.scene))
+      queue = [...queue, ...got]; ended = !got.length; unavailable = !!r.unavailable
+    } catch (e) { if (mine === run) { wrong = (e as Error).message; ended = true } }
+    finally { if (mine === run) loading = false }
+  }
+  $effect(() => { if (queue.length < 4 && !ended) untrack(fill) })
+  // The next pictures, once the one to look at is there: it goes first.
+  const ahead = new Map<string, HTMLImageElement>()
+  $effect(() => {
+    if (!ready) return
+    const want = queue.slice(1, 4).map(i => picture(i.views[0]))
+    for (const k of ahead.keys()) if (!want.includes(k)) ahead.delete(k)
+    for (const w of want) if (!ahead.has(w)) { const i = new Image(); i.src = w; ahead.set(w, i) }
+  })
+
+  const remember = () => { try { if (jobs.length) localStorage.setItem(store, JSON.stringify(jobs)); else localStorage.removeItem(store) } catch { /* Then a reload loses what isn't sent. */ } }
+  function on() { queue = queue.slice(1); view = 0; broken = ''; if (!keep) says = {} }
+  function back(j: Job) { queue = [j.item, ...queue.filter(i => i.views[0].scene !== j.item.views[0].scene)]; view = j.view; says = j.says; broken = '' }
+  function give(name: string, what?: Says) {
+    if (!item || !now) return
+    wrong = ''
+    jobs = [...jobs, { ask: name, input: inputOf(block.with, now, what), item, view, says: what ?? {} }]
+    remember(); on(); send()
+  }
+  async function send() {
+    if (sending) return
+    sending = true; stuck = ''
+    while (jobs.length) {
+      const j = jobs[0]
+      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); done = [...done.slice(-49), { receipt: r.receipt, job: j }]; jobs = jobs.slice(1); remember() }
+      catch (e) {
+        if (again(e)) { stuck = (e as Error).message; break }
+        jobs = jobs.slice(1); remember(); wrong = `Not saved: ${(e as Error).message}`; back(j)
+      }
+    }
+    sending = false
+  }
+  $effect(() => { if (!stuck) return; const t = setInterval(send, 10000); return () => clearInterval(t) })
+  function takeBack() { const j = jobs[0]; stuck = ''; jobs = jobs.slice(1); remember(); back(j); send() }
+  async function undo() {
+    const last = done.at(-1)
+    if (!block.ask.undo || !last?.receipt || jobs.length || undoing) return
+    undoing = true; wrong = ''
+    try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } catch (e) { wrong = (e as Error).message } finally { undoing = false }
+  }
+  const skip = () => { if (block.ask.skip) give(block.ask.skip); else on() }
+  /** With something chosen already, a set is added to it. Else it is the whole answer. */
+  const pack = (p: Pack) => { if (!ready) return; if (said.length) says = { ...says, ...p.says }; else give(block.ask.save, p.says) }
+  const toggle = (id: string) => (says = says[id] ? without(says, id) : { ...says, [id]: 'yes' })
+  const save = () => { if (ready && said.length) give(block.ask.save, says) }
+  function key(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat || !item || /INPUT|SELECT|TEXTAREA/.test((e.target as Element)?.tagName ?? '') || document.querySelector('dialog[open]')) return
+    const p = /^[1-9]$/.test(e.key) ? packs[+e.key - 1] : undefined
+    if (p) pack(p); else if (e.key === 's') skip(); else if (e.key === 'u') undo(); else return
+    e.preventDefault()
+  }
+</script>
+
+<svelte:window onkeydown={key} ononline={() => { if (jobs.length) send() }} />
+{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+{#if stuck}<p class="wrong stuck" role="alert"><span>{jobs.length === 1 ? 'One answer isn’t' : `${jobs.length} answers aren’t`} saved yet. {stuck}</span><button class="do" onclick={send}>Try again</button><button class="do" onclick={takeBack}>Take it back</button></p>{/if}
+{#if block.waits}<Empty text="Choose something above to begin." />
+{:else if item && now}
+  <div class="rv">
+    <section class="look" aria-label="Picture">
+      <div class="pic" class:ready>{#key src}<img {src} alt="The scene at {time(now.at)}" onload={() => { seen = src; broken = '' }} onerror={() => (broken = src)} />{/key}
+        {#if broken === src}<p>This picture can’t be shown. {item.views.length > 1 ? 'Try another one of the scene, or skip it.' : 'Skip it for now.'}</p>{/if}<a class="len" href="#/scene/{now.scene}/{Math.floor(now.at)}" aria-label="Open the scene at {time(now.at)}">{time(now.at)}</a></div>
+      {#if item.views.length > 1}<div class="views" role="group" aria-label="Pictures of this scene">{#each item.views as v, i (v.at)}<button class="pic" aria-pressed={view === i} aria-label="At {time(v.at)}" onclick={() => (view = i)}><img src="/api/v1/scenes/{v.scene}/frame?at={v.at}&exact=true" alt="" /></button>{/each}</div>{/if}
+      {#if had.length}<p class="had">You said before: {had.map(([k, v]) => `${nameOf(k)}: ${spoken(v).toLowerCase()}`).join(', ')}</p>{/if}
+    </section>
+    <section class="say" aria-label="Your answer">
+      {#if packs.length}<div class="packs" role="group" aria-label={said.length ? 'Add to your answer' : 'Answer with one tap'}>{#each packs as p, i (i)}<button class="do" disabled={!ready} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{p.name}{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}</button>{/each}</div>{/if}
+      {#if groups.length}
+        {#if groups.length > 1}<div class="tabs" role="group" aria-label="Kinds of choices">{#each groups as g, i (i)}{@const n = g.choices.filter(c => says[c.id]).length}<button aria-pressed={group === i} onclick={() => (group = i)}>{g.name || 'Other'}{#if n}<b>{n}</b>{/if}</button>{/each}</div>{/if}
+        <div class="choices" role="group" aria-label={groups[group]?.name || 'Choices'}>{#each groups[group]?.choices ?? [] as c (c.id)}<button class:not={!!says[c.id] && says[c.id] !== 'yes'} aria-pressed={!!says[c.id]} onclick={() => toggle(c.id)}>{c.name}</button>{/each}</div>
+      {/if}
+      {#if said.length}<div class="mine"><ul aria-label="Your answer so far">{#each said as [k, v] (k)}<li><button class="v" class:dim1={v !== 'yes'} aria-label="{nameOf(k)}: {spoken(v)}. Change" onclick={() => (says = { ...says, [k]: turned(v) })}>{nameOf(k)} <b>{spoken(v)}</b></button><button class="no" aria-label="Take out {nameOf(k)}" onclick={() => (says = without(says, k))}><Icon name="close" /></button></li>{/each}</ul>
+        <button class="pin" aria-pressed={keep} onclick={() => (keep = !keep)}>Keep for the next ones</button></div>{/if}
+    </section>
+  </div>
+{:else if loading || !ended}<div class="rv"><section class="look"><div class="pic"></div></section></div>
+{:else}<Empty text={unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { ended = false; wrong = '' }}>Look again</button>{/if}
+{#if !block.waits}<div class="act" role="group" aria-label="Answer">
+  {#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
+  <button class="do" disabled={!item} onclick={skip}>Skip</button>
+  <button class="do main" disabled={!ready || !said.length} onclick={save}>Save{#if said.length}&nbsp;{said.length}{/if}</button>
+</div>{/if}
+
+<style>
+  .rv { display: grid; gap: 14px; } .look, .say { display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
+  .look > .pic img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .look > .pic.ready img { opacity: 1; } .look > .pic p { grid-area: 1/1; z-index: 1; padding: 16px; text-align: center; }
+  .views { display: flex; gap: 8px; } .views .pic { flex: 0 1 112px; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; border-radius: calc(8px * var(--rs)); background: var(--up); } .views img { width: 100%; height: 100%; object-fit: cover; } .views [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); }
+  .had { color: var(--dim); font-size: 14px; }
+  .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; } .packs .do { min-height: 48px; white-space: normal; } kbd { display: none; margin-left: 8px; color: var(--dim); font: inherit; font-size: 13px; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--dim); font-weight: 600; } .tabs [aria-pressed=true] { background: var(--up); color: var(--ink); } .tabs b { margin-left: 6px; color: var(--accent); }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; } .choices button, .pin { min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--up); } .choices [aria-pressed=true], .pin[aria-pressed=true] { background: var(--accent); color: var(--on); font-weight: 600; }
+  .choices .not[aria-pressed=true] { background: none; box-shadow: inset 0 0 0 2px var(--accent); color: var(--ink); }
+  .mine { display: grid; gap: 8px; justify-items: start; } .mine ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; } .mine li { display: flex; align-items: center; border-radius: calc(12px * var(--rs)); box-shadow: inset 0 0 0 1px var(--line); } .v { min-height: 44px; padding: 0 4px 0 12px; text-align: left; } .v b { margin-left: 4px; } .dim1 b { color: var(--dim); } .mine .no { width: 44px; height: 44px; }
+  .act { position: sticky; z-index: 14; bottom: 0; display: flex; gap: 8px; margin-top: 14px; padding: 10px 0; background: var(--bg); } .act .do { min-height: 48px; } .act .main { flex: 1; }
+  .do:disabled { opacity: .45; } .stuck { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .stuck span { flex: 1 1 200px; }
+  /* What is judged stays in sight while choosing. */
+  @media (max-width: 760px) and (min-height: 560px) { .look { display: contents; } .look > .pic { position: sticky; z-index: 13; top: calc(68px + env(safe-area-inset-top)); height: min(28dvh, 56vw); box-shadow: 0 0 0 6px var(--bg); } .rv button { scroll-margin: calc(28dvh + 90px + env(safe-area-inset-top)) 0 calc(160px + env(safe-area-inset-bottom)); } }
+  @media (max-width: 760px) { .act { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+  @media (min-width: 1080px) { .rv { grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; } .look > .pic { height: min(66dvh, 46vw); } .act { margin-left: auto; width: 400px; } }
+  @media (hover: hover) and (min-width: 1080px) { kbd { display: inline; } }
+</style>
