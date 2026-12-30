@@ -4,6 +4,110 @@
  */
 
 export interface paths {
+    "/api/v1/better-pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many photos and covers are small, being made sharper, and waiting for an answer */
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sharper pictures that wait to be kept or left out, the first made first */
+        get: operations["waiting"];
+        put?: never;
+        /** Makes sharper pictures. They wait to be kept, and nothing changes until then */
+        post: operations["make"];
+        /** Makes no more of those that wait for their turn. What is made already stays to be judged */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keeps sharper pictures, or leaves them out */
+        post: operations["answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where one performer's photo or scene's cover stands */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/{id}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts back the picture a sharper one was made from */
+        post: operations["original"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/{id}/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A sharper picture that waits for an answer */
+        get: operations["picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collections": {
         parameters: {
             query?: never;
@@ -299,6 +403,46 @@ export interface paths {
         get: operations["fields"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/unreadable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files that can't be read, and why
+         * @description Only for those who may change things. A file leaves the list once it reads again. Files that are gone aren't here: a scan found those out.
+         */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/unreadable/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try to read files again that couldn't be read
+         * @description They stay in the list until they read.
+         */
+        post: operations["again"];
         delete?: never;
         options?: never;
         head?: never;
@@ -849,6 +993,23 @@ export interface paths {
         put?: never;
         /** Count tags (the moments' own), performers, studios and collections within a filter of moments */
         post: operations["facets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/filter-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start of the lists to filter moments by, with how many moments each thing in them is on */
+        post: operations["filter_lists"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1509,6 +1670,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try again now to start a plugin whose work waits because it can't start */
+        post: operations["try_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -1578,6 +1756,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scans/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The folders that were looked through as a whole since the server started, with where the videos are
+         * @description It can be asked while a look goes on, and then shows how far it is. Looks that only check which folders changed don't count.
+         */
+        get: operations["scan_tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scans/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far a look that is being tried is. Null if none is */
+        get: operations["trying"];
+        put?: never;
+        /** Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed */
+        post: operations["try_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/facets": {
         parameters: {
             query?: never;
@@ -1589,6 +1805,26 @@ export interface paths {
         put?: never;
         /** Count tags, performers, studios and collections within a filter */
         post: operations["count_scenes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/filter-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start of the lists to filter by, with how many scenes each thing in them is on, within a filter
+         * @description `/scenes/facets` and `/scenes/folders` answer with whole lists. This one is for showing a few of each, and finding others by name.
+         */
+        post: operations["filter_lists"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2029,6 +2265,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Go on with the guided setup of a new server
+         * @description It only goes forward: an earlier step, or any after it is done, changes nothing. `GET /me` says where it is.
+         */
+        put: operations["go_on"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server/sign-in": {
         parameters: {
             query?: never;
@@ -2040,6 +2296,45 @@ export interface paths {
         /** Turn signing in on or off. Off only works while one person uses this server */
         put: operations["require_sign_in"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server/timings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the time of requests goes
+         * @description Only there when the server was started with `--timings`, or `timings = true` is in `config.toml`. It says which kinds of
+         *     requests there were and how long they took, and nothing about what is in the library but how many scenes it has.
+         */
+        get: operations["timings"];
+        put?: never;
+        post?: never;
+        /** Forget the timings so far, to measure something from here on */
+        delete: operations["start_over"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server/timings/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how long a page took to show, as the web app does by itself while timings are on */
+        post: operations["page"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2232,6 +2527,41 @@ export interface paths {
         put?: never;
         /** Copy all of Stash, in the background. A copy that runs already is not started again */
         post: operations["start"];
+        /** Stop the copy. Nothing of it stays, and nothing in Stash changes */
+        delete: operations["cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for Stash's database file where Stash and containers usually keep it, for when Stash doesn't run any more. The one used last comes first */
+        post: operations["files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for a Stash on this computer and nearby, on Stash's usual port */
+        post: operations["find"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2297,6 +2627,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for the folder with Stash's covers and photos, so they can be shown from there instead of copied. A few of
+         *     Stash's newest pictures tell whether it is the right one. Nothing is kept: give the folder to `POST /stash/copy`
+         */
+        post: operations["find_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/preview": {
         parameters: {
             query?: never;
@@ -2308,6 +2658,26 @@ export interface paths {
         put?: never;
         /** What a copy would bring, and what would stay in Stash. Nothing is written. */
         post: operations["preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within
+         *     five minutes with the same choices uses it, and otherwise it is thrown away
+         */
+        post: operations["read_ahead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2335,6 +2705,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Databases for details that Stash has a key for, such as StashDB, in Stash's order. Only while Stash can be asked: its
+         *     database file doesn't hold them. The keys themselves are never told
+         */
+        get: operations["services_there"];
+        put?: never;
+        /** Use the keys Stash has for these databases. Each is tried first, and kept only if it works. A key Alcova has already stays */
+        post: operations["bring_services"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/sync": {
         parameters: {
             query?: never;
@@ -2347,6 +2738,26 @@ export interface paths {
         put: operations["sync_settings"];
         /** Sync now, also when syncing by itself is off */
         post: operations["sync_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/then": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as
+         *     everything is here
+         */
+        put: operations["choose_then"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2552,6 +2963,23 @@ export interface paths {
         patch: operations["edit"];
         trace?: never;
     };
+    "/api/v1/tags/{id}/look-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finds entries for one tag using the service's cached tag list, reading it if needed. At most 50 */
+        post: operations["look_up_tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trash": {
         parameters: {
             query?: never;
@@ -2561,7 +2989,7 @@ export interface paths {
         };
         /**
          * What is in the trash
-         * @description Only for administrators, as are the three below.
+         * @description Only for administrators, as are the four below.
          */
         get: operations["list"];
         put?: never;
@@ -2588,7 +3016,7 @@ export interface paths {
         put?: never;
         /**
          * Delete files in the trash for good
-         * @description This can't be undone. One stays if its scene has no other file any more.
+         * @description This can't be undone. One that can be read stays if its scene has no other file any more.
          */
         post: operations["empty"];
         delete?: never;
@@ -2608,6 +3036,28 @@ export interface paths {
         put?: never;
         /** Put files from the trash back where they were */
         post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/unreadable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move files that can't be read to the trash
+         * @description Only those in `/files/unreadable`, and only with the setting `trash` on. Each is tried again just before it is moved. One that can be
+         *     read after all stays, and so does one that can't be reached or opened, as nothing can be said about what is in it. The scene of the
+         *     file stays too, also without another file.
+         */
+        post: operations["put_unreadable"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2865,7 +3315,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The plugin failed: the job ends with its reason */
+        /** The plugin failed: the job ends with its reason, or waits again if the plugin couldn't start */
         post: operations["fail"];
         delete?: never;
         options?: never;
@@ -3140,6 +3590,11 @@ export interface components {
              */
             print: string;
         };
+        Away: {
+            /** @description Files in it that couldn't be read before */
+            files: number;
+            library: string;
+        };
         BTreeMap: {
             [key: string]: string;
         };
@@ -3166,10 +3621,132 @@ export interface components {
             new_clip_bytes?: number | null;
             /**
              * Format: int64
+             * @description How large those are, as far as known
+             */
+            picture_bytes: number;
+            /** @description Covers and photos shown from Stash's folder, or still to come from its web address. They are always copied */
+            pictures: number;
+            /**
+             * Format: int64
              * @description Bytes the disk with Alcova's previews has left
              */
             room: number;
         };
+        BetterAnswer: {
+            /** @description These become the photo or cover */
+            keep?: number[];
+            /** @description These stay as they are, and aren't offered again */
+            leave?: number[];
+        };
+        /**
+         * @description Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small
+         * @example {
+         *       "ids": [
+         *         12
+         *       ]
+         *     }
+         */
+        BetterAsk: {
+            /** @description Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone */
+            again?: boolean;
+            /** @description Only say how many, and make nothing */
+            count?: boolean;
+            /** @description These, of any size. At most 20,000 */
+            ids?: number[] | null;
+            performers?: components["schemas"]["PeopleQuery"] | null;
+            scenes?: components["schemas"]["SceneQuery"] | null;
+            /** @description Only those smaller than 700 pixels */
+            small?: boolean;
+        };
+        BetterCounts: {
+            /**
+             * Format: int64
+             * @description Being made, or waiting for it
+             */
+            making: number;
+            /**
+             * Format: int64
+             * @description Made, and waiting to be kept or left out
+             */
+            ready: number;
+            /**
+             * Format: int64
+             * @description With a small picture, and nothing made from it yet
+             */
+            small: number;
+        };
+        BetterDone: {
+            kept: number;
+            /**
+             * Format: int64
+             * @description To undo it, as with any change. None if nothing changed
+             */
+            run?: number | null;
+        };
+        BetterList: {
+            items: components["schemas"]["BetterPicture"][];
+            total: number;
+        };
+        BetterOne: {
+            /**
+             * @description What the plugin says it is doing
+             * @example Waiting for room on the graphics card
+             */
+            note?: string | null;
+            /** @description The sharper one, when it is ready */
+            src?: string | null;
+            state: components["schemas"]["BetterState"];
+            /**
+             * @description What it waits for, if more than its turn
+             * @example The computer that makes it is setting up the plugin. That takes a while the first time
+             */
+            waits?: string | null;
+        };
+        BetterOverview: {
+            /** @description The plugin that makes them. Without one that is on there is nothing to do */
+            by?: string | null;
+            performers: components["schemas"]["BetterCounts"];
+            scenes: components["schemas"]["BetterCounts"];
+            /**
+             * Format: int64
+             * @description Pictures waiting for the background size check
+             */
+            unknown: number;
+            /** @description What those being made wait for, if more than their turn */
+            waits?: string | null;
+        };
+        /** @description A sharper picture that waits to be kept or left out. */
+        BetterPicture: {
+            /** Format: int64 */
+            height: number;
+            /** Format: int64 */
+            id: number;
+            /** @description The performer's name or the scene's title */
+            name?: string | null;
+            /** @description The picture now, for `/pictures/{hash}` */
+            picture: string;
+            /**
+             * @description The sharper one
+             * @example /api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6
+             */
+            src: string;
+            /** Format: int64 */
+            width: number;
+        };
+        BetterQueued: {
+            /** @description How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again */
+            before: number;
+            /** @description How many of those were kept */
+            kept: number;
+            /** @description How many are made, or would be */
+            queued: number;
+            /** @description How many of those are smaller than 700 pixels */
+            small: number;
+            /** @description Passed over: they have no picture */
+            without: number;
+        };
+        /** @enum {string} */
+        BetterState: "none" | "small" | "fine" | "making" | "failed" | "ready" | "left" | "kept";
         /** @description From and to, both included. Either can be left out. */
         Between: {
             /** Format: double */
@@ -3187,6 +3764,17 @@ export interface components {
             /** @example Hourglass */
             shape?: string | null;
         };
+        /**
+         * @example {
+         *       "endpoints": [
+         *         "https://stashdb.org/graphql"
+         *       ]
+         *     }
+         */
+        BringServices: {
+            /** @description Which of them, by address */
+            endpoints: string[];
+        };
         Brought: {
             /** Format: int64 */
             filters: number;
@@ -3201,11 +3789,17 @@ export interface components {
             studios: components["schemas"]["Tally"];
             tags: components["schemas"]["Tally"];
         };
+        BroughtService: {
+            endpoint: string;
+            /** @description Why its key wasn't kept */
+            error?: string | null;
+            name: string;
+        };
         /** @description Whose work it is, when a plugin does it. */
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -3250,11 +3844,15 @@ export interface components {
             id: number;
             /** @description Everything else it knows, for the editor */
             more: components["schemas"]["More"];
-            /** @description How many it doesn't have. Those aren't added */
+            /** @description Those of them that are added when this match is used */
+            new_tags: string[];
+            /** @description How many it doesn't have */
             other_tags: number;
             /** @description The scene there */
             page?: string | null;
             performers: components["schemas"]["Somebody"][];
+            /** @description All it has, the best first */
+            pictures: components["schemas"]["MatchPicture"][];
             /** @example StashDB */
             service: string;
             studio?: string | null;
@@ -3436,6 +4034,20 @@ export interface components {
             keep: string;
             kind: string;
         };
+        /**
+         * @example {
+         *       "every_minutes": 60,
+         *       "then": "follow"
+         *     }
+         */
+        ChooseThen: {
+            /**
+             * Format: int64
+             * @description How often Alcova keeps in step, in minutes
+             */
+            every_minutes?: number | null;
+            then: components["schemas"]["Then"];
+        };
         /** @description A clip to play where the photo is. */
         Clip: {
             /**
@@ -3593,6 +4205,8 @@ export interface components {
         Copying: {
             /** Format: int64 */
             at: number;
+            /** @description How many comparisons with Stash were made, each over all values of one kind. Nothing differed, or there would be no copy */
+            checks?: number | null;
             counts?: components["schemas"]["Brought"] | null;
             done: number;
             error?: string | null;
@@ -3608,6 +4222,11 @@ export interface components {
              * @description For `/runs/{id}/undo`
              */
             run?: number | null;
+            /**
+             * Format: int64
+             * @description When it started what it does now
+             */
+            since?: number;
             /** @description `waiting`, `running`, `done` or `failed` */
             state: string;
         };
@@ -3942,6 +4561,15 @@ export interface components {
             /** Format: int64 */
             width?: number | null;
         };
+        FilterList: {
+            /** @description How many there are whatever they are called */
+            all: number;
+            /** @description How many fit `find`; all of them without it */
+            fits: number;
+            /** @description Most scenes or moments first */
+            items: components["schemas"]["ListItem"][];
+            kept: components["schemas"]["ListItem"][];
+        };
         /**
          * @example {
          *       "scenes": [
@@ -3984,6 +4612,26 @@ export interface components {
             performers?: number[] | null;
             query?: components["schemas"]["PeopleQuery"] | null;
             want?: components["schemas"]["WantPeople"];
+        };
+        /**
+         * @example {
+         *       "folder": "/srv/stash/blobs"
+         *     }
+         */
+        FindPictures: {
+            /** @description A folder to try. Left out, Alcova looks in the likely places */
+            folder?: string | null;
+            /** @description Stash's `generated` folder to try. The likely ones if left out */
+            generated?: string | null;
+        };
+        /**
+         * @example {
+         *       "network": false
+         *     }
+         */
+        FindStash: {
+            /** @description Also try the addresses around those this server knows. Takes some seconds */
+            network?: boolean;
         };
         FindState: {
             last?: components["schemas"]["LastFind"] | null;
@@ -4135,6 +4783,27 @@ export interface components {
             /** @description Tags for the whole scene that wait for one */
             tags: components["schemas"]["FoundTag"][];
         };
+        /** @description Whether Alcova can show Stash's pictures from their folder. */
+        FoundPictures: {
+            /** @description Stash keeps its pictures in a folder. If not, they come along with its database */
+            apart: boolean;
+            /** @description The folder here, if it is the right one */
+            folder?: string | null;
+            /** @description Of those, how many are there */
+            found: number;
+            /** @description Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried */
+            generated?: string | null;
+            /** @description What Stash calls that folder */
+            generated_in_stash?: string | null;
+            /** @description What Stash calls that folder, which may be another name than it has here */
+            in_stash?: string | null;
+            /** @description Of those, how many have a preview or timeline there */
+            scenes_found: number;
+            /** @description Scenes looked for in it */
+            scenes_tried: number;
+            /** @description Pictures looked for in it */
+            tried: number;
+        };
         FoundTag: {
             /** @description The plugin's own word for it */
             label: string;
@@ -4240,11 +4909,15 @@ export interface components {
             until: number;
         };
         /** @enum {string} */
-        Held: "off" | "no_machine" | "asleep";
+        Held: "off" | "no_machine" | "asleep" | "cant_start";
         Hello: {
             /** @description The folders it was told of, and whether it finds each */
             folders?: {
                 [key: string]: boolean;
+            };
+            /** @description The plugins it couldn't set up, and why. It tries them again itself */
+            not_set_up?: {
+                [key: string]: string;
             };
             /**
              * @description What it is doing, in a few words
@@ -4329,11 +5002,14 @@ export interface components {
             at: number;
             /** Format: int64 */
             id: number;
+            /** @description Whether its scene has no other file. The scene stays, without a video */
+            last: boolean;
             name: string;
             /** @description Where it was, and goes back to */
             path: string;
+            reason?: components["schemas"]["Reason"] | null;
             /** Format: int64 */
-            scene: number;
+            scene?: number | null;
             /** Format: int64 */
             size: number;
             /** @description The scene it is a file of, if that is still there */
@@ -4419,6 +5095,8 @@ export interface components {
             rests_until?: number | null;
         };
         Inside: {
+            /** @description Databases directly in it, such as Stash's. Whole addresses */
+            databases: string[];
             /** @description Whole addresses */
             folders: string[];
             path: string;
@@ -4759,6 +5437,20 @@ export interface components {
             /** @description Also take the name it has there; its own becomes an other name */
             names?: boolean;
         };
+        /** @description A folder is known by the number of its library's folder and the path in it, all else by a number. */
+        ListId: number | string;
+        ListItem: {
+            /** Format: int64 */
+            count: number;
+            id: components["schemas"]["ListId"];
+            /** @description Of a folder whose name others have too, also where it is */
+            name: string;
+        };
+        /**
+         * @description One of the lists of the filter panel. `scene.tags` are the tags of the scenes moments are in.
+         * @enum {string}
+         */
+        ListKind: "tags" | "scene.tags" | "performers" | "performers.tags" | "studio" | "collections" | "folder";
         ListPlace: {
             /** @description Its first scene, counted from 0 */
             first: number;
@@ -4767,6 +5459,28 @@ export interface components {
              * @example 2021-03
              */
             name: string;
+        };
+        ListQuery: {
+            /** @description As for `/scenes/query`, or `/moments/query` for moments */
+            filter?: Record<string, never> | null;
+            /** @description At most 20 */
+            lists: components["schemas"]["ListWant"][];
+            /** @description Words, as there */
+            q?: string;
+        };
+        ListWant: {
+            /** @description After those, also the others */
+            fill?: boolean;
+            /** @description Only names with this in them, capitals or not */
+            find?: string;
+            /** @description Answered apart, in `kept`, and not counted: those that are chosen already */
+            keep?: components["schemas"]["ListId"][];
+            /**
+             * @description At most this many, up to 100
+             * @example 7
+             */
+            limit: number;
+            list: components["schemas"]["ListKind"];
         };
         /** @description A service's list of tags, as read. */
         Listed: {
@@ -4893,6 +5607,14 @@ export interface components {
             /** @description The folder as Stash calls it */
             stash: string;
         };
+        /** @description A picture to choose, for `image` at `/matches/{id}/picture` and `match_picture` when saving. The size is the original's, 0 if the service doesn't say. */
+        MatchPicture: {
+            /** Format: int64 */
+            height: number;
+            id: string;
+            /** Format: int64 */
+            width: number;
+        };
         Matched: {
             page?: string | null;
             service: string;
@@ -4913,6 +5635,9 @@ export interface components {
             screens: components["schemas"]["MyScreen"][];
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
+            setup?: components["schemas"]["SetupStep"] | null;
+            /** @description Say how long pages took to show, with `POST /server/timings/pages` */
+            timings: boolean;
         };
         Measured: {
             options: components["schemas"]["TriedChoice"][];
@@ -5366,6 +6091,21 @@ export interface components {
             blocks: components["schemas"]["PageBlock"][];
             title?: string;
         };
+        /**
+         * @example {
+         *       "done_ms": 180,
+         *       "first_ms": 40,
+         *       "page": "scene"
+         *     }
+         */
+        PageShown: {
+            /** Format: double */
+            done_ms: number;
+            /** Format: double */
+            first_ms: number;
+            /** @description Its kind: small letters and dashes, so no numbers */
+            page: string;
+        };
         /** @description Something in the library. Its name is Alcova's */
         PageThing: {
             /** Format: int64 */
@@ -5382,6 +6122,14 @@ export interface components {
         };
         /** @enum {string} */
         PageTone: "good" | "bad";
+        PageTook: {
+            /** @description Until it and its pictures were complete */
+            done: components["schemas"]["Took"];
+            /** @description Until something of it was there */
+            first: components["schemas"]["Took"];
+            /** @example scenes */
+            page: string;
+        };
         /**
          * @description How a number is written
          * @enum {string}
@@ -5494,6 +6242,9 @@ export interface components {
             missing?: components["schemas"]["Lack"][] | null;
             offset?: number;
             photo?: boolean | null;
+            photo_size?: components["schemas"]["Between"] | null;
+            /** @description Whether there is a photo whose size is unknown */
+            photo_size_unknown?: boolean | null;
             piercings?: boolean | null;
             /** @description Words in a name or another name */
             q?: string;
@@ -5501,7 +6252,7 @@ export interface components {
             scenes?: components["schemas"]["Between"] | null;
             /** @description By FFIT: `Hourglass`, `Bottom hourglass`, `Top hourglass`, `Spoon`, `Triangle`, `Inverted triangle`, `Rectangle` */
             shape?: string[] | null;
-            /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `height` */
+            /** @description `scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size` */
             sort?: string | null;
             /** @description Has any of these tags */
             tags?: number[] | null;
@@ -5604,6 +6355,8 @@ export interface components {
              *     the same as it says is marked as its
              */
             match?: number | null;
+            /** @description Which of its pictures, by an id in the match's `pictures`. The best one if left out */
+            match_picture?: string | null;
             /** @description Such as `34C-25-36`; bust, cup, waist and hips are read from it */
             measurements?: string | null;
             name?: string | null;
@@ -5725,6 +6478,8 @@ export interface components {
             linked: boolean;
             /** @description Their page there */
             page?: string | null;
+            /** @description All it has, the best first */
+            pictures: components["schemas"]["MatchPicture"][];
             /** @description Its address */
             service: string;
             /** @example StashDB */
@@ -5784,6 +6539,7 @@ export interface components {
             asks?: components["schemas"]["Permissions"] | null;
             /** @description The version before the last update, which it can go back to */
             before?: string | null;
+            cant?: components["schemas"]["Stuck"] | null;
             /**
              * @description The values a setting can have, for those that are one of a few
              * @example {
@@ -5959,6 +6715,16 @@ export interface components {
             /** Format: int64 */
             of: number;
         };
+        QueryTook: {
+            /** Format: int64 */
+            count: number;
+            /** @description The question, with `?` for what was put in it */
+            sql: string;
+            /** Format: double */
+            total_ms: number;
+            /** Format: double */
+            worst_ms: number;
+        };
         /**
          * @example {
          *       "rating": 80
@@ -5971,6 +6737,27 @@ export interface components {
              */
             rating: number;
         };
+        /**
+         * @example {
+         *       "folders": [
+         *         {
+         *           "copy": true,
+         *           "here": "/srv/videos",
+         *           "stash": "/data"
+         *         }
+         *       ]
+         *     }
+         */
+        ReadAhead: {
+            /** @description As for the copy */
+            folders: components["schemas"]["Mapping"][];
+            /** @description As for the copy */
+            leave?: string[];
+            /** @description As for the copy */
+            pictures?: string | null;
+        };
+        /** @enum {string} */
+        Reason: "gone" | "not_allowed" | "empty" | "cut_off" | "damaged" | "no_video" | "unknown" | "slow" | "crashed" | "other";
         Recommender: {
             /**
              * Format: int64
@@ -6014,6 +6801,27 @@ export interface components {
             tags: components["schemas"]["RunTag"][];
             /** @description How many of that state there are */
             total: number;
+        };
+        RequestTook: components["schemas"]["Took"] & {
+            /**
+             * Format: int64
+             * @description Sent, all together
+             */
+            bytes: number;
+            database: components["schemas"]["Took"];
+            /** @description Everything else the server did for it */
+            own: components["schemas"]["Took"];
+            /** @description What took longest in the database, at most ten */
+            queries: components["schemas"]["QueryTook"][];
+            /**
+             * @description Its kind, never which scene or what was searched
+             * @example GET /scenes/{id}
+             */
+            request: string;
+            /** @description Making the answer smaller and reading files, while it was sent. Not the network */
+            sending: components["schemas"]["Took"];
+            /** @description For its turn, or for a free thread */
+            waited: components["schemas"]["Took"];
         };
         /**
          * @example {
@@ -6206,6 +7014,24 @@ export interface components {
             /** @description What `/{page}/query` takes */
             query: Record<string, never>;
         };
+        /** @description A folder that was looked into */
+        ScanBranch: {
+            /** @description The folders in it with the most videos, by name */
+            folders: components["schemas"]["ScanBranch"][];
+            /** @description How many more folders it has */
+            more: number;
+            /**
+             * @description Folders that hold nothing but one other folder are one, such as `archive/films`
+             * @example films
+             */
+            name: string;
+            /** @description It is being read now, or something below it is */
+            reading: boolean;
+            /** @description It couldn't be read */
+            unreadable: boolean;
+            /** @description Videos in it and everything below it */
+            videos: number;
+        };
         /**
          * @example {
          *       "count": true,
@@ -6230,6 +7056,18 @@ export interface components {
             query?: components["schemas"]["SceneQuery"] | null;
             /** @description These, in this order */
             scenes?: number[];
+        };
+        /** @description How a look through one folder goes, or how the last one went */
+        ScanTree: {
+            done: boolean;
+            /**
+             * @description The folder that was begun last, from `path`
+             * @example films/2024
+             */
+            now: string;
+            /** @example /mnt/videos */
+            path: string;
+            tree: components["schemas"]["ScanBranch"];
         };
         Scanning: {
             /** @description What happens to what it finds */
@@ -6306,6 +7144,8 @@ export interface components {
              * @description The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it
              */
             match?: number | null;
+            /** @description Which of its pictures, by an id in the match's `pictures`. The best one if left out */
+            match_picture?: string | null;
             organized?: boolean | null;
             /** @description Everyone in it: the list replaces the one there is */
             performers?: components["schemas"]["Pick"][] | null;
@@ -6606,6 +7446,8 @@ export interface components {
              *       "linked": null,
              *       "offset": 0,
              *       "photo": null,
+             *       "photo_size": null,
+             *       "photo_size_unknown": null,
              *       "piercings": null,
              *       "q": "",
              *       "rating": null,
@@ -6659,6 +7501,8 @@ export interface components {
         SetUp: {
             /** @description From the link the server printed when it started */
             code: string;
+            /** @description Then go through the guided setup: `GET /me` says at which step it is, and no previews are made until those are chosen */
+            guided?: boolean;
             /** @example Alex */
             name: string;
             /** @description Leave it out to use this server without signing in. Anyone who can reach it can then use it */
@@ -6697,6 +7541,11 @@ export interface components {
              */
             new_files: components["schemas"]["NewFiles"];
             /**
+             * @description Tags of a scene that aren't in the library yet are added when its details are filled in
+             * @default false
+             */
+            new_tags: boolean;
+            /**
              * @description Make pictures only between 1 and 7 at night
              * @default false
              */
@@ -6723,6 +7572,14 @@ export interface components {
              */
             skip: string;
             /**
+             * @description Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows
+             * @default []
+             * @example [
+             *       "-sample\\.mp4$"
+             *     ]
+             */
+            skip_patterns: string[];
+            /**
              * @description Make the pictures for the timeline
              * @default true
              */
@@ -6738,6 +7595,11 @@ export interface components {
              */
             whole_moments: boolean;
         };
+        SetupAt: {
+            step?: components["schemas"]["SetupStep"] | null;
+        };
+        /** @enum {string} */
+        SetupStep: "library" | "arrivals" | "details" | "files" | "plugins" | "look" | "ready";
         Shared: {
             /** @description Whether the machine finds it. Null: it hasn't said yet */
             found?: boolean | null;
@@ -6788,6 +7650,28 @@ export interface components {
             name: string;
             password: string;
         };
+        Slow: {
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            at: number;
+            /** Format: double */
+            database_ms: number;
+            /** Format: double */
+            ms: number;
+            /** Format: double */
+            own_ms: number;
+            request: string;
+            /** Format: int32 */
+            status: number;
+            /** Format: double */
+            waited_ms: number;
+        };
+        SoFar: {
+            folders: number;
+            videos: number;
+        };
         Somebody: {
             birthdate?: string | null;
             breast_type?: string | null;
@@ -6834,12 +7718,24 @@ export interface components {
          *     }
          */
         StartCopy: {
+            /**
+             * Format: int64
+             * @description How often Alcova keeps in step, in minutes
+             */
+            every_minutes?: number | null;
             /** @description How Stash's folders are called here, and which come along */
             folders: components["schemas"]["Mapping"][];
+            /** @description Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection */
+            generated?: string | null;
             /** @description Tags whose description has one of these are left behind */
             leave?: string[];
             /** @description The name of the library for folders that aren't in one here yet */
             library: string;
+            /** @description Keep copies of covers and photos from the start. Moving for good always makes them */
+            own_pictures?: boolean;
+            /** @description Stash's `blobs` folder here, from `POST /stash/pictures`. Covers and photos are shown from there. Left out, the one of the connection; without any they are fetched from Stash's web address */
+            pictures?: string | null;
+            then?: components["schemas"]["Then"] | null;
         };
         /** @example {} */
         StartScan: {
@@ -6847,6 +7743,8 @@ export interface components {
             force?: boolean;
             /** @description Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for */
             path?: string | null;
+            /** @description Only in folders that changed since the last time, as Alcova does by itself. Not with a path */
+            quick?: boolean;
         };
         /** @description One field both sides changed. */
         StashChoice: {
@@ -6874,6 +7772,8 @@ export interface components {
             /** @description Stash's database file, when Alcova can read it */
             database?: string | null;
             folders: components["schemas"]["Mapping"][];
+            /** @description Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made */
+            generated?: string | null;
             /** @description The key itself is never told */
             has_key: boolean;
             /** @description Text in tags' descriptions that leaves them behind */
@@ -6881,11 +7781,13 @@ export interface components {
             leaving?: components["schemas"]["Leaving"] | null;
             left?: components["schemas"]["Left"] | null;
             library: string;
+            own?: components["schemas"]["StashPictures"] | null;
             /** @description Stash's `blobs` folder */
             pictures?: string | null;
             /** @description `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */
             route?: string | null;
             sync?: components["schemas"]["SyncState"] | null;
+            then?: components["schemas"]["Then"] | null;
             /** @description Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does */
             uses_folder: boolean;
         };
@@ -6893,6 +7795,30 @@ export interface components {
             /** Format: int64 */
             count: number;
             what: string;
+        };
+        StashFile: {
+            /**
+             * Format: int64
+             * @description When it was changed last
+             */
+            changed_at: number;
+            /**
+             * @description For `PUT /stash`
+             * @example /srv/stash/stash-go.sqlite
+             */
+            path: string;
+            /** Format: int64 */
+            scenes: number;
+            /** @description Its Stash is too old: it has to be updated and started once first */
+            too_old: boolean;
+        };
+        StashFound: {
+            /** @description For `PUT /stash` */
+            address: string;
+            /** @description It runs on the same computer as Alcova */
+            here: boolean;
+            /** @description It wants an API key */
+            needs_key: boolean;
         };
         /** @description Something linked to Stash that isn't there any more. */
         StashGone: {
@@ -6902,6 +7828,24 @@ export interface components {
             item: number;
             kind: string;
             name: string;
+        };
+        /** @description Where the covers and photos that came from Stash are. */
+        StashPictures: {
+            /** @description While they are copied or fetched: how many are done */
+            done: number;
+            /** @description Stash's folder they are shown from. None if Alcova doesn't know one */
+            folder?: string | null;
+            /** @description Of how many. 0 while nothing is copied or fetched */
+            of: number;
+            /** @description Alcova keeps copies of its own */
+            own: boolean;
+            /** @description Whether that folder can be read now */
+            there: boolean;
+            /**
+             * Format: int64
+             * @description Pictures still to get from Stash's web address
+             */
+            waiting: number;
         };
         StashPreview: {
             /**
@@ -6917,7 +7861,17 @@ export interface components {
             plugin_tags: components["schemas"]["PluginTags"][];
             /** @description `file` or `download`, as for the connection */
             route: string;
+            /** @description What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file */
+            skips?: string[] | null;
             warnings: string[];
+        };
+        StashService: {
+            /** @example https://stashdb.org/graphql */
+            endpoint: string;
+            /** @description Alcova has a key for it already */
+            here: boolean;
+            /** @example StashDB */
+            name: string;
         };
         Status: {
             /** @description Nobody has set up this server yet: that comes first */
@@ -6949,6 +7903,11 @@ export interface components {
              * @description Bytes its disk has left
              */
             room?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes its disk has in all
+             */
+            size?: number | null;
         };
         /** @enum {string} */
         StorageKind: "previews" | "small" | "pictures" | "vectors" | "archive";
@@ -6996,6 +7955,27 @@ export interface components {
             name: string;
             /** Format: double */
             to: number;
+        };
+        /** @description Why a plugin's work waits, for administrators. */
+        Stuck: {
+            /** @description That machine sleeps or is off. It isn't woken for this until someone asks, and tries again when it is on */
+            asleep: boolean;
+            /**
+             * @description The last thing the plugin's program said itself
+             * @example ModuleNotFoundError: No module named 'torch'
+             */
+            last?: string | null;
+            /** @description The worker machine it is about. None for this server */
+            machine?: string | null;
+            /** @description It isn't set up on that computer, so it wasn't started there */
+            missing: boolean;
+            /**
+             * Format: int64
+             * @description When it is tried again. None if the machine sees to that itself
+             */
+            next?: number | null;
+            /** @example It stopped before it was ready */
+            why: string;
         };
         Studio: {
             aliases: string[];
@@ -7095,7 +8075,7 @@ export interface components {
             items: components["schemas"]["Suggestion"][];
             /** @description The list these are from */
             lane?: string | null;
-            /** @description The plugin's lists, once it made some. Empty means this is the simple order */
+            /** @description The plugin's lists, once it made some with a scene in them. Empty means this is the simple order */
             lanes: components["schemas"]["SuggestionLane"][];
             offset: number;
             /**
@@ -7236,9 +8216,23 @@ export interface components {
             /** @description Tags right below it */
             children?: number[] | null;
             details?: string | null;
+            /** @description Keep the previous name among the other names when renaming */
+            keep_old_name?: boolean;
+            /**
+             * Format: int64
+             * @description Confirm a merge into this tag if it has the proposed name. The other edits apply to that tag in the same run
+             */
+            merge_into?: number | null;
             name?: string | null;
             /** @description Tags right above it */
             parents?: number[] | null;
+        };
+        TagLookUp: {
+            /** @description Other words to search for. By default uses links, then the tag's names */
+            words?: string | null;
+        };
+        TagMatch: components["schemas"]["TheirTag"] & {
+            aliases: string[];
         };
         Tags: {
             categories: components["schemas"]["Category"][];
@@ -7281,6 +8275,11 @@ export interface components {
             name: string;
         };
         /**
+         * @description How the two live on once Stash is copied.
+         * @enum {string}
+         */
+        Then: "follow" | "both" | "move";
+        /**
          * @example {
          *       "scenes": [
          *         3
@@ -7296,6 +8295,50 @@ export interface components {
             services: components["schemas"]["Listed"][];
             /** @description Their lists are being read */
             working: boolean;
+        };
+        TimingReport: {
+            /** @description False for a development build, which is several times slower */
+            optimized: boolean;
+            /** @description Pages as browsers saw them */
+            pages: components["schemas"]["PageTook"][];
+            /** @description What took the server longest all together comes first */
+            requests: components["schemas"]["RequestTook"][];
+            /**
+             * Format: int64
+             * @description In the library
+             */
+            scenes: number;
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            since: number;
+            /** @description The last 200 that took 0.1 s or more, oldest first */
+            slow: components["schemas"]["Slow"][];
+            system: string;
+            threads: number;
+            /** Format: int64 */
+            until: number;
+            version: string;
+        };
+        /** @description Times in milliseconds. The median and `p95_ms` are of the last 1,000. */
+        Took: {
+            /** Format: int64 */
+            count: number;
+            /** Format: double */
+            median_ms: number;
+            /**
+             * Format: double
+             * @description 95 of 100 were quicker
+             */
+            p95_ms: number;
+            /**
+             * Format: double
+             * @description All together
+             */
+            total_ms: number;
+            /** Format: double */
+            worst_ms: number;
         };
         Track: {
             /** @description Start and end of each stretch, in seconds */
@@ -7401,6 +8444,30 @@ export interface components {
             seconds: number;
             settings: Record<string, never>;
         };
+        TriedScan: {
+            folders: number;
+            /** Format: int64 */
+            took_ms: number;
+            videos: number;
+            /** @description False if it was stopped after a minute, before it had seen everything */
+            whole: boolean;
+        };
+        /**
+         * @example {
+         *       "files": [
+         *         7
+         *       ]
+         *     }
+         */
+        TryAgain: {
+            /** @description All of them, if left out */
+            files?: number[] | null;
+        };
+        /** @example {} */
+        TryScan: {
+            /** @description Folders on the server, also ones that are in no library yet. Without them, those of all libraries */
+            folders?: string[] | null;
+        };
         /** @enum {string} */
         Trying: "no" | "waiting" | "running";
         /** @example {} */
@@ -7411,6 +8478,35 @@ export interface components {
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
             scenes?: number[] | null;
+        };
+        Unreadable: {
+            /** @description Folders of libraries that can't be reached, such as on a disk that is off. Their files are neither listed nor counted */
+            away: components["schemas"]["Away"][];
+            /** @description At most a thousand, those tried last first */
+            files: components["schemas"]["UnreadableFile"][];
+            total: number;
+        };
+        UnreadableFile: {
+            /** @description Inside the folder of the library */
+            folder: string;
+            /** Format: int64 */
+            id: number;
+            library: string;
+            name: string;
+            reason: components["schemas"]["Reason"];
+            /** @description The message itself */
+            said: string;
+            /**
+             * Format: int64
+             * @description Its scene, if it had one before
+             */
+            scene?: number | null;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            tried_at: number;
+            /** @description Whether it is being tried again, or waits for that */
+            trying: boolean;
         };
         Unsure: {
             moments: components["schemas"]["UnsureMoment"][];
@@ -7552,6 +8648,7 @@ export interface components {
         };
         Waiting: {
             by?: components["schemas"]["By"] | null;
+            cant?: components["schemas"]["Stuck"] | null;
             /**
              * Format: int64
              * @description Waiting, those running not counted
@@ -7690,8 +8787,14 @@ export interface components {
             plugins?: string[] | null;
         };
         WorkError: {
+            /** @description The plugin's program couldn't start at all, or isn't set up there: the job waits again, and so does the plugin's other work for this machine */
+            couldnt_start?: boolean;
+            /** @description With it: the last thing the program said */
+            last?: string | null;
             /** @example Out of graphics memory */
             message: string;
+            /** @description With it: it isn't set up there */
+            missing?: boolean;
         };
         /**
          * @description A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its
@@ -7785,6 +8888,261 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterOverview"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    waiting: {
+        parameters: {
+            query?: {
+                /** @description At most this many, 1 to 200 */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterList"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetterAsk"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterQueued"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: {
+                /** @description Only this performer's or scene's */
+                id?: number;
+            };
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetterAnswer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterDone"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterOne"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    original: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterDone"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+                id: number;
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. It never changes, so keep it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -8510,6 +9868,72 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unreadable"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    again: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryAgain"];
+            };
+        };
+        responses: {
+            /** @description They wait for their turn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description One of them isn't in the list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     show: {
         parameters: {
             query?: never;
@@ -9039,6 +10463,8 @@ export interface operations {
             query?: {
                 /** @description Someone in it, by their id at the service. The scene itself if left out */
                 person?: string;
+                /** @description Which of its pictures, by an id in `pictures`. The best one if left out */
+                image?: string;
             };
             header?: never;
             path: {
@@ -9793,6 +11219,39 @@ export interface operations {
             };
         };
     };
+    filter_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListQuery"];
+            };
+        };
+        responses: {
+            /** @description One for each list asked for, in that order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilterList"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     folders: {
         parameters: {
             query?: never;
@@ -10505,7 +11964,7 @@ export interface operations {
             query?: {
                 /** @description Words in a name or another name */
                 q?: string;
-                /** @description `scenes` (the default), `name`, `age`, `added` or `rating` */
+                /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size` */
                 sort?: string;
                 desc?: boolean;
                 /** @description Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */
@@ -10855,7 +12314,7 @@ export interface operations {
     picture: {
         parameters: {
             query?: {
-                /** @description At most this wide: 480, 960 or 1440 */
+                /** @description At most this wide: 480, 960, 1440 or 2560. For 2560, a file that is no larger is sent as it came */
                 w?: number;
             };
             header?: never;
@@ -11344,6 +12803,35 @@ export interface operations {
             };
         };
     };
+    try_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is tried with its next job */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     runs: {
         parameters: {
             query?: {
@@ -11504,6 +12992,94 @@ export interface operations {
             };
         };
     };
+    scan_tree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanTree"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    trying: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoFar"] | null;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    try_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryScan"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriedScan"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     count_scenes: {
         parameters: {
             query?: never;
@@ -11533,6 +13109,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Facets"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    filter_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "lists": [
+                 *         {
+                 *           "limit": 7,
+                 *           "list": "tags"
+                 *         },
+                 *         {
+                 *           "find": "north",
+                 *           "limit": 20,
+                 *           "list": "studio"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ListQuery"];
+            };
+        };
+        responses: {
+            /** @description One for each list asked for, in that order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilterList"][];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -12490,6 +14114,37 @@ export interface operations {
             };
         };
     };
+    go_on: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupAt"];
+            };
+        };
+        responses: {
+            /** @description Kept */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     require_sign_in: {
         parameters: {
             query?: never;
@@ -12504,6 +14159,95 @@ export interface operations {
         };
         responses: {
             /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    timings: {
+        parameters: {
+            query?: {
+                /** @description As a file to save */
+                download?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimingReport"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start_over: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageShown"];
+            };
+        };
+        responses: {
+            /** @description Noted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -13046,6 +14790,93 @@ export interface operations {
             };
         };
     };
+    cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped, or it wasn't going on */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashFile"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    find: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindStash"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashFound"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     gone: {
         parameters: {
             query?: never;
@@ -13188,6 +15019,38 @@ export interface operations {
             };
         };
     };
+    find_pictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindPictures"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundPictures"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     preview: {
         parameters: {
             query?: never;
@@ -13208,6 +15071,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StashPreview"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    read_ahead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAhead"];
+            };
+        };
+        responses: {
+            /** @description It is being read, or was */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -13280,6 +15174,66 @@ export interface operations {
             };
         };
     };
+    services_there: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashService"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    bring_services: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BringServices"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BroughtService"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     sync_settings: {
         parameters: {
             query?: never;
@@ -13327,6 +15281,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    choose_then: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseThen"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -13760,6 +15746,40 @@ export interface operations {
             };
         };
     };
+    look_up_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagLookUp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagMatch"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -13853,6 +15873,38 @@ export interface operations {
         };
     };
     restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashFiles"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    put_unreadable: {
         parameters: {
             query?: never;
             header?: never;

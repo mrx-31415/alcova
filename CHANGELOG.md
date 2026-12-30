@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.4.0](https://github.com/mrx-31415/alcova/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* a backdrop can be shuffled and adjusted ([#306](https://github.com/mrx-31415/alcova/issues/306)) ([4911a1a](https://github.com/mrx-31415/alcova/commit/4911a1ad9eb65996b8b4ac7060fe9f0bc73f66ec))
+* a closed notice about found details stays closed on every device ([#336](https://github.com/mrx-31415/alcova/issues/336)) ([591695c](https://github.com/mrx-31415/alcova/commit/591695cf1e385367fe744c4f2d3a1ec75a731406))
+* a faint wheel shows where to hold and turn ([#247](https://github.com/mrx-31415/alcova/issues/247)) ([83902c7](https://github.com/mrx-31415/alcova/commit/83902c749920f790c0feec54506ab2a604cee30a))
+* a new server can bring a Stash library along as it is set up ([#292](https://github.com/mrx-31415/alcova/issues/292)) ([014acc3](https://github.com/mrx-31415/alcova/commit/014acc34ed4f433622a3dc64980603a2ce598779))
+* a new server walks you through setting it up ([#291](https://github.com/mrx-31415/alcova/issues/291)) ([866dab6](https://github.com/mrx-31415/alcova/commit/866dab6f65ef455dd9112dab860cbfcc30ec7991))
+* a plugin can make photos and covers sharper, and you choose which to keep ([#312](https://github.com/mrx-31415/alcova/issues/312)) ([89defef](https://github.com/mrx-31415/alcova/commit/89defef45a08ff834ca4104b5354d95b3b912c9d))
+* a server can keep where the time of its requests goes, to find what is slow ([#295](https://github.com/mrx-31415/alcova/issues/295)) ([f0e5e93](https://github.com/mrx-31415/alcova/commit/f0e5e93f0857ccac40cf970373de747aae912012))
+* a sunrise behind Aurora in light mode, and light themes that are easier to read ([#334](https://github.com/mrx-31415/alcova/issues/334)) ([c278a81](https://github.com/mrx-31415/alcova/commit/c278a81bbad6dba68bf6df0be90e2c7944434877))
+* Aurora, a new main theme with northern lights that move ([#311](https://github.com/mrx-31415/alcova/issues/311)) ([44c436a](https://github.com/mrx-31415/alcova/commit/44c436a9b855b5d0ef693df35ddd569bead7dd7c))
+* backdrops that show what each theme is named after ([#338](https://github.com/mrx-31415/alcova/issues/338)) ([97333f1](https://github.com/mrx-31415/alcova/commit/97333f1683183bce62783769eb7f7ef71e00a941))
+* backdrops with depth: arches, ridgelines, swell, prism, spiral and contours ([#305](https://github.com/mrx-31415/alcova/issues/305)) ([fd0cb28](https://github.com/mrx-31415/alcova/commit/fd0cb28df965bd6c482d64a88b85daca97ca9c99))
+* choose among all the pictures a database has ([#346](https://github.com/mrx-31415/alcova/issues/346)) ([c619118](https://github.com/mrx-31415/alcova/commit/c619118e843decd5e4344b8adc651ac54af23514))
+* choose how long clips of moments are ([#266](https://github.com/mrx-31415/alcova/issues/266)) ([a4d4171](https://github.com/mrx-31415/alcova/commit/a4d4171ce4e25ee376352595e3211e5846fdedfe))
+* choose where Alcova keeps its files ([#267](https://github.com/mrx-31415/alcova/issues/267)) ([b399d30](https://github.com/mrx-31415/alcova/commit/b399d3025ebace484fdbe5a1cde022e90551a7c4))
+* clips of moments can be made again, also when moving from Stash ([#277](https://github.com/mrx-31415/alcova/issues/277)) ([0f5d44f](https://github.com/mrx-31415/alcova/commit/0f5d44f856863ce86d02dac3489355f55236e2f8))
+* files that can't be read can go to the trash ([#343](https://github.com/mrx-31415/alcova/issues/343)) ([dd5084c](https://github.com/mrx-31415/alcova/commit/dd5084c269e9df1450fad3c69cc1ff8742e1ab9c))
+* filter and sort by the size of covers and photos ([#342](https://github.com/mrx-31415/alcova/issues/342)) ([04d1748](https://github.com/mrx-31415/alcova/commit/04d1748ac3034bb04f8c96b0d45d6475973065a1))
+* find details from the page of a scene or performer ([#340](https://github.com/mrx-31415/alcova/issues/340)) ([9d7f120](https://github.com/mrx-31415/alcova/commit/9d7f1209dd7af5137c6b8cf066de9f0899f94090))
+* find details from the page of a tag ([#345](https://github.com/mrx-31415/alcova/issues/345)) ([509a5b3](https://github.com/mrx-31415/alcova/commit/509a5b304c3bcfbb76e94667b005e3315ad989a5))
+* go through what a plugin is unsure of one moment at a time ([#261](https://github.com/mrx-31415/alcova/issues/261)) ([c4f4ae0](https://github.com/mrx-31415/alcova/commit/c4f4ae05df4e0f7a86edfa86f1bfce2a0ea3b901))
+* Health lists the files that can't be read, and says why ([#339](https://github.com/mrx-31415/alcova/issues/339)) ([3a56feb](https://github.com/mrx-31415/alcova/commit/3a56feba06b81ba4934059e339ba90cda5b48be9))
+* help for filters, moments and duplicates, and all of it in Settings ([#324](https://github.com/mrx-31415/alcova/issues/324)) ([9740511](https://github.com/mrx-31415/alcova/commit/97405111902a090894730f37bb92505bbe63cf21))
+* help with choosing a match, on the page itself ([#318](https://github.com/mrx-31415/alcova/issues/318)) ([a30a0ae](https://github.com/mrx-31415/alcova/commit/a30a0ae13d9c5dc6aaee06601540f0f8437cc178))
+* keep a plugin's work waiting while it can't start ([#347](https://github.com/mrx-31415/alcova/issues/347)) ([de80e7a](https://github.com/mrx-31415/alcova/commit/de80e7adc342950ef9c7e9f298537e40819938bb))
+* move for good from Stash ([#258](https://github.com/mrx-31415/alcova/issues/258)) ([e74178f](https://github.com/mrx-31415/alcova/commit/e74178fb3425296ee7a67e9b7f90adb74bb3babe))
+* performers are selected as easily as scenes ([#337](https://github.com/mrx-31415/alcova/issues/337)) ([d79c6d7](https://github.com/mrx-31415/alcova/commit/d79c6d74fd2d5fde2ed4f94fd2cf46e8aca4d338))
+* plugins can go through many videos for their vectors ([#251](https://github.com/mrx-31415/alcova/issues/251)) ([ae3f2a2](https://github.com/mrx-31415/alcova/commit/ae3f2a2f196a84e9b4e6902103e20757f28e17f9))
+* practise choosing a match in the setup, and tags for a library without any ([#310](https://github.com/mrx-31415/alcova/issues/310)) ([bce2eaa](https://github.com/mrx-31415/alcova/commit/bce2eaa6778a61d94c8c39d64cb768bd6a9601e5))
+* scenes can be filtered by whether visual search has their frames ([#263](https://github.com/mrx-31415/alcova/issues/263)) ([9a7c39a](https://github.com/mrx-31415/alcova/commit/9a7c39a32359f932d059963d2843ab09678e2f7e))
+* Settings is right under Library in the menu ([#276](https://github.com/mrx-31415/alcova/issues/276)) ([885e4b1](https://github.com/mrx-31415/alcova/commit/885e4b19ee65d0f78ad081e926fd0eeae0a8c623))
+* Sharper pictures can be installed from Settings, Plugins ([#320](https://github.com/mrx-31415/alcova/issues/320)) ([9d4043b](https://github.com/mrx-31415/alcova/commit/9d4043bf728a9ab3e9db936ede64f734193a429a))
+* the first scan is drawn as a tree of your folders ([#315](https://github.com/mrx-31415/alcova/issues/315)) ([77e89cc](https://github.com/mrx-31415/alcova/commit/77e89cc6f84219b3808b43903eabddeadc585fb0))
+* the quick tour shows each thing in use, and four more pages have help ([#349](https://github.com/mrx-31415/alcova/issues/349)) ([2f96614](https://github.com/mrx-31415/alcova/commit/2f96614f3f1125086f954c849a58d77088502040))
+* the setup asks for details, with the keys Stash has, and counts videos as it looks ([#309](https://github.com/mrx-31415/alcova/issues/309)) ([86d2564](https://github.com/mrx-31415/alcova/commit/86d25642627edf34678681b4579ff655cea06d4b))
+* the setup brings a library along from Stash's database file ([#348](https://github.com/mrx-31415/alcova/issues/348)) ([efa00df](https://github.com/mrx-31415/alcova/commit/efa00df36f30360a832bbff4b9674236cef1bb1e))
+* the setup ends with covers of your own library, and no longer has a practice ([#317](https://github.com/mrx-31415/alcova/issues/317)) ([89e2fc5](https://github.com/mrx-31415/alcova/commit/89e2fc5bc1d2333f53f89ce1de32ba1d0d7114b4))
+* the setup offers Auto Seek and a quick tour, with a code to open Alcova on a phone ([#313](https://github.com/mrx-31415/alcova/issues/313)) ([09923d3](https://github.com/mrx-31415/alcova/commit/09923d3ad1e1e919a26c453df8505f4759c7c5cd))
+* the Work page says what a plugin that indexes videos is doing ([#285](https://github.com/mrx-31415/alcova/issues/285)) ([71d1021](https://github.com/mrx-31415/alcova/commit/71d1021d50c23dfcdc6d0f35019526519ab0b704))
+* two fingers on a touchpad slide through a video ([#252](https://github.com/mrx-31415/alcova/issues/252)) ([04d694c](https://github.com/mrx-31415/alcova/commit/04d694ca147fe4c3681ba0bbeda82225a25f0416))
+* Windows and Mac computers can be worker machines (beta) ([#272](https://github.com/mrx-31415/alcova/issues/272)) ([5687568](https://github.com/mrx-31415/alcova/commit/568756873ff8ee1dce94a73a47346374ec49ae7b))
+
+
+### Bug Fixes
+
+* a database that is dragged keeps its new place while the page reads its lists ([#358](https://github.com/mrx-31415/alcova/issues/358)) ([546a31a](https://github.com/mrx-31415/alcova/commit/546a31a43df79e5964e65783b56df6ad215cd5d8))
+* checks on GitHub try a stalled download again ([#316](https://github.com/mrx-31415/alcova/issues/316)) ([d107660](https://github.com/mrx-31415/alcova/commit/d1076601761b9a4096b5e1ab52f00b848fed3e02))
+* Enter goes on in the help in Safari on a Mac too ([#351](https://github.com/mrx-31415/alcova/issues/351)) ([2427352](https://github.com/mrx-31415/alcova/commit/2427352962908995c1f9baa9909045036ee390d6))
+* no dark shadow behind the text of light buttons ([#341](https://github.com/mrx-31415/alcova/issues/341)) ([49cb2ae](https://github.com/mrx-31415/alcova/commit/49cb2ae0186766c2c19514e8b312816d86f91b9b))
+* the cover in the player is sharp in a wide window too ([#322](https://github.com/mrx-31415/alcova/issues/322)) ([d3a7eb3](https://github.com/mrx-31415/alcova/commit/d3a7eb3b9de94e96482d96f17715e975ea684fae))
+* the filter panel stays where it is on iPhone and iPad ([#356](https://github.com/mrx-31415/alcova/issues/356)) ([7aaddaf](https://github.com/mrx-31415/alcova/commit/7aaddaf02a1d934aae3cf66df861e35bf7babdf8))
+* the player's timeline follows the theme, and the menu bar no longer runs together ([#325](https://github.com/mrx-31415/alcova/issues/325)) ([29abafb](https://github.com/mrx-31415/alcova/commit/29abafbf384aab6b63ac6c583b7afab1e32383cb))
+* the setup says roughly how long a look takes, before it asks how often ([#308](https://github.com/mrx-31415/alcova/issues/308)) ([ce62514](https://github.com/mrx-31415/alcova/commit/ce625141bf38ccfed7e10207d42f33dac7ad28cd))
+* what each part of a filter does is asked for again when a count got lost ([#355](https://github.com/mrx-31415/alcova/issues/355)) ([cd59920](https://github.com/mrx-31415/alcova/commit/cd59920c2659d203029d25a84b3d9883d8efd60a))
+
+
+### Performance Improvements
+
+* a certain frame of a video comes in half the time ([#262](https://github.com/mrx-31415/alcova/issues/262)) ([34d1a7c](https://github.com/mrx-31415/alcova/commit/34d1a7cff3c3cae52ce4af83f570263001c8c71f))
+* covers and photos are made small before someone looks at them ([#298](https://github.com/mrx-31415/alcova/issues/298)) ([00b6851](https://github.com/mrx-31415/alcova/commit/00b6851a2bf1223c7eeb0798bde3f9938560b5af))
+* development builds pick scenes for a visual search as quickly as releases ([#287](https://github.com/mrx-31415/alcova/issues/287)) ([f744750](https://github.com/mrx-31415/alcova/commit/f744750781e2a5875b9569191884bce1eb7b6b1b))
+* filters, links of performers and recent changes answer without needless work ([#297](https://github.com/mrx-31415/alcova/issues/297)) ([a0a62ee](https://github.com/mrx-31415/alcova/commit/a0a62eee61398b44f8e0867d33e2ac420b66138a))
+* searching many frames takes a third of the time ([#253](https://github.com/mrx-31415/alcova/issues/253)) ([8536531](https://github.com/mrx-31415/alcova/commit/85365316a79b5f68334bc81323e22a58bcad948a))
+* the files of the app are packed when it is built ([#304](https://github.com/mrx-31415/alcova/issues/304)) ([cd07117](https://github.com/mrx-31415/alcova/commit/cd071172434aae065260ee5ed868da64fe9ecd05))
+* the filter panel only loads what it shows ([#301](https://github.com/mrx-31415/alcova/issues/301)) ([2bef722](https://github.com/mrx-31415/alcova/commit/2bef722a9ecc844bb0d56faa387d59b4b91b0510))
+* the first visual search after many new videos is as quick as the next ([#284](https://github.com/mrx-31415/alcova/issues/284)) ([276eb4d](https://github.com/mrx-31415/alcova/commit/276eb4d96325a5267bdde5c921fe29ffca3f7306))
+* the lists of studios and tags are made with a few questions ([#303](https://github.com/mrx-31415/alcova/issues/303)) ([dc88c9e](https://github.com/mrx-31415/alcova/commit/dc88c9e3aa456d11f469ccf4c322059dee49f6ce))
+* visual search is quick in development builds too ([#264](https://github.com/mrx-31415/alcova/issues/264)) ([af14108](https://github.com/mrx-31415/alcova/commit/af14108c2628b6b4ca33dafcd194bf1beba1010d))
+
 ## [0.3.0](https://github.com/mrx-31415/alcova/compare/v0.2.0...v0.3.0) (2026-12-26)
 
 

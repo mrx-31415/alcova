@@ -1,26 +1,38 @@
-/** The ready-made themes. Their colours live in themes.css; the first is today's look and the fallback. */
+/** The ready-made themes. Their colours live in themes.css; the first is Alcova's own look, and the fallback. */
 export const THEMES = [
-  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', cards: 'over' },
-  { id: 'midnight', name: 'Midnight', hint: 'Pure black for OLED', cards: 'over' },
-  { id: 'nightfall', name: 'Nightfall', hint: 'Tokyo Night', cards: 'over', backdrop: 'stars' },
-  { id: 'onyx', name: 'Onyx', hint: 'One Dark Pro', cards: 'list' },
-  { id: 'lapis', name: 'Lapis', hint: 'Deep blue and gold', cards: 'over', backdrop: 'facets' },
-  { id: 'lagoon', name: 'Lagoon', hint: 'Doki, turquoise', cards: 'glass', backdrop: 'layers' },
-  { id: 'sprout', name: 'Sprout', hint: 'Vue', cards: 'below', backdrop: 'gradient' },
-  { id: 'forest', name: 'Forest', hint: 'Deep green and moss', cards: 'below' },
-  { id: 'copper', name: 'Copper', hint: 'Copper and patina', cards: 'below' },
-  { id: 'ember', name: 'Ember', hint: 'Black and orange', cards: 'below' },
-  { id: 'hearth', name: 'Hearth', hint: 'Gruvbox', cards: 'below' },
-  { id: 'amber', name: 'Amber', hint: 'Ayu', cards: 'below' },
-  { id: 'garnet', name: 'Garnet', hint: 'Ruby', cards: 'over', backdrop: 'facets' },
-  { id: 'blossom', name: 'Blossom', hint: 'Doki, cherry pink', cards: 'glass', backdrop: 'bokeh' },
-  { id: 'sorbet', name: 'Sorbet', hint: 'Peach, mint and lilac', cards: 'glass', backdrop: 'gradient' },
-  { id: 'neon', name: 'Night drive', hint: '80s neon', cards: 'glass' },
-  { id: 'outrun', name: 'Outrun', hint: "Synthwave '84", cards: 'glass' },
-  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Shades of Purple', cards: 'glass' },
-  { id: 'monolith', name: 'Monolith', hint: 'Monokai', cards: 'list' },
-  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and paper', cards: 'list' },
-  { id: 'contrast', name: 'High contrast', hint: 'Easiest to read', cards: 'below' },
+  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', cards: 'over', backdrop: 'fells', morning: 'daybreak' },
+  // The look until 0.4. Its id stays, as theme files are based on it, and people may have picked it.
+  { id: 'alcova', name: 'Petrol and lilac', hint: 'Deep petrol with soft lilac', cards: 'over', backdrop: 'pavilion' },
+  { id: 'midnight', name: 'Midnight', hint: 'True black, made for OLED screens', cards: 'over', backdrop: 'crescent' },
+  { id: 'nightfall', name: 'Nightfall', hint: 'Dusky blue-grey, after Tokyo Night', cards: 'over', backdrop: 'cloudsea' },
+  { id: 'onyx', name: 'Onyx', hint: 'Cool slate grey, after One Dark', cards: 'list', backdrop: 'onyx' },
+  { id: 'lapis', name: 'Lapis', hint: 'Royal blue with touches of gold', cards: 'over', backdrop: 'lapis' },
+  { id: 'lagoon', name: 'Lagoon', hint: 'Dark water and bright turquoise', cards: 'glass', backdrop: 'shallows' },
+  { id: 'sprout', name: 'Sprout', hint: 'Slate with fresh green', cards: 'below', backdrop: 'thicket' },
+  { id: 'forest', name: 'Forest', hint: 'Deep woodland green and moss', cards: 'below', backdrop: 'woods' },
+  { id: 'copper', name: 'Copper', hint: 'Warm brown, copper and patina', cards: 'below', backdrop: 'patina' },
+  { id: 'ember', name: 'Ember', hint: 'Near black with glowing orange', cards: 'below', backdrop: 'volcano' },
+  { id: 'hearth', name: 'Hearth', hint: 'Earthy and warm, after Gruvbox', cards: 'below', backdrop: 'coals' },
+  { id: 'amber', name: 'Amber', hint: 'Slate blue with golden light, after Ayu', cards: 'below', backdrop: 'sands' },
+  { id: 'egypt', name: 'Egypt', hint: 'Sand, gold and Egyptian blue', cards: 'over', backdrop: 'giza' },
+  { id: 'nucleus', name: 'Nucleus', hint: 'Blue glow around a warm core', cards: 'glass', backdrop: 'nucleus' },
+  { id: 'ireland', name: 'Ireland', hint: 'Wet grass, slate sky and grey sea', cards: 'below', backdrop: 'coast' },
+  { id: 'iceland', name: 'Iceland', hint: 'Black ash, yellow grass and ice', cards: 'below', backdrop: 'ash' },
+  { id: 'abyss', name: 'Deep sea', hint: 'A whale where the light ends', cards: 'glass', backdrop: 'whale' },
+  { id: 'reef', name: 'Coral reef', hint: 'Warm coral in turquoise water', cards: 'glass', backdrop: 'reef' },
+  { id: 'kyoto', name: 'Kyoto', hint: 'Ink blue and vermilion in the mist', cards: 'over', backdrop: 'torii' },
+  { id: 'deco', name: 'Art deco', hint: 'Black, brass and emerald', cards: 'over', backdrop: 'spire' },
+  { id: 'stained', name: 'Stained glass', hint: 'Coloured light in a dark church', cards: 'glass', backdrop: 'stained' },
+  { id: 'library', name: 'Library', hint: 'Dark wood and a green lamp', cards: 'list', backdrop: 'library' },
+  { id: 'garnet', name: 'Garnet', hint: 'Dark wine and ruby red', cards: 'over', backdrop: 'peak' },
+  { id: 'blossom', name: 'Blossom', hint: 'Dusky plum and cherry pink', cards: 'glass', backdrop: 'cherry' },
+  { id: 'sorbet', name: 'Sorbet', hint: 'Peach, mint and lilac pastels', cards: 'glass', backdrop: 'cloudbanks' },
+  { id: 'neon', name: 'Night drive', hint: 'City lights in pink and cyan', cards: 'glass', backdrop: 'city' },
+  { id: 'outrun', name: 'Outrun', hint: 'A purple sunset from the 80s', cards: 'glass', backdrop: 'synthwave' },
+  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Rich purple and bright yellow', cards: 'glass', backdrop: 'ringed' },
+  { id: 'monolith', name: 'Monolith', hint: 'Olive grey and hot pink, after Monokai', cards: 'list', backdrop: 'slab' },
+  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and a hint of paper', cards: 'list', backdrop: 'ink' },
+  { id: 'contrast', name: 'High contrast', hint: 'The strongest colours, easiest to read', cards: 'below' },
 ] as const
 
 export type Theme = (typeof THEMES)[number]['id']
@@ -38,22 +50,30 @@ export function cards(stored: string | null | undefined, theme: Theme, own?: Exc
 }
 /** What is drawn behind the page, also a choice of its own. "theme" is what the theme has: one it names, or its own glow, grid or grain. */
 export const BACKDROPS = [
-  { id: 'theme', name: "Theme's choice" }, { id: 'plain', name: 'Plain' }, { id: 'gradient', name: 'Gradient' }, { id: 'facets', name: 'Facets' },
+  { id: 'theme', name: "Theme's choice" }, { id: 'plain', name: 'Plain' },
+  // Paintings (paintings.ts), and then what is drawn in the theme's colours.
+  { id: 'fells', name: 'Snowy fells' }, { id: 'daybreak', name: 'Daybreak' }, { id: 'pavilion', name: 'Pavilion' }, { id: 'crescent', name: 'Crescent moon' }, { id: 'cloudsea', name: 'Above the clouds' }, { id: 'onyx', name: 'Banded stone' }, { id: 'lapis', name: 'Veins of gold' }, { id: 'shallows', name: 'Shallow water' },
+  { id: 'thicket', name: 'Thicket' }, { id: 'woods', name: 'Deep woods' }, { id: 'patina', name: 'Patina' }, { id: 'volcano', name: 'Volcano' }, { id: 'coals', name: 'Embers in the dark' }, { id: 'sands', name: 'Evening sand' }, { id: 'giza', name: 'Giza' }, { id: 'nucleus', name: 'Glowing core' },
+  { id: 'coast', name: 'Green coast' }, { id: 'ash', name: 'Black ash' }, { id: 'whale', name: 'Whale' }, { id: 'reef', name: 'Coral garden' }, { id: 'torii', name: 'Torii' }, { id: 'spire', name: 'Spire' }, { id: 'stained', name: 'Coloured light' }, { id: 'library', name: 'Reading lamp' },
+  { id: 'peak', name: 'Red peak' }, { id: 'cherry', name: 'Cherry blossom' }, { id: 'cloudbanks', name: 'Cloud banks' }, { id: 'synthwave', name: 'Synthwave' }, { id: 'ringed', name: 'Ringed planet' }, { id: 'slab', name: 'Standing stone' }, { id: 'ink', name: 'Ink mountains' },
+  { id: 'aurora', name: 'Aurora' }, { id: 'sunrise', name: 'Sunrise' }, { id: 'stems', name: 'Old forest' }, { id: 'leaves', name: 'Leaves' }, { id: 'clouds', name: 'Clouds' }, { id: 'dunes', name: 'Dunes' }, { id: 'pyramid', name: 'Pyramid' }, { id: 'redsun', name: 'Red sun' }, { id: 'fan', name: 'Fan' }, { id: 'embers', name: 'Embers' }, { id: 'flame', name: 'Flame' }, { id: 'arcade', name: 'Arcade' }, { id: 'city', name: 'City' }, { id: 'retro', name: 'Retro sunset' },
+  { id: 'planets', name: 'Planets' }, { id: 'moons', name: 'Moon phases' }, { id: 'slabs', name: 'Standing stones' }, { id: 'marble', name: 'Marble' }, { id: 'cogs', name: 'Clockwork' }, { id: 'threads', name: 'Threads' }, { id: 'window', name: 'Window' }, { id: 'arches', name: 'Arches' }, { id: 'ridgelines', name: 'Ridgelines' }, { id: 'swell', name: 'Swell' }, { id: 'prism', name: 'Prism' }, { id: 'spiral', name: 'Spiral' }, { id: 'contours', name: 'Contours' },
+  { id: 'soft', name: 'Soft light' }, { id: 'gradient', name: 'Gradient' }, { id: 'facets', name: 'Facets' },
   { id: 'layers', name: 'Layers' }, { id: 'rings', name: 'Rings' }, { id: 'beams', name: 'Beams' }, { id: 'silk', name: 'Silk' }, { id: 'bokeh', name: 'Bokeh' },
   { id: 'halftone', name: 'Halftone' }, { id: 'stars', name: 'Constellation' }, { id: 'grain', name: 'Film grain' },
 ] as const
 export type Backdrop = (typeof BACKDROPS)[number]['id']
 export type Texture = Exclude<Backdrop, 'theme'>
-export function backdrop(stored: string | null | undefined, theme: Theme, own?: Texture): Backdrop {
-  const b = BACKDROPS.find(x => x.id === stored)?.id ?? 'theme', t: { id: Theme; backdrop?: Texture } = THEMES.find(x => x.id === theme)!
-  return b === 'theme' ? own ?? t.backdrop ?? 'theme' : b
+export function backdrop(stored: string | null | undefined, theme: Theme, own?: Texture, light = false): Backdrop {
+  const b = BACKDROPS.find(x => x.id === stored)?.id ?? 'theme', t: { id: Theme; backdrop?: Texture; /** In its light version, where a night sky looks odd. */ morning?: Texture } = THEMES.find(x => x.id === theme)!
+  return b === 'theme' ? own ?? (light ? t.morning : undefined) ?? t.backdrop ?? 'theme' : b
 }
 /** A ready-made theme, or your own from a file (see custom.ts). */
 export type Choice = Theme | 'custom'
 
-/** A stored value from an older or newer version may name a theme this one lacks: then it is today's look.
+/** A stored value from an older or newer version may name a theme this one lacks: then it is Alcova's own look.
  *  So is "custom" once its file is gone or no longer passes. */
 export function theme(stored: string | null | undefined, custom = false): Choice {
   if (stored === 'custom' && custom) return 'custom'
-  return THEMES.find(t => t.id === stored)?.id ?? 'alcova'
+  return THEMES.find(t => t.id === stored)?.id ?? 'aurora'
 }
