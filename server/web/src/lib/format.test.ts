@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { ago, bytes, clock, day, found, lines, num, place, time, together, took, initials, tint } from './format'
+import { ago, bytes, clock, day, found, lengths, lines, num, place, time, together, took, initials, tint, inTrash } from './format'
 it('says times and dates', () => {
   expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
   expect([day('2019-04-30'), day('2019-04'), day('2019'), day(null)]).toEqual(['30 Apr 2019', 'Apr 2019', '2019', ''])
   expect([5, 60, 7200, 90000].map(s => ago(100000 - s, 100000))).toEqual(['just now', '1 minute ago', '2 hours ago', '1 day ago'])
+})
+it('compares the length of a match with a file', () => {
+  expect([lengths(null, 60), lengths(60, undefined), lengths(0, 60)]).toEqual([null, null, null])
+  expect([lengths(600, 600.4), lengths(600, 605)]).toEqual([{ fits: true, says: 'Same length' }, { fits: true, says: 'About the same length' }])
+  expect([lengths(600, 580), lengths(600, 689), lengths(600, 1020), lengths(6000, 600)].map(l => l?.says)).toEqual(['20 seconds shorter', '89 seconds longer', '7 minutes longer', '90 minutes shorter'])
+  expect(lengths(600, 580)?.fits).toBe(false)
 })
 it('says numbers and lists', () => {
   expect([num(24371), lines(1080), lines(2160), lines(null)]).toEqual(['24,371', '1080p', '4K', null])
@@ -37,3 +43,4 @@ describe('people without a photo', () => {
     expect(new Set(['Ada Birch', 'Dora Vale', 'Edda Frost', 'Cleo Marsh', 'Felix Moor', 'Bea Linden'].map(tint)).size).toBeGreaterThan(2)
   })
 })
+it('says what the trash still means', () => { expect('1 file moved to the trash' + inTrash(1)).toBe('1 file moved to the trash. It takes up space until you empty it.'); expect(inTrash(2)).toContain('They take') })

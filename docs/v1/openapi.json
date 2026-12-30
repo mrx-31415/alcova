@@ -7,9 +7,430 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
+    "/api/v1/better-pictures": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "How many photos and covers are small, being made sharper, and made sharper",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterOverview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "The pictures that a sharper one was made of, the last made first",
+        "operationId": "waiting",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, 1 to 200",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Pass over this many",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Makes sharper pictures. Each is used as soon as it is made, and the original is kept: all asked for at once is one change that can be undone",
+        "operationId": "make",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BetterAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterQueued"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Makes no more of those that wait for their turn. What is made already stays to be judged",
+        "operationId": "stop",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "Only this performer's or scene's",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/answer": {
+      "post": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Uses sharper pictures that aren't in use, or throws them away",
+        "operationId": "answer",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BetterAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/{id}": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Where one performer's photo or scene's cover stands",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterOne"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/{id}/original": {
+      "post": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Puts back the picture a sharper one was made from",
+        "operationId": "original",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/{id}/{hash}": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "A sharper picture",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture. It never changes, so keep it",
+            "content": {
+              "image/webp": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/collections": {
       "get": {
         "tags": [
@@ -1056,6 +1477,75 @@
         }
       }
     },
+    "/api/v1/files/unreadable": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The files that can't be read, and why",
+        "description": "Only for those who may change things. A file leaves the list once it reads again. Files that are gone aren't here: a scan found those out.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unreadable"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/unreadable/retry": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Try to read files again that couldn't be read",
+        "description": "They stay in the list until they read.",
+        "operationId": "again",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryAgain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "They wait for their turn"
+          },
+          "404": {
+            "description": "One of them isn't in the list"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/folders": {
       "get": {
         "tags": [
@@ -1710,6 +2200,15 @@
             "name": "person",
             "in": "query",
             "description": "Someone in it, by their id at the service. The scene itself if left out",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "image",
+            "in": "query",
+            "description": "Which of its pictures, by an id in `pictures`. The best one if left out",
             "required": false,
             "schema": {
               "type": "string"
@@ -2676,6 +3175,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moments/filter-lists": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Start of the lists to filter moments by, with how many moments each thing in them is on",
+        "operationId": "filter_lists",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One for each list asked for, in that order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilterList"
+                  }
                 }
               }
             }
@@ -3677,7 +4220,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "`scenes` (the default), `name`, `age`, `added` or `rating`",
+            "description": "`scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size`",
             "required": false,
             "schema": {
               "type": "string"
@@ -4177,7 +4720,7 @@
           {
             "name": "w",
             "in": "query",
-            "description": "At most this wide: 480, 960 or 1440",
+            "description": "At most this wide: 480, 960, 1440 or 2560. For 2560, a file that is no larger is sent as it came",
             "required": false,
             "schema": {
               "type": "integer",
@@ -4797,6 +5340,40 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/try": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Try again now to start a plugin whose work waits because it can't start",
+        "operationId": "try_now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is tried with its next job"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -5027,6 +5604,115 @@
         }
       }
     },
+    "/api/v1/scans/tree": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The folders that were looked through as a whole since the server started, with where the videos are",
+        "description": "It can be asked while a look goes on, and then shows how far it is. Looks that only check which folders changed don't count.",
+        "operationId": "scan_tree",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScanTree"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scans/try": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "How far a look that is being tried is. Null if none is",
+        "operationId": "trying",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SoFar"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed",
+        "operationId": "try_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryScan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriedScan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/facets": {
       "post": {
         "tags": [
@@ -5058,6 +5744,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/filter-lists": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Start of the lists to filter by, with how many scenes each thing in them is on, within a filter",
+        "description": "`/scenes/facets` and `/scenes/folders` answer with whole lists. This one is for showing a few of each, and finding others by name.",
+        "operationId": "filter_lists",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListQuery"
+              },
+              "example": {
+                "lists": [
+                  {
+                    "limit": 7,
+                    "list": "tags"
+                  },
+                  {
+                    "find": "north",
+                    "limit": 20,
+                    "list": "studio"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One for each list asked for, in that order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilterList"
+                  }
                 }
               }
             }
@@ -6403,6 +7147,41 @@
         }
       }
     },
+    "/api/v1/server/setup": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Go on with the guided setup of a new server",
+        "description": "It only goes forward: an earlier step, or any after it is done, changes nothing. `GET /me` says where it is.",
+        "operationId": "go_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server/sign-in": {
       "put": {
         "tags": [
@@ -6423,6 +7202,104 @@
         "responses": {
           "204": {
             "description": "Changed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/timings": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Where the time of requests goes",
+        "description": "Only there when the server was started with `--timings`, or `timings = true` is in `config.toml`. It says which kinds of\nrequests there were and how long they took, and nothing about what is in the library but how many scenes it has.",
+        "operationId": "timings",
+        "parameters": [
+          {
+            "name": "download",
+            "in": "query",
+            "description": "As a file to save",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimingReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Forget the timings so far, to measure something from here on",
+        "operationId": "start_over",
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/timings/pages": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Say how long a page took to show, as the web app does by itself while timings are on",
+        "operationId": "page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageShown"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Noted"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -7055,6 +7932,104 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Stop the copy. Nothing of it stays, and nothing in Stash changes",
+        "operationId": "cancel",
+        "responses": {
+          "204": {
+            "description": "Stopped, or it wasn't going on"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/files": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for Stash's database file where Stash and containers usually keep it, for when Stash doesn't run any more. The one used last comes first",
+        "operationId": "files",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashFile"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/find": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for a Stash on this computer and nearby, on Stash's usual port",
+        "operationId": "find",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindStash"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashFound"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/stash/gone": {
@@ -7204,6 +8179,46 @@
         }
       }
     },
+    "/api/v1/stash/pictures": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for the folder with Stash's covers and photos, so they can be shown from there instead of copied. A few of\nStash's newest pictures tell whether it is the right one. Nothing is kept: give the folder to `POST /stash/copy`",
+        "operationId": "find_pictures",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindPictures"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundPictures"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/preview": {
       "post": {
         "tags": [
@@ -7230,6 +8245,40 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/read": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within\nfive minutes with the same choices uses it, and otherwise it is thrown away",
+        "operationId": "read_ahead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadAhead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is being read, or was"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -7312,6 +8361,80 @@
         }
       }
     },
+    "/api/v1/stash/services": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Databases for details that Stash has a key for, such as StashDB, in Stash's order. Only while Stash can be asked: its\ndatabase file doesn't hold them. The keys themselves are never told",
+        "operationId": "services_there",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashService"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Use the keys Stash has for these databases. Each is tried first, and kept only if it works. A key Alcova has already stays",
+        "operationId": "bring_services",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BringServices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BroughtService"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/sync": {
       "put": {
         "tags": [
@@ -7363,6 +8486,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SyncState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/then": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as\neverything is here",
+        "operationId": "choose_then",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseThen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
                 }
               }
             }
@@ -8175,13 +9338,67 @@
         }
       }
     },
+    "/api/v1/tags/{id}/look-up": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Finds entries for one tag using the service's cached tag list, reading it if needed. At most 50",
+        "operationId": "look_up_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagLookUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagMatch"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/trash": {
       "get": {
         "tags": [
           "Server"
         ],
         "summary": "What is in the trash",
-        "description": "Only for administrators, as are the three below.",
+        "description": "Only for administrators, as are the four below.",
         "operationId": "list",
         "responses": {
           "200": {
@@ -8251,7 +9468,7 @@
           "Server"
         ],
         "summary": "Delete files in the trash for good",
-        "description": "This can't be undone. One stays if its scene has no other file any more.",
+        "description": "This can't be undone. One that can be read stays if its scene has no other file any more.",
         "operationId": "empty",
         "requestBody": {
           "content": {
@@ -8293,6 +9510,47 @@
         ],
         "summary": "Put files from the trash back where they were",
         "operationId": "restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/unreadable": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Move files that can't be read to the trash",
+        "description": "Only those in `/files/unreadable`, and only with the setting `trash` on. Each is tried again just before it is moved. One that can be\nread after all stays, and so does one that can't be reached or opened, as nothing can be said about what is in it. The scene of the\nfile stays too, also without another file.",
+        "operationId": "put_unreadable",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9055,7 +10313,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "The plugin failed: the job ends with its reason",
+        "summary": "The plugin failed: the job ends with its reason, or waits again if the plugin couldn't start",
         "operationId": "fail",
         "parameters": [
           {
@@ -9900,6 +11158,23 @@
           }
         }
       },
+      "Away": {
+        "type": "object",
+        "required": [
+          "library",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "description": "Files in it that couldn't be read before",
+            "minimum": 0
+          },
+          "library": {
+            "type": "string"
+          }
+        }
+      },
       "BTreeMap": {
         "type": "object",
         "additionalProperties": {
@@ -9915,6 +11190,8 @@
         "required": [
           "files",
           "bytes",
+          "pictures",
+          "picture_bytes",
           "clips",
           "clip_bytes",
           "room"
@@ -9951,6 +11228,17 @@
             "description": "About how large they are if Alcova makes its own. None while it makes no previews",
             "minimum": 0
           },
+          "picture_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How large those are, as far as known",
+            "minimum": 0
+          },
+          "pictures": {
+            "type": "integer",
+            "description": "Covers and photos shown from Stash's folder, or still to come from its web address. They are always copied",
+            "minimum": 0
+          },
           "room": {
             "type": "integer",
             "format": "int64",
@@ -9958,6 +11246,330 @@
             "minimum": 0
           }
         }
+      },
+      "BetterAnswer": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The sharper one becomes the photo or cover"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The original stays, and the sharper one is thrown away"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BetterAsk": {
+        "type": "object",
+        "description": "Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small",
+        "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "Also those that were made before. What is in use stays until the new one is there"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "Of those that were made before, only the ones made with other settings or another version of the plugin"
+          },
+          "count": {
+            "type": "boolean",
+            "description": "Only say how many, and make nothing"
+          },
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These, of any size. At most 20,000"
+          },
+          "performers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeopleQuery",
+                "description": "For photos: everyone this lists, as for `/performers/query`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SceneQuery",
+                "description": "For covers: everything this finds, as for `/scenes/query`. `offset` and `limit` don't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "small": {
+            "type": "boolean",
+            "description": "Only those smaller than 700 pixels"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "ids": [
+            12
+          ]
+        }
+      },
+      "BetterCounts": {
+        "type": "object",
+        "required": [
+          "small",
+          "making",
+          "made"
+        ],
+        "properties": {
+          "made": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A sharper one was made, whether it is in use or not"
+          },
+          "making": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Being made, or waiting for it"
+          },
+          "small": {
+            "type": "integer",
+            "format": "int64",
+            "description": "With a small picture, and nothing made from it yet"
+          }
+        }
+      },
+      "BetterDone": {
+        "type": "object",
+        "required": [
+          "kept"
+        ],
+        "properties": {
+          "kept": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "To undo it, as with any change. None if nothing changed"
+          }
+        }
+      },
+      "BetterList": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BetterPicture"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BetterOne": {
+        "type": "object",
+        "required": [
+          "state",
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "The plugin or its settings changed since: made again, it could come out different"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the plugin says it is doing",
+            "example": "Waiting for room on the graphics card"
+          },
+          "original": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original it was made from, for `/pictures/{hash}`"
+          },
+          "src": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sharper one, if there is one"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BetterState"
+          },
+          "waits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it waits for, if more than its turn",
+            "example": "The computer that makes it is setting up the plugin. That takes a while the first time"
+          }
+        }
+      },
+      "BetterOverview": {
+        "type": "object",
+        "required": [
+          "performers",
+          "scenes",
+          "unknown"
+        ],
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin that makes them. Without one that is on there is nothing to do"
+          },
+          "performers": {
+            "$ref": "#/components/schemas/BetterCounts"
+          },
+          "scenes": {
+            "$ref": "#/components/schemas/BetterCounts"
+          },
+          "unknown": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures waiting for the background size check"
+          },
+          "waits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What those being made wait for, if more than their turn"
+          }
+        }
+      },
+      "BetterPicture": {
+        "type": "object",
+        "description": "A picture that a sharper one was made of. One of the two is in use.",
+        "required": [
+          "id",
+          "picture",
+          "src",
+          "width",
+          "height",
+          "used"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The performer's name or the scene's title"
+          },
+          "picture": {
+            "type": "string",
+            "description": "The original, for `/pictures/{hash}`"
+          },
+          "src": {
+            "type": "string",
+            "description": "The sharper one",
+            "example": "/api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6"
+          },
+          "used": {
+            "type": "boolean",
+            "description": "Whether the sharper one is in use"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BetterQueued": {
+        "type": "object",
+        "required": [
+          "queued",
+          "small",
+          "before",
+          "changed",
+          "without"
+        ],
+        "properties": {
+          "before": {
+            "type": "integer",
+            "description": "How many were made before. Passed over, unless asked for again",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "description": "How many of those with other settings or another version of the plugin",
+            "minimum": 0
+          },
+          "queued": {
+            "type": "integer",
+            "description": "How many are made, or would be",
+            "minimum": 0
+          },
+          "small": {
+            "type": "integer",
+            "description": "How many of those are smaller than 700 pixels",
+            "minimum": 0
+          },
+          "without": {
+            "type": "integer",
+            "description": "Passed over: they have no picture",
+            "minimum": 0
+          }
+        }
+      },
+      "BetterState": {
+        "type": "string",
+        "enum": [
+          "none",
+          "small",
+          "fine",
+          "making",
+          "failed",
+          "ready",
+          "left",
+          "kept"
+        ]
       },
       "Between": {
         "type": "object",
@@ -10013,6 +11625,27 @@
           }
         }
       },
+      "BringServices": {
+        "type": "object",
+        "required": [
+          "endpoints"
+        ],
+        "properties": {
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Which of them, by address"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "endpoints": [
+            "https://stashdb.org/graphql"
+          ]
+        }
+      },
       "Brought": {
         "type": "object",
         "required": [
@@ -10048,6 +11681,28 @@
           },
           "tags": {
             "$ref": "#/components/schemas/Tally"
+          }
+        }
+      },
+      "BroughtService": {
+        "type": "object",
+        "required": [
+          "name",
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its key wasn't kept"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -10120,9 +11775,11 @@
           "why",
           "sure",
           "has_picture",
+          "pictures",
           "performers",
           "tags",
           "other_tags",
+          "new_tags",
           "more"
         ],
         "properties": {
@@ -10151,9 +11808,16 @@
             "$ref": "#/components/schemas/More",
             "description": "Everything else it knows, for the editor"
           },
+          "new_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of them that are added when this match is used"
+          },
           "other_tags": {
             "type": "integer",
-            "description": "How many it doesn't have. Those aren't added",
+            "description": "How many it doesn't have",
             "minimum": 0
           },
           "page": {
@@ -10168,6 +11832,13 @@
             "items": {
               "$ref": "#/components/schemas/Somebody"
             }
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchPicture"
+            },
+            "description": "All it has, the best first"
           },
           "service": {
             "type": "string",
@@ -10656,6 +12327,30 @@
           "kind": "scene"
         }
       },
+      "ChooseThen": {
+        "type": "object",
+        "required": [
+          "then"
+        ],
+        "properties": {
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often Alcova keeps in step, in minutes"
+          },
+          "then": {
+            "$ref": "#/components/schemas/Then"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "every_minutes": 60,
+          "then": "follow"
+        }
+      },
       "Clip": {
         "type": "object",
         "description": "A clip to play where the photo is.",
@@ -11031,6 +12726,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "checks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many comparisons with Stash were made, each over all values of one kind. Nothing differed, or there would be no copy",
+            "minimum": 0
+          },
           "counts": {
             "oneOf": [
               {
@@ -11083,6 +12786,11 @@
             ],
             "format": "int64",
             "description": "For `/runs/{id}/undo`"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it started what it does now"
           },
           "state": {
             "type": "string",
@@ -12114,6 +13822,40 @@
           }
         }
       },
+      "FilterList": {
+        "type": "object",
+        "required": [
+          "items",
+          "kept",
+          "fits",
+          "all"
+        ],
+        "properties": {
+          "all": {
+            "type": "integer",
+            "description": "How many there are whatever they are called",
+            "minimum": 0
+          },
+          "fits": {
+            "type": "integer",
+            "description": "How many fit `find`; all of them without it",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListItem"
+            },
+            "description": "Most scenes or moments first"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListItem"
+            }
+          }
+        }
+      },
       "FindDetails": {
         "type": "object",
         "properties": {
@@ -12197,6 +13939,42 @@
               "photo"
             ]
           }
+        }
+      },
+      "FindPictures": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A folder to try. Left out, Alcova looks in the likely places"
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder to try. The likely ones if left out"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folder": "/srv/stash/blobs"
+        }
+      },
+      "FindStash": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "boolean",
+            "description": "Also try the addresses around those this server knows. Takes some seconds"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "network": false
         }
       },
       "FindState": {
@@ -12571,6 +14349,71 @@
           }
         }
       },
+      "FoundPictures": {
+        "type": "object",
+        "description": "Whether Alcova can show Stash's pictures from their folder.",
+        "required": [
+          "apart",
+          "tried",
+          "found",
+          "scenes_tried",
+          "scenes_found"
+        ],
+        "properties": {
+          "apart": {
+            "type": "boolean",
+            "description": "Stash keeps its pictures in a folder. If not, they come along with its database"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder here, if it is the right one"
+          },
+          "found": {
+            "type": "integer",
+            "description": "Of those, how many are there",
+            "minimum": 0
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried"
+          },
+          "generated_in_stash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Stash calls that folder"
+          },
+          "in_stash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Stash calls that folder, which may be another name than it has here"
+          },
+          "scenes_found": {
+            "type": "integer",
+            "description": "Of those, how many have a preview or timeline there",
+            "minimum": 0
+          },
+          "scenes_tried": {
+            "type": "integer",
+            "description": "Scenes looked for in it",
+            "minimum": 0
+          },
+          "tried": {
+            "type": "integer",
+            "description": "Pictures looked for in it",
+            "minimum": 0
+          }
+        }
+      },
       "FoundTag": {
         "type": "object",
         "required": [
@@ -12677,6 +14520,15 @@
             "example": 453.5
           }
         }
+      },
+      "Fresh": {
+        "type": "string",
+        "description": "Which new pictures are made sharper without being asked for",
+        "enum": [
+          "no",
+          "small",
+          "all"
+        ]
       },
       "GaveTags": {
         "type": "object",
@@ -12826,7 +14678,8 @@
         "enum": [
           "off",
           "no_machine",
-          "asleep"
+          "asleep",
+          "cant_start"
         ]
       },
       "Hello": {
@@ -12841,6 +14694,16 @@
             "description": "The folders it was told of, and whether it finds each",
             "additionalProperties": {
               "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "not_set_up": {
+            "type": "object",
+            "description": "The plugins it couldn't set up, and why. It tries them again itself",
+            "additionalProperties": {
+              "type": "string"
             },
             "propertyNames": {
               "type": "string"
@@ -13066,7 +14929,7 @@
           "path",
           "size",
           "at",
-          "scene"
+          "last"
         ],
         "properties": {
           "at": {
@@ -13078,6 +14941,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "last": {
+            "type": "boolean",
+            "description": "Whether its scene has no other file. The scene stays, without a video"
+          },
           "name": {
             "type": "string"
           },
@@ -13085,8 +14952,22 @@
             "type": "string",
             "description": "Where it was, and goes back to"
           },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reason",
+                "description": "What was wrong with it, if it is here because it couldn't be read"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scene": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "size": {
@@ -13287,9 +15168,17 @@
         "required": [
           "path",
           "folders",
-          "videos"
+          "videos",
+          "databases"
         ],
         "properties": {
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Databases directly in it, such as Stash's. Whole addresses"
+          },
           "folders": {
             "type": "array",
             "items": {
@@ -14124,6 +16013,53 @@
           "names": true
         }
       },
+      "ListId": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A folder is known by the number of its library's folder and the path in it, all else by a number."
+      },
+      "ListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/ListId"
+          },
+          "name": {
+            "type": "string",
+            "description": "Of a folder whose name others have too, also where it is"
+          }
+        }
+      },
+      "ListKind": {
+        "type": "string",
+        "description": "One of the lists of the filter panel. `scene.tags` are the tags of the scenes moments are in.",
+        "enum": [
+          "tags",
+          "scene.tags",
+          "performers",
+          "performers.tags",
+          "studio",
+          "collections",
+          "folder"
+        ]
+      },
       "ListPlace": {
         "type": "object",
         "required": [
@@ -14142,6 +16078,67 @@
             "example": "2021-03"
           }
         }
+      },
+      "ListQuery": {
+        "type": "object",
+        "required": [
+          "lists"
+        ],
+        "properties": {
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "As for `/scenes/query`, or `/moments/query` for moments"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListWant"
+            },
+            "description": "At most 20"
+          },
+          "q": {
+            "type": "string",
+            "description": "Words, as there"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListWant": {
+        "type": "object",
+        "required": [
+          "list",
+          "limit"
+        ],
+        "properties": {
+          "fill": {
+            "type": "boolean",
+            "description": "After those, also the others"
+          },
+          "find": {
+            "type": "string",
+            "description": "Only names with this in them, capitals or not"
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListId"
+            },
+            "description": "Answered apart, in `kept`, and not counted: those that are chosen already"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many, up to 100",
+            "example": 7,
+            "minimum": 0
+          },
+          "list": {
+            "$ref": "#/components/schemas/ListKind"
+          }
+        },
+        "additionalProperties": false
       },
       "Listed": {
         "type": "object",
@@ -14432,6 +16429,28 @@
           }
         }
       },
+      "MatchPicture": {
+        "type": "object",
+        "description": "A picture to choose, for `image` at `/matches/{id}/picture` and `match_picture` when saving. The size is the original's, 0 if the service doesn't say.",
+        "required": [
+          "id",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Matched": {
         "type": "object",
         "required": [
@@ -14461,7 +16480,8 @@
           "settings",
           "made_by",
           "pages",
-          "screens"
+          "screens",
+          "timings"
         ],
         "properties": {
           "administrator": {
@@ -14507,6 +16527,21 @@
           "settings": {
             "type": "object",
             "description": "Whatever clients keep for this person"
+          },
+          "setup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetupStep",
+                "description": "Where the guided setup of this server is, for administrators. Null once it is done"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timings": {
+            "type": "boolean",
+            "description": "Say how long pages took to show, with `POST /server/timings/pages`"
           }
         }
       },
@@ -15941,6 +17976,34 @@
         },
         "additionalProperties": false
       },
+      "PageShown": {
+        "type": "object",
+        "required": [
+          "page",
+          "first_ms",
+          "done_ms"
+        ],
+        "properties": {
+          "done_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "first_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "page": {
+            "type": "string",
+            "description": "Its kind: small letters and dashes, so no numbers"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "done_ms": 180,
+          "first_ms": 40,
+          "page": "scene"
+        }
+      },
       "PageThing": {
         "type": "object",
         "description": "Something in the library. Its name is Alcova's",
@@ -15992,6 +18055,28 @@
           "good",
           "bad"
         ]
+      },
+      "PageTook": {
+        "type": "object",
+        "required": [
+          "page",
+          "first",
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "$ref": "#/components/schemas/Took",
+            "description": "Until it and its pictures were complete"
+          },
+          "first": {
+            "$ref": "#/components/schemas/Took",
+            "description": "Until something of it was there"
+          },
+          "page": {
+            "type": "string",
+            "example": "scenes"
+          }
+        }
       },
       "PageUnit": {
         "type": "string",
@@ -16402,6 +18487,24 @@
               "null"
             ]
           },
+          "photo_size": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Longest side of the original photo, in pixels. A missing or unknown size does not match a bound."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "photo_size_unknown": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether there is a photo whose size is unknown"
+          },
           "piercings": {
             "type": [
               "boolean",
@@ -16449,7 +18552,7 @@
               "string",
               "null"
             ],
-            "description": "`scenes` (the default), `name`, `age`, `added`, `rating` or `height`"
+            "description": "`scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size`"
           },
           "tags": {
             "type": [
@@ -16847,6 +18950,13 @@
             "format": "int64",
             "description": "The match from `/performers/{id}/look-up` these come from, if any. They are then tied to it there, and what is\nthe same as it says is marked as its"
           },
+          "match_picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which of its pictures, by an id in the match's `pictures`. The best one if left out"
+          },
           "measurements": {
             "type": [
               "string",
@@ -17185,6 +19295,7 @@
           "service_name",
           "linked",
           "has_picture",
+          "pictures",
           "found"
         ],
         "properties": {
@@ -17209,6 +19320,13 @@
               "null"
             ],
             "description": "Their page there"
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchPicture"
+            },
+            "description": "All it has, the best first"
           },
           "service": {
             "type": "string",
@@ -17414,6 +19532,17 @@
               "null"
             ],
             "description": "The version before the last update, which it can go back to"
+          },
+          "cant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Stuck",
+                "description": "Set while its work waits because its program can't start"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "choices": {
             "type": "object",
@@ -17966,6 +20095,34 @@
           }
         }
       },
+      "QueryTook": {
+        "type": "object",
+        "required": [
+          "sql",
+          "count",
+          "total_ms",
+          "worst_ms"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sql": {
+            "type": "string",
+            "description": "The question, with `?` for what was put in it"
+          },
+          "total_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "worst_ms": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "Rating": {
         "type": "object",
         "required": [
@@ -17984,6 +20141,60 @@
         "example": {
           "rating": 80
         }
+      },
+      "ReadAhead": {
+        "type": "object",
+        "required": [
+          "folders"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "description": "As for the copy"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As for the copy"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As for the copy"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folders": [
+            {
+              "copy": true,
+              "here": "/srv/videos",
+              "stash": "/data"
+            }
+          ]
+        }
+      },
+      "Reason": {
+        "type": "string",
+        "enum": [
+          "gone",
+          "not_allowed",
+          "empty",
+          "cut_off",
+          "damaged",
+          "no_video",
+          "unknown",
+          "slow",
+          "crashed",
+          "other"
+        ]
       },
       "Recommender": {
         "type": "object",
@@ -18123,6 +20334,60 @@
             "minimum": 0
           }
         }
+      },
+      "RequestTook": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Took"
+          },
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "waited",
+              "database",
+              "own",
+              "sending",
+              "bytes",
+              "queries"
+            ],
+            "properties": {
+              "bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Sent, all together",
+                "minimum": 0
+              },
+              "database": {
+                "$ref": "#/components/schemas/Took"
+              },
+              "own": {
+                "$ref": "#/components/schemas/Took",
+                "description": "Everything else the server did for it"
+              },
+              "queries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/QueryTook"
+                },
+                "description": "What took longest in the database, at most ten"
+              },
+              "request": {
+                "type": "string",
+                "description": "Its kind, never which scene or what was searched",
+                "example": "GET /scenes/{id}"
+              },
+              "sending": {
+                "$ref": "#/components/schemas/Took",
+                "description": "Making the answer smaller and reading files, while it was sent. Not the network"
+              },
+              "waited": {
+                "$ref": "#/components/schemas/Took",
+                "description": "For its turn, or for a free thread"
+              }
+            }
+          }
+        ]
       },
       "RequireSignIn": {
         "type": "object",
@@ -18746,6 +21011,50 @@
           }
         }
       },
+      "ScanBranch": {
+        "type": "object",
+        "description": "A folder that was looked into",
+        "required": [
+          "name",
+          "videos",
+          "reading",
+          "unreadable",
+          "folders",
+          "more"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScanBranch"
+            },
+            "description": "The folders in it with the most videos, by name"
+          },
+          "more": {
+            "type": "integer",
+            "description": "How many more folders it has",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Folders that hold nothing but one other folder are one, such as `archive/films`",
+            "example": "films"
+          },
+          "reading": {
+            "type": "boolean",
+            "description": "It is being read now, or something below it is"
+          },
+          "unreadable": {
+            "type": "boolean",
+            "description": "It couldn't be read"
+          },
+          "videos": {
+            "type": "integer",
+            "description": "Videos in it and everything below it",
+            "minimum": 0
+          }
+        }
+      },
       "ScanMany": {
         "type": "object",
         "properties": {
@@ -18800,6 +21109,33 @@
             4,
             5
           ]
+        }
+      },
+      "ScanTree": {
+        "type": "object",
+        "description": "How a look through one folder goes, or how the last one went",
+        "required": [
+          "path",
+          "done",
+          "now",
+          "tree"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "now": {
+            "type": "string",
+            "description": "The folder that was begun last, from `path`",
+            "example": "films/2024"
+          },
+          "path": {
+            "type": "string",
+            "example": "/mnt/videos"
+          },
+          "tree": {
+            "$ref": "#/components/schemas/ScanBranch"
+          }
         }
       },
       "Scanning": {
@@ -19024,6 +21360,13 @@
             ],
             "format": "int64",
             "description": "The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it"
+          },
+          "match_picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which of its pictures, by an id in the match's `pictures`. The best one if left out"
           },
           "organized": {
             "type": [
@@ -20122,6 +22465,20 @@
         "type": "object",
         "description": "Which performers get clips and in which order they are made, chosen like on the Performers page.",
         "properties": {
+          "covers": {
+            "$ref": "#/components/schemas/Fresh",
+            "description": "For a plugin that makes pictures sharper: which covers it does by itself, of those that come or change from now on",
+            "default": "no"
+          },
+          "covers_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Since when it does covers. Alcova sets this",
+            "readOnly": true
+          },
           "limit": {
             "type": [
               "integer",
@@ -20129,6 +22486,20 @@
             ],
             "description": "At most this many, from the start of that order",
             "minimum": 0
+          },
+          "photos": {
+            "$ref": "#/components/schemas/Fresh",
+            "description": "The same for photos of performers",
+            "default": "no"
+          },
+          "photos_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Since when it does photos. Alcova sets this",
+            "readOnly": true
           },
           "query": {
             "$ref": "#/components/schemas/PeopleQuery",
@@ -20156,6 +22527,8 @@
               "linked": null,
               "offset": 0,
               "photo": null,
+              "photo_size": null,
+              "photo_size_unknown": null,
               "piercings": null,
               "q": "",
               "rating": null,
@@ -20290,6 +22663,10 @@
             "type": "string",
             "description": "From the link the server printed when it started"
           },
+          "guided": {
+            "type": "boolean",
+            "description": "Then go through the guided setup: `GET /me` says at which step it is, and no previews are made until those are chosen"
+          },
           "name": {
             "type": "string",
             "example": "Alex"
@@ -20343,6 +22720,11 @@
             "description": "What happens to the details of new files",
             "default": "no"
           },
+          "new_tags": {
+            "type": "boolean",
+            "description": "Tags of a scene that aren't in the library yet are added when its details are filled in",
+            "default": false
+          },
           "night_only": {
             "type": "boolean",
             "description": "Make pictures only between 1 and 7 at night",
@@ -20369,6 +22751,17 @@
             "default": "",
             "example": "*.part, sample*"
           },
+          "skip_patterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows",
+            "example": [
+              "-sample\\.mp4$"
+            ],
+            "default": []
+          },
           "sprites": {
             "type": "boolean",
             "description": "Make the pictures for the timeline",
@@ -20386,6 +22779,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "SetupAt": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetupStep",
+                "description": "Null when it is done, or skipped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupStep": {
+        "type": "string",
+        "enum": [
+          "library",
+          "arrivals",
+          "details",
+          "files",
+          "plugins",
+          "look",
+          "ready"
+        ]
       },
       "Shared": {
         "type": "object",
@@ -20535,6 +22957,66 @@
         },
         "additionalProperties": false
       },
+      "Slow": {
+        "type": "object",
+        "required": [
+          "at",
+          "request",
+          "ms",
+          "waited_ms",
+          "database_ms",
+          "own_ms",
+          "status"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "database_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "own_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "request": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "waited_ms": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "SoFar": {
+        "type": "object",
+        "required": [
+          "videos",
+          "folders"
+        ],
+        "properties": {
+          "folders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "videos": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "Somebody": {
         "type": "object",
         "required": [
@@ -20636,12 +23118,27 @@
           "library"
         ],
         "properties": {
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often Alcova keeps in step, in minutes"
+          },
           "folders": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Mapping"
             },
             "description": "How Stash's folders are called here, and which come along"
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection"
           },
           "leave": {
             "type": "array",
@@ -20653,6 +23150,28 @@
           "library": {
             "type": "string",
             "description": "The name of the library for folders that aren't in one here yet"
+          },
+          "own_pictures": {
+            "type": "boolean",
+            "description": "Keep copies of covers and photos from the start. Moving for good always makes them"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `blobs` folder here, from `POST /stash/pictures`. Covers and photos are shown from there. Left out, the one of the connection; without any they are fetched from Stash's web address"
+          },
+          "then": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Then",
+                "description": "What happens once the copy is done. Left out, it is kept in step until that is turned off"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -20680,6 +23199,10 @@
               "null"
             ],
             "description": "Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for"
+          },
+          "quick": {
+            "type": "boolean",
+            "description": "Only in folders that changed since the last time, as Alcova does by itself. Not with a path"
           }
         },
         "additionalProperties": false,
@@ -20774,6 +23297,13 @@
               "$ref": "#/components/schemas/Mapping"
             }
           },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made"
+          },
           "has_key": {
             "type": "boolean",
             "description": "The key itself is never told"
@@ -20810,6 +23340,17 @@
           "library": {
             "type": "string"
           },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StashPictures",
+                "description": "Covers and photos that came from Stash, once it is copied"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pictures": {
             "type": [
               "string",
@@ -20829,6 +23370,17 @@
               {
                 "$ref": "#/components/schemas/SyncState",
                 "description": "Keeping in step, once Stash is copied"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Then",
+                "description": "What happens once the copy is done, as chosen when it started"
               },
               {
                 "type": "null"
@@ -20857,6 +23409,57 @@
           }
         }
       },
+      "StashFile": {
+        "type": "object",
+        "required": [
+          "path",
+          "scenes",
+          "changed_at",
+          "too_old"
+        ],
+        "properties": {
+          "changed_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was changed last"
+          },
+          "path": {
+            "type": "string",
+            "description": "For `PUT /stash`",
+            "example": "/srv/stash/stash-go.sqlite"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "too_old": {
+            "type": "boolean",
+            "description": "Its Stash is too old: it has to be updated and started once first"
+          }
+        }
+      },
+      "StashFound": {
+        "type": "object",
+        "required": [
+          "address",
+          "needs_key",
+          "here"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "For `PUT /stash`"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "It runs on the same computer as Alcova"
+          },
+          "needs_key": {
+            "type": "boolean",
+            "description": "It wants an API key"
+          }
+        }
+      },
       "StashGone": {
         "type": "object",
         "description": "Something linked to Stash that isn't there any more.",
@@ -20880,6 +23483,49 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "StashPictures": {
+        "type": "object",
+        "description": "Where the covers and photos that came from Stash are.",
+        "required": [
+          "there",
+          "own",
+          "waiting",
+          "done",
+          "of"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "description": "While they are copied or fetched: how many are done",
+            "minimum": 0
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's folder they are shown from. None if Alcova doesn't know one"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Of how many. 0 while nothing is copied or fetched",
+            "minimum": 0
+          },
+          "own": {
+            "type": "boolean",
+            "description": "Alcova keeps copies of its own"
+          },
+          "there": {
+            "type": "boolean",
+            "description": "Whether that folder can be read now"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures still to get from Stash's web address"
           }
         }
       },
@@ -20932,11 +23578,43 @@
             "type": "string",
             "description": "`file` or `download`, as for the connection"
           },
+          "skips": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file"
+          },
           "warnings": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "StashService": {
+        "type": "object",
+        "required": [
+          "name",
+          "endpoint",
+          "here"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "example": "https://stashdb.org/graphql"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "Alcova has a key for it already"
+          },
+          "name": {
+            "type": "string",
+            "example": "StashDB"
           }
         }
       },
@@ -21033,6 +23711,15 @@
             ],
             "format": "int64",
             "description": "Bytes its disk has left",
+            "minimum": 0
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes its disk has in all",
             "minimum": 0
           }
         }
@@ -21187,6 +23874,52 @@
           "to": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "Stuck": {
+        "type": "object",
+        "description": "Why a plugin's work waits, for administrators.",
+        "required": [
+          "why",
+          "missing",
+          "asleep"
+        ],
+        "properties": {
+          "asleep": {
+            "type": "boolean",
+            "description": "That machine sleeps or is off. It isn't woken for this until someone asks, and tries again when it is on"
+          },
+          "last": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last thing the plugin's program said itself",
+            "example": "ModuleNotFoundError: No module named 'torch'"
+          },
+          "machine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The worker machine it is about. None for this server"
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "It isn't set up on that computer, so it wasn't started there"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it is tried again. None if the machine sees to that itself"
+          },
+          "why": {
+            "type": "string",
+            "example": "It stopped before it was ready"
           }
         }
       },
@@ -21487,7 +24220,7 @@
             "items": {
               "$ref": "#/components/schemas/SuggestionLane"
             },
-            "description": "The plugin's lists, once it made some. Empty means this is the simple order"
+            "description": "The plugin's lists, once it made some with a scene in them. Empty means this is the simple order"
           },
           "offset": {
             "type": "integer",
@@ -21840,6 +24573,18 @@
               "null"
             ]
           },
+          "keep_old_name": {
+            "type": "boolean",
+            "description": "Keep the previous name among the other names when renaming"
+          },
+          "merge_into": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Confirm a merge into this tag if it has the proposed name. The other edits apply to that tag in the same run"
+          },
           "name": {
             "type": [
               "string",
@@ -21933,6 +24678,19 @@
           }
         }
       },
+      "TagLookUp": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Other words to search for. By default uses links, then the tag's names"
+          }
+        },
+        "additionalProperties": false
+      },
       "TagMade": {
         "allOf": [
           {
@@ -21947,6 +24705,27 @@
               "id": {
                 "type": "integer",
                 "format": "int64"
+              }
+            }
+          }
+        ]
+      },
+      "TagMatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TheirTag"
+          },
+          {
+            "type": "object",
+            "required": [
+              "aliases"
+            ],
+            "properties": {
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -22086,6 +24865,15 @@
           }
         }
       },
+      "Then": {
+        "type": "string",
+        "description": "How the two live on once Stash is copied.",
+        "enum": [
+          "follow",
+          "both",
+          "move"
+        ]
+      },
       "These": {
         "type": "object",
         "required": [
@@ -22131,6 +24919,108 @@
           "working": {
             "type": "boolean",
             "description": "Their lists are being read"
+          }
+        }
+      },
+      "TimingReport": {
+        "type": "object",
+        "required": [
+          "version",
+          "optimized",
+          "system",
+          "threads",
+          "scenes",
+          "since",
+          "until",
+          "pages",
+          "requests",
+          "slow"
+        ],
+        "properties": {
+          "optimized": {
+            "type": "boolean",
+            "description": "False for a development build, which is several times slower"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageTook"
+            },
+            "description": "Pages as browsers saw them"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestTook"
+            },
+            "description": "What took the server longest all together comes first"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the library"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "slow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Slow"
+            },
+            "description": "The last 200 that took 0.1 s or more, oldest first"
+          },
+          "system": {
+            "type": "string"
+          },
+          "threads": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Took": {
+        "type": "object",
+        "description": "Times in milliseconds. The median and `p95_ms` are of the last 1,000.",
+        "required": [
+          "count",
+          "median_ms",
+          "p95_ms",
+          "worst_ms",
+          "total_ms"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "median_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "p95_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "95 of 100 were quicker"
+          },
+          "total_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "All together"
+          },
+          "worst_ms": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -22428,6 +25318,72 @@
         },
         "additionalProperties": false
       },
+      "TriedScan": {
+        "type": "object",
+        "required": [
+          "videos",
+          "folders",
+          "took_ms",
+          "whole"
+        ],
+        "properties": {
+          "folders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "took_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "videos": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "whole": {
+            "type": "boolean",
+            "description": "False if it was stopped after a minute, before it had seen everything"
+          }
+        }
+      },
+      "TryAgain": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "All of them, if left out"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "files": [
+            7
+          ]
+        }
+      },
+      "TryScan": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Folders on the server, also ones that are in no library yet. Without them, those of all libraries"
+          }
+        },
+        "additionalProperties": false,
+        "example": {}
+      },
       "Trying": {
         "type": "string",
         "enum": [
@@ -22468,6 +25424,91 @@
         },
         "additionalProperties": false,
         "example": {}
+      },
+      "Unreadable": {
+        "type": "object",
+        "required": [
+          "total",
+          "files",
+          "away"
+        ],
+        "properties": {
+          "away": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Away"
+            },
+            "description": "Folders of libraries that can't be reached, such as on a disk that is off. Their files are neither listed nor counted"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadableFile"
+            },
+            "description": "At most a thousand, those tried last first"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UnreadableFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "folder",
+          "library",
+          "size",
+          "reason",
+          "said",
+          "tried_at",
+          "trying"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Inside the folder of the library"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "library": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "said": {
+            "type": "string",
+            "description": "The message itself"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its scene, if it had one before"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tried_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "trying": {
+            "type": "boolean",
+            "description": "Whether it is being tried again, or waits for that"
+          }
+        }
       },
       "Unsure": {
         "type": "object",
@@ -22791,6 +25832,17 @@
               {
                 "$ref": "#/components/schemas/By",
                 "description": "The plugin that does it, and what"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Stuck",
+                "description": "With `cant_start`: what is wrong, and when it is tried again"
               },
               {
                 "type": "null"
@@ -23138,9 +26190,24 @@
           "message"
         ],
         "properties": {
+          "couldnt_start": {
+            "type": "boolean",
+            "description": "The plugin's program couldn't start at all, or isn't set up there: the job waits again, and so does the plugin's other work for this machine"
+          },
+          "last": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With it: the last thing the program said"
+          },
           "message": {
             "type": "string",
             "example": "Out of graphics memory"
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "With it: it isn't set up there"
           }
         },
         "additionalProperties": false

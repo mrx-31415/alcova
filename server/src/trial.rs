@@ -97,7 +97,7 @@ fn state(a: &App, id: &str) -> Result<Trial> {
         // One that failed is forgotten as soon as it is asked for again.
         let row: Option<(String, Option<String>)> = c.prepare_cached("SELECT state,error FROM jobs WHERE kind='plugin' AND item=0 AND options=?1 ORDER BY state='failed',id DESC LIMIT 1")?.query_row([options.to_string()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let tried: Vec<(String, String, i64)> = c.prepare_cached("SELECT machine,said,at FROM plugin_trials WHERE plugin=?1 ORDER BY at DESC,machine")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
-        Ok((row, admin::held(c, id)?, tried))
+        Ok((row, crate::holds::held(a, c, id)?, tried))
     })?;
     let tried = tried.into_iter().map(|(m, said, at)| Ok(Tried { machine: (!m.is_empty()).then_some(m), at, said: serde_json::from_str(&said)? })).collect::<Result<_>>()?;
     let mut t = Trial { state: Trying::No, done: None, note: None, held: None, error: None, tried };

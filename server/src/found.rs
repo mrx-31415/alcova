@@ -458,7 +458,7 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
             "running" => { f.looking = Looking::Working; if let Some(n) = a.work.now.lock().unwrap().get(&id) { f.done = n.done; f.note = n.note.clone(); } }
             _ => {
                 f.looking = Looking::Waiting; f.paused = a.work.settings.lock().unwrap().paused;
-                (f.held, f.ahead) = a.db.read(|c| Ok((crate::admin::held(c, &plugin)?,
+                (f.held, f.ahead) = a.db.read(|c| Ok((crate::holds::held(a, c, &plugin)?,
                     c.prepare_cached("SELECT count(*) FROM jobs o JOIN jobs me ON me.id=?1 WHERE o.kind='plugin' AND o.state='waiting' AND o.options=me.options AND (o.priority>me.priority OR o.priority=me.priority AND o.id<me.id)")?.query_row([id], |r| r.get(0))?)))?;
             }
         }

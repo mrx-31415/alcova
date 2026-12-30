@@ -246,7 +246,9 @@ async fn join(State(a): S, Json(b): Json<Join>) -> R<Json<Joined>> {
 #[serde(deny_unknown_fields)]
 pub struct Hello { pub system: System, /** What it is doing, in a few words */ #[schema(example = "Ready")] pub state: String,
     /// The folders it was told of, and whether it finds each
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub folders: BTreeMap<String, bool> }
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub folders: BTreeMap<String, bool>,
+    /// The plugins it couldn't set up, and why. It tries them again itself
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub not_set_up: BTreeMap<String, String> }
 /// A plugin a machine is to have ready: its package and how to prepare it.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug, PartialEq)]
 pub struct Wanted {
@@ -269,12 +271,14 @@ pub struct Welcome {
     /// Every plugin that is installed, also those that are off. A machine deletes what it has of others after a while. None if that isn't known now
     #[serde(default)] pub installed: Option<Vec<String>>,
 }
+fn plain_words(s: &str) -> String { s.chars().filter(|c| !c.is_control()).take(300).collect() }
 /// Say how the machine is. The answer says which plugins to have ready
 #[utoipa::path(post, path = "/work/hello", tag = "Workers", security(("worker" = [])), request_body = Hello, responses((status = 200, body = Welcome)))]
 async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcome>> {
     blocking(move || {
         let (wid, name) = worker(&a, &h)?;
         a.machines.lock().unwrap().entry(wid).or_default().folders = b.folders;
+        a.plugins.holds.not_set_up(wid, &b.not_set_up.iter().map(|(p, why)| (p.clone(), plain_words(why))).collect());
         let program = crate::programs::hash(&a, &b.system.os, &b.system.arch);
         // The machine can't know it: it goes on with the version it has.
         let said = match &program { Err(Some(why)) if !b.state.starts_with("Needs attention") => format!("Needs attention: this version of Alcova couldn't be fetched for it ({why})"), _ => b.state };
@@ -471,13 +475,14 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
         if kept.len() >= AHEAD { return Ok(StatusCode::NO_CONTENT.into_response()) }
         for t in given_up { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
         let (busy, reach) = (work::playing(&a) || a.vision.busy(), crate::visual_many::reach(&a, wid, &name));
+        let cant = a.plugins.holds.on(Some(wid));
         for _ in 0..50 {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();
             let taken = a.db.write(|c| {
                 // In their order, passing over videos that this machine would have to have copied.
-                let mut q = c.prepare_cached("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND json_extract(j.options,'$.kind')='frame-embeddings') AND j.run_after<=?2 ORDER BY j.priority DESC,j.id")?;
-                let mut rows = q.query(params![wid, now(), has, busy])?;
+                let mut q = c.prepare_cached("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND json_extract(j.options,'$.kind')='frame-embeddings') AND j.run_after<=?2 AND p.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY j.priority DESC,j.id")?;
+                let mut rows = q.query(params![wid, now(), has, busy, cant])?;
                 let mut next = None;
                 while let Some(r) = rows.next()? {
                     let (id, item, options): (i64, i64, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
@@ -612,6 +617,7 @@ async fn result(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): J
         std::fs::create_dir_all(&dir)?;
         let taken = if b.is_object() { plugins::accept(&a, &l.plugin, l.job.item, &l.kind, &l.ctx, &b, &dir) } else { Err(anyhow!("Its result isn't an object")) };
         let why = taken.as_ref().err().map(|e| format!("{e:#}"));
+        a.plugins.holds.started(&l.plugin, Some(wid));
         finish(&a, l, taken)?;
         match why { None => Ok(StatusCode::NO_CONTENT), Some(w) => Err(Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "refused", w).into()) }
     }).await
@@ -619,14 +625,22 @@ async fn result(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): J
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct WorkError { #[schema(example = "Out of graphics memory")] message: String }
-/// The plugin failed: the job ends with its reason
+struct WorkError { #[schema(example = "Out of graphics memory")] message: String,
+    /// The plugin's program couldn't start at all, or isn't set up there: the job waits again, and so does the plugin's other work for this machine
+    #[serde(default)] couldnt_start: bool,
+    /// With it: the last thing the program said
+    #[serde(default)] last: Option<String>,
+    /// With it: it isn't set up there
+    #[serde(default)] missing: bool }
+/// The plugin failed: the job ends with its reason, or waits again if the plugin couldn't start
 #[utoipa::path(post, path = "/work/{lease}/error", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkError, responses((status = 204, description = "Ended"), (status = 410, description = "The lease is gone")))]
 async fn fail(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkError>) -> R<StatusCode> {
     blocking(move || {
         let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
-        finish(&a, l, Err(anyhow!("{}", b.message.chars().filter(|c| !c.is_control()).take(200).collect::<String>())))?;
+        let why: String = b.message.chars().filter(|c| !c.is_control()).take(200).collect();
+        if b.couldnt_start { finish(&a, l, Err(crate::holds::CantStart { why, last: b.last.as_deref().map(plain_words), missing: b.missing, worker: Some(wid) }.into()))?; }
+        else { a.plugins.holds.started(&l.plugin, Some(wid)); finish(&a, l, Err(anyhow!("{why}")))?; }
         Ok(StatusCode::NO_CONTENT)
     }).await
 }

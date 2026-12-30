@@ -39,6 +39,7 @@
     ['Files', [
       { id: 'same', title: 'Files there more than once', about: 'Exactly the same file, in more than one place.', fine: 'No file is there twice', open: () => (location.hash = '#/health/duplicates/same'), count: async () => (await copies()).same },
       { id: 'alike', title: 'Videos that look alike', about: 'Often one video in two qualities, or a cut version.', fine: 'No videos look alike', open: () => (location.hash = '#/health/duplicates/alike'), count: async () => { const c = await copies(); return c.alike + c.other_length } },
+      { id: 'unreadable', title: 'Files that can’t be read', about: 'Empty, cut off, damaged, or not a video.', fine: 'Every file can be read', open: () => (location.hash = '#/health/unreadable'), count: async () => (await api.get<Schemas['Unreadable']>('/files/unreadable')).total },
       { id: 'file', title: 'Files not found', about: 'Moved, or on a disk that is off. Nothing was removed.', fine: 'Every file is where it was', ...scenes(lack('file')) },
     ]],
   ]

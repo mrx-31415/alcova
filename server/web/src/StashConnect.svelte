@@ -3,11 +3,18 @@
   import { app } from './lib/state.svelte'
   import { api, type Schemas } from './lib/api'
   import { ago, bytes, num, took } from './lib/format'
+  import { demo } from './lib/demo.svelte'
+  import { startHelp } from './lib/tour.svelte'
   import Folders from './Folders.svelte'
   import Icon from './Icon.svelte'
+  import StashPictures from './StashPictures.svelte'
+  import StashReport from './StashReport.svelte'
+  import { PHASES, reach } from './lib/stash'
 
   type Folder = Schemas['FolderCheck']
-  let s = $state.raw<Schemas['StashConnection']>(), preview = $state.raw<Schemas['StashPreview']>()
+  let real = $state.raw<Schemas['StashConnection']>(), preview = $state.raw<Schemas['StashPreview']>()
+  // Help shows an example of a connection, up to where it has ended.
+  const s = $derived(demo.leave?.s ?? real)
   let editing = $state(false), busy = $state(false), error = $state(''), heading: HTMLHeadingElement
   let address = $state(''), key = $state(''), database = $state(''), pictures = $state('')
   let folders = $state<Folder[]>([]), library = $state('Stash'), leave = $state<string[]>([]), browsing = $state(-1)
@@ -15,8 +22,6 @@
   const left = $derived(s?.left), moving = $derived(!!s?.leaving && s.leaving.state !== 'failed')
   const connected = $derived(!!(s?.address || s?.database) && !left)
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
-  const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', sending: 'Sending changes to Stash', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy', finishing: 'Finishing' }
-  const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
   const sync = $derived(s?.sync), syncing = $derived(!!sync?.now)
   let choices = $state.raw<Schemas['StashChoice'][]>([]), gone = $state.raw<Schemas['StashGone'][]>([])
   const EVERY = [[15, 'Every 15 minutes'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Once a day']] as const
@@ -27,11 +32,11 @@
 
   async function load() {
     try {
-      s = await api.get<Schemas['StashConnection']>('/stash')
-      if (!editing) { address = s.address ?? ''; database = s.database ?? ''; pictures = s.pictures ?? '' }
-      library = s.library
-      choices = s.sync?.choices ? await api.get<Schemas['StashChoice'][]>('/stash/choices') : []
-      gone = s.sync?.gone ? await api.get<Schemas['StashGone'][]>('/stash/gone') : []
+      real = await api.get<Schemas['StashConnection']>('/stash')
+      if (!editing) { address = real.address ?? ''; database = real.database ?? ''; pictures = real.pictures ?? '' }
+      library = real.library
+      choices = real.sync?.choices ? await api.get<Schemas['StashChoice'][]>('/stash/choices') : []
+      gone = real.sync?.gone ? await api.get<Schemas['StashGone'][]>('/stash/gone') : []
     } catch (e) { error = (e as Error).message }
   }
   load()
@@ -45,15 +50,19 @@
     if (busy) return
     busy = true; error = ''
     try {
-      s = await api.put<Schemas['StashConnection']>('/stash', { address: address.trim() || null, key: key || undefined, database: database.trim() || null, pictures: pictures.trim() || null })
+      real = await api.put<Schemas['StashConnection']>('/stash', { address: address.trim() || null, key: key || undefined, database: database.trim() || null, pictures: pictures.trim() || null })
       key = ''; editing = false; preview = undefined
-      if (!s.copied) await look(); else await focus()
+      if (!real.copied) await look(); else await focus()
     } catch (e) { error = (e as Error).message; await focus() }
     finally { busy = false }
   }
   async function forgetKey() {
     busy = true; error = ''
     try { await api.delete('/stash/key'); await load() } catch (e) { error = (e as Error).message } finally { busy = false }
+  }
+  async function cancel() {
+    busy = true; error = ''
+    try { await api.delete('/stash/copy'); await load(); await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function look() {
     busy = true; error = ''
@@ -69,7 +78,7 @@
   async function start() {
     busy = true; error = ''
     try {
-      s = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: folders.map(({ stash, here, copy }) => ({ stash, here, copy })), library: library.trim(), leave })
+      real = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: folders.map(({ stash, here, copy }) => ({ stash, here, copy })), library: library.trim(), leave, pictures: blobs, generated: made, own_pictures: keep })
       preview = undefined
       await focus()
     } catch (e) { error = (e as Error).message; await focus() }
@@ -122,7 +131,8 @@
     return parts.length ? parts.join(', ') + '.' : 'Stash and Alcova agree again.'
   }
   // Moving for good: first what still differs, and what Alcova only shows from Stash's folder.
-  let before = $state.raw<Schemas['BeforeLeaving']>(), files = $state(true), clips = $state<'make' | 'copy'>('make')
+  let asked = $state.raw<Schemas['BeforeLeaving']>(), files = $state(true), clips = $state<'make' | 'copy'>('make')
+  const before = $derived(demo.leave ? demo.leave.before : asked)
   // Clips of moments can be made anew instead: then only the rest is copied, and they still need room.
   const own = $derived(clips === 'make' && before?.new_clip_bytes != null)
   const copies = $derived(before ? { files: before.files - (own ? before.clips : 0), bytes: before.bytes - (own ? before.clip_bytes : 0) } : { files: 0, bytes: 0 })
@@ -138,16 +148,21 @@
   }
   async function lookBefore() {
     busy = true; error = ''
-    try { before = await api.get<Schemas['BeforeLeaving']>('/stash/leave'); files = true; clips = before.new_clip_bytes == null ? 'copy' : 'make'; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
+    try { asked = await api.get<Schemas['BeforeLeaving']>('/stash/leave'); files = true; clips = asked.new_clip_bytes == null ? 'copy' : 'make'; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function leaveStash() {
     busy = true; error = ''
-    try { s = await api.post<Schemas['StashConnection']>('/stash/leave', { files: files && fits && !!before?.files, clips: files && fits && own ? 'make' : 'copy' }); before = undefined; await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
+    try { real = await api.post<Schemas['StashConnection']>('/stash/leave', { files: files && fits && !!before?.files, clips: files && fits && own ? 'make' : 'copy' }); asked = undefined; await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function stay() {
     busy = true; error = ''
     try { await api.delete('/stash/leave'); await load(); await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
+  // Where Stash's covers and photos are, for the copy.
+  let blobs = $state<string | null>(null), made = $state<string | null>(null), keep = $state(false), seeking = $state(false)
+  // What gives no progress says for how long it has been going.
+  let now = $state(Date.now())
+  $effect(() => { if (!running && !syncing) return; const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
   const link = (k: string, i: number) => (k === 'scene' || k === 'performer' || k === 'studio' ? `#/${k}/${i}` : null)
   function toggle(plugin: string, on: boolean) { const t = leaveText(plugin); leave = on ? [...leave.filter(x => x !== t), t] : leave.filter(x => x !== t) }
 </script>
@@ -162,6 +177,7 @@
     <p>You moved for good on {new Date(left.at * 1000).toLocaleDateString([], { dateStyle: 'long' })}. {s?.copied ? 'Nothing comes from Stash or goes there any more, and Alcova forgot its key.' : 'It needs nothing from Stash any more.'}</p>
     {#if left.files}<p>{num(left.files)} {left.files === 1 ? 'file' : 'files'} with previews and pictures came along.{left.skipped ? ` ${num(left.skipped)} couldn’t be read, so Alcova makes its own when you ask for missing pictures.` : ''} <a href="#/settings/work">Background work</a></p>{/if}
     {#if left.clips}<p>Alcova makes its own clips for {num(left.clips)} {left.clips === 1 ? 'moment' : 'moments'} in the background. <a href="#/settings/work">Background work</a></p>{/if}
+    {#if s?.copied && copy?.state === 'done' && copy.counts}<h3>What came over</h3><StashReport {copy} />{/if}
     {#if s?.copied}<p class="copyHelp">Alcova still knows what everything is called in Stash, so you can connect the same Stash again.</p>{/if}
     {#if !editing}<div class="buttons"><button class="do" onclick={() => (editing = true)}>{s?.copied ? 'Connect again' : 'Connect to a Stash'}</button></div>{/if}
   </div></div>
@@ -178,28 +194,18 @@
   </div></div>
 {:else if running && copy}
   {@const share = copy.of ? Math.min(copy.done / copy.of, 1) : null}
-  {@const size = copy.phase === 'downloading'}
   <div class="sets"><div class="set1 tall"><div class="lines" aria-live="polite"><div class="batch"><span>
     <b role="status">Copying from Stash{#if share != null}<small class="count">{Math.round(share * 100)}%</small>{/if}</b>
     <i class="meter" class:busy={share == null} role="progressbar" aria-label="Copying from Stash" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share == null ? undefined : Math.round(share * 100)}><i style:width={share == null ? null : `${Math.max(share * 100, 1.5)}%`}></i></i>
-    <span class="now flat"><span class="what"><b>{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}</b>{#if copy.of}<small>{size ? bytes(copy.done) : num(copy.done)} of {size ? bytes(copy.of) : num(copy.of)}</small>{/if}</span></span>
+    <span class="now flat"><span class="what"><b>{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}</b>{#if copy.phase}<small>{reach(copy, now)}</small>{/if}</span></span>
   </span></div></div>
     <p class="copyHelp">You can leave this page. The copy goes on in the background, and coming back doesn’t start it again. <a href="#/settings/work">Background work</a></p>
+    {#if copy.phase !== 'saving' && copy.phase !== 'finishing'}<div class="buttons"><button class="do" disabled={busy} onclick={cancel}>Cancel the copy</button></div>{/if}
   </div></div>
 {:else if copy?.state === 'done' && s?.copied && copy.counts}
-  {@const n = copy.counts}
   <div class="sets"><div class="set1 tall">
     <h3 role="status" class="complete"><Icon name="check" />Copied from Stash</h3>
-    <div class="tally" role="table" aria-label="What came over">
-      <div role="row" class="th"><span role="columnheader"></span><span role="columnheader">New</span><span role="columnheader">Here already</span><span role="columnheader">Left out</span></div>
-      {#each KINDS as [k, label]}
-        <div role="row"><span role="rowheader">{label}</span><b role="cell">{num(n[k].new)}</b><b role="cell">{num(n[k].existing)}</b><b role="cell">{num(n[k].skipped)}</b></div>
-      {/each}
-    </div>
-    <p>{num(n.history)} plays and Os, and {num(n.filters)} saved {n.filters === 1 ? 'filter' : 'filters'}, are yours now.{n.scenes.existing ? ' Scenes that were here already only got what they lacked.' : ''}</p>
-    {#if copy.left_out.length}
-      <details><summary>Stayed in Stash ({copy.left_out.length})</summary><ul class="left">{#each copy.left_out as l}<li>{l}</li>{/each}</ul></details>
-    {/if}
+    <StashReport {copy} />
     <p>Alcova makes previews in the background. <a href="#/settings/work">Background work</a></p>
     <div class="buttons"><a class="do main" href="#/scenes">Scenes</a><a class="do" href="#/changes/{s.copied}">Review or undo</a></div>
   </div></div>
@@ -232,7 +238,7 @@
       <div class="lines" aria-live="polite"><div class="batch"><span>
         <b role="status">Syncing with Stash{#if share != null}<small class="count">{Math.round(share * 100)}%</small>{/if}</b>
         <i class="meter" class:busy={share == null} role="progressbar" aria-label="Syncing with Stash" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share == null ? undefined : Math.round(share * 100)}><i style:width={share == null ? null : `${Math.max(share * 100, 1.5)}%`}></i></i>
-        <span class="now flat"><span class="what"><b>{PHASES[n.phase ?? ''] ?? 'Waiting to start'}</b>{#if n.of}<small>{n.phase === 'downloading' ? bytes(n.done) : num(n.done)} of {n.phase === 'downloading' ? bytes(n.of) : num(n.of)}</small>{/if}</span></span>
+        <span class="now flat"><span class="what"><b>{PHASES[n.phase ?? ''] ?? 'Waiting to start'}</b><small>{reach(n, now)}</small></span></span>
       </span></div></div>
     {:else if sync.last}
       {@const l = sync.last}
@@ -295,17 +301,18 @@
 
 {#if s && !left && !running && !moving && (sync || (s.uses_folder && !s.copied))}
   <div class="sets"><div class="set1 tall" id="s-leave">
-    <h3>Move for good</h3>
-    <p class="copyHelp">{sync ? 'For when you are done with Stash. Alcova stops syncing, forgets the key and becomes the only home of your library. Nothing that came over changes, and neither does Stash.' : 'For when you are done with Stash. Alcova still shows previews and pictures from Stash’s folder, and copies them here first, so you can delete Stash.'}</p>
+    <div class="h6"><h3>Move for good</h3><button class="help6" aria-label="Help with moving for good" title="Help with moving for good" onclick={() => startHelp('leave')}>?</button></div>
+    <p class="copyHelp">{sync ? 'For when you are done with Stash. Alcova stops syncing, forgets the key and becomes the only home of your library. Nothing that came over changes, and neither does Stash.' : 'For when you are done with Stash. Alcova still shows previews and pictures from Stash’s folder, and copies them here first, so it no longer needs that folder.'}</p>
     {#if s.leaving}<p class="wrong" role="status">It stopped {ago(s.leaving.at)}: {s.leaving.error}. {sync ? 'You are still connected.' : 'What was copied stays.'}</p>{/if}
     {#if before}
       {@const differs = sync ? stays(sync) : []}
       <div class="dry" role="group" aria-label="Before you move">
         {#if differs.length}<ul class="left">{#each differs as d}<li>{d}</li>{/each}</ul>{/if}
         {#if sync}<p>{sync.last && !sync.last.ok ? 'The last sync didn’t reach Stash. ' : ''}What changed in Stash since {agreedAt == null ? 'the copy' : `the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}`} doesn’t come along. Sync once more if you used it since.</p>{:else if !before.files}<p>Alcova shows nothing from Stash’s folder any more.</p>{/if}
+        {#if before.pictures}<p>{num(before.pictures)} {before.pictures === 1 ? 'cover or photo' : 'covers and photos'} {before.picture_bytes ? `(${bytes(before.picture_bytes)}) ` : ''}are copied to Alcova first.</p>{/if}
         {#if before.files}
           <label class="tick"><input type="checkbox" checked={files && fits} disabled={!fits} onchange={e => (files = e.currentTarget.checked)} /><span class="word">{#if copies.files || !own}Copy {num(copies.files)} {copies.files === 1 ? 'file' : 'files'} with previews and pictures ({bytes(copies.bytes)}){:else}Make new clips of moments{/if}</span></label>
-          <p class="copyHelp">Stash made these, and Alcova shows them from Stash’s folder. If you delete that folder without a copy, Alcova has to make its own.</p>
+          <p class="copyHelp">Stash made these, and Alcova shows them from Stash’s folder. Without a copy, Alcova makes its own when that folder is no longer there.</p>
           {#if before.clips && before.new_clip_bytes != null}
             <div class="clips1"><b>{num(before.clips)} {before.clips === 1 ? 'clip' : 'clips'} of moments</b>
               <div class="seg" role="group" aria-label="Clips of moments">{#each [['make', 'Make new ones'], ['copy', 'Copy Stash’s']] as const as [v, t] (v)}<button aria-pressed={clips === v} disabled={!files && fits} onclick={() => (clips = v)}>{t}</button>{/each}</div>
@@ -313,7 +320,7 @@
           {/if}
           {#if !fits}<p class="wrong">There isn’t enough room: this needs {bytes(needs(before, own))}, and the disk with Alcova’s previews has {bytes(before.room)} left.</p>{/if}
         {/if}
-        <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (before = undefined)}>Cancel</button></div>
+        <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (asked = undefined)}>Cancel</button></div>
       </div>
     {:else}<div class="buttons"><button class="do" disabled={busy || syncing} onclick={lookBefore}>{busy ? 'Looking…' : 'See what it does'}</button></div>{/if}
   </div></div>
@@ -345,6 +352,7 @@
       <h3>Connection</h3>
       {#if s.address}<p class="path">Address: {s.address}</p>{/if}
       {#if s.database}<p class="path">Database file: {s.database}</p>{/if}
+      {#if s.own}<p class="path">Covers and photos: {s.own.own ? 'copies in Alcova' : s.own.folder ? `shown from ${s.own.folder}${s.own.there ? '' : ', which can’t be read now. Is its disk on?'}` : 'copies in Alcova, got from Stash'}.{#if s.own.of} {num(s.own.done)} of {num(s.own.of)} are here.{:else if s.own.waiting} {num(s.own.waiting)} still to come.{/if}</p>{/if}
       <p>{s.route === 'file' ? 'Alcova reads Stash’s database file.' : 'Stash makes a backup of its database, and Alcova downloads it. An older Stash that can’t is read through its web API.'} API key: {s.has_key ? 'kept on the server' : 'none'}.</p>
       <div class="buttons">
         <button class="do" disabled={busy} onclick={() => { editing = true; preview = undefined }}>Change</button>
@@ -395,9 +403,11 @@
     {:else}
       <p class="copyHelp">Everything else comes over: moments, plays and where you stopped, ratings, Os, StashDB links, performer details and photos, the tag tree and saved filters.</p>
     {/if}
+    <h3>Covers and photos</h3>
+    <StashPictures bind:folder={blobs} bind:generated={made} bind:own={keep} bind:busy={seeking} known={s?.pictures} web={!!s?.address} />
     {#if browsing < 0}
       <div class="buttons importActions"><button class="do" disabled={busy} onclick={() => preview = undefined}>Back</button>
-        <button class="do main" disabled={busy || incomplete} onclick={start}>Copy everything</button>
+        <button class="do main" disabled={busy || seeking || incomplete} onclick={start}>Copy everything</button>
       </div>
     {/if}
   {/if}
@@ -415,12 +425,8 @@
   small,.copyHelp{color:var(--dim);font-weight:400}
   .copyHelp{margin:5px 0 14px}
   .counts{display:flex;gap:12px;margin:8px 0 24px;color:var(--dim);font-size:14px}
-  .counts>div{flex:1;background:var(--bg2);border-radius:calc(14px * var(--rs));padding:14px;min-width:0}
+  .counts>div{flex:1;background:var(--pane);border-radius:calc(14px * var(--rs));padding:14px;min-width:0}
   .counts b{display:block;color:var(--ink);font-size:24px;overflow-wrap:anywhere}
-  .tally{display:grid;gap:4px;width:100%;font-size:14px}
-  .tally>div{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
-  .tally b{background:var(--up);border-radius:calc(10px * var(--rs));padding:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .tally .th{color:var(--dim)}
   .complete{display:flex;align-items:center;gap:10px}
   .complete :global(svg){flex:none;width:26px;height:26px;background:#15804a;color:white;border-radius:50%;padding:4px}
   .group{margin-bottom:10px;padding-block:6px}
