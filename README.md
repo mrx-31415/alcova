@@ -49,7 +49,7 @@ Several people can use it, each with their own ratings, favourites and history, 
 
 ![The same page in eight different themes, each with its own backdrop](docs/images/themes.webp)
 
-Over twenty themes, five card layouts and a choice of backdrops. Make your own theme with colour pickers, share it, or pick one
+Over thirty themes, eight card layouts and a choice of backdrops. Make your own theme with colour pickers, share it, or pick one
 [others have made](https://github.com/mrx-31415/alcova-themes).
 
 ## Use it with Stash
