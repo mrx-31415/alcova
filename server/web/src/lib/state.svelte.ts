@@ -1,3 +1,4 @@
+import { offers, opens, type Time } from './screens'
 import type { Need } from './settings'
 import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, groups, type Chip, type Part, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
@@ -115,6 +116,11 @@ class Shown {
   /** The address after #/, in parts. */
   path = $state<string[]>([])
   panel = $state(false); finding = $state(false)
+  /** What several plugins offer to do with one thing, while someone chooses */
+  offering = $state.raw<{ name: string; href: string }[] | null>(null)
+  offers(place: Schemas['OfferPlace']) { return offers(this.me?.screens, place) }
+  /** Does what a plugin offers here, or asks which if there are several. */
+  offer(place: Schemas['OfferPlace'], t: Time) { const l = this.offers(place).map(o => ({ name: o.name, href: opens(o, t) })); if (l.length > 1) this.offering = l; else if (l[0]) location.hash = l[0].href }
   status = $state<Schemas['Status'] | null>(null); me = $state<Schemas['Me'] | null>(null)
   trouble = $state('')
   /** The account was just made, and the rest of the setup follows. */
@@ -173,8 +179,8 @@ class Shown {
   /** What the page with scenes for you is called: after the plugin that makes the lists, if one is on. */
   get forYou() { return this.me?.made_by.find(m => m.kind === 'recommendations')?.name ?? 'For you' }
   /** Plugins make pages in the background: which there are is asked again when that may have changed. */
-  async morePages() { if (this.me) { const { pages } = await api.get<Schemas['Me']>('/me'); if (this.me) this.me.pages = pages } }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'results', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'page'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  async morePages() { if (this.me) { const { pages, screens } = await api.get<Schemas['Me']>('/me'); if (this.me) { this.me.pages = pages; this.me.screens = screens } } }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'results', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'page', 'screen'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   /** What the panel's choices go into. */
   get set() { return target(this.view) }
   /** The filter as it was before a group was changed, for Cancel. */

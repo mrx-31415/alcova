@@ -94,7 +94,7 @@ pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &s
 fn file_of(a: &App, plugin: &str, hash: &str) -> std::path::PathBuf { folder(a, plugin).join("media").join(&hash[..2]).join(format!("{hash}.picture")) }
 
 /// The plugin that does this, if one is on.
-fn maker(a: &App) -> Result<Option<plugins::Maker>> { Ok(plugins::makers(a)?.into_iter().find(|m| m.kind == KIND)) }
+fn maker(a: &App) -> Result<Option<plugins::Maker>> { Ok(plugins::makers(a)?.0.into_iter().find(|m| m.kind == KIND)) }
 
 // Which are small ------------------------------------------------------------------------------
 

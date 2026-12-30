@@ -5,6 +5,7 @@ use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::media::{Exact, Frame};
 use crate::problem::{Json, Path, Problem, Query, R};
+use crate::screens::Time;
 use crate::visual::{self, Frames, SetRow};
 use crate::{App, frames, plugins, visual_fast as fast};
 use anyhow::{Context, Result};
@@ -249,39 +250,94 @@ async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<Se
     if !(1..=VIEWS).contains(&b.views) { return Err(Problem::field("views", format!("1 to {VIEWS}"))) }
     if !(b.apart.is_finite() && b.apart >= 0.0) { return Err(Problem::field("apart", "Seconds, not below 0")) }
     if b.exclude.len() > LISTED || b.scenes.as_ref().is_some_and(|s| s.len() > LISTED) { return Err(Problem::field("scenes", format!("At most {LISTED} scenes"))) }
-    let _turn = crate::timing::turn(a.visual.asking.turn.acquire()).await.map_err(anyhow::Error::from)?;
+    let _turn = turn(&a).await?;
     let a = a.clone();
-    blocking(move || {
-        let sets = a.db.read(|c| within(&a, c, &who, &b))?;
-        let dims = a.db.read(visual::profiles)?.into_iter().find(|p| p.0 == b.profile).map(|p| p.2.dims);
-        // A profile nobody may know of, and one that isn't there, are the same.
-        let Some(dims) = dims.filter(|_| !sets.0) else { return Err(Problem::not_found().into()) };
-        let queries = b.queries.iter().map(|q| direction(&a, &who, &b, q, dims)).collect::<Result<Vec<_>>>()?;
-        let sets = sets.1;
-        let (from, to) = (b.from.unwrap_or(0.0), b.to.unwrap_or(f64::INFINITY));
-        let quick = !b.exact && sets.iter().map(|s| s.frames).sum::<i64>() >= a.visual.many() && !visual::full(&a, b.profile).is_empty();
-        let mut compared = sets.len();
-        let chosen: Vec<&SetRow> = if quick {
-            let may = |s: &SetRow| -> Result<Option<Vec<bool>>> { Ok(if b.from.is_none() && b.to.is_none() { None } else { Some(there(visual::times(&a, s))?.map_or(vec![false; s.frames as usize], |l| l.iter().map(|t| (from..to).contains(&seconds(s, t.1))).collect())) }) };
-            let own: Vec<&[f32]> = queries.iter().map(|q| &q.own[..]).collect();
-            THREADS.install(|| fast::pick(&a, b.profile, dims, &sets, &own, fast::picked(b.offset + b.limit), &may))?.into_iter().map(|i| &sets[i]).collect()
-        } else { sets.iter().collect() };
-        // How good each scene's best frame is, for each query.
-        let scored: Vec<(&SetRow, Vec<f32>)> = THREADS.install(|| chosen.par_iter().map(|s| Ok(there(visual::load(&a, s))?.map(|f| (*s, all_of(s, &f, dims, (from, to), &queries))).filter(|l| l.1[0].is_finite()))).collect::<Result<Vec<_>>>())?.into_iter().flatten().collect();
-        if !quick { compared = scored.len(); }
-        let mut results = vec![];
-        for (i, q) in queries.iter().enumerate() {
-            let mut order: Vec<(f32, &SetRow)> = scored.iter().map(|(s, l)| (l[i], *s)).collect();
-            order.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then(x.1.scene.cmp(&y.1.scene)));
-            let mut scenes = vec![];
-            for (_, s) in order.into_iter().skip(b.offset).take(b.limit) {
-                let Some(f) = there(visual::load(&a, s))? else { continue };
-                scenes.push(AlikeScene { scene: s.scene, frames: views(s, &f, q, (from, to), b.views, b.apart) });
-            }
-            results.push(AlikeScenes { name: b.queries[i].name.clone(), scenes });
+    blocking(move || Ok(Json(find(&a, &who, &b)?))).await
+}
+/// Two at a time: comparing takes all the processor it is given.
+pub async fn turn(a: &App) -> R<tokio::sync::SemaphorePermit<'_>> { Ok(crate::timing::turn(a.visual.asking.turn.acquire()).await.map_err(anyhow::Error::from)?) }
+fn find(a: &App, who: &Who, b: &VisualSearch) -> Result<SearchAnswer> {
+    let sets = a.db.read(|c| within(a, c, who, b))?;
+    let dims = a.db.read(visual::profiles)?.into_iter().find(|p| p.0 == b.profile).map(|p| p.2.dims);
+    // A profile nobody may know of, and one that isn't there, are the same.
+    let Some(dims) = dims.filter(|_| !sets.0) else { return Err(Problem::not_found().into()) };
+    let queries = b.queries.iter().map(|q| direction(a, who, b, q, dims)).collect::<Result<Vec<_>>>()?;
+    let sets = sets.1;
+    let (from, to) = (b.from.unwrap_or(0.0), b.to.unwrap_or(f64::INFINITY));
+    let quick = !b.exact && sets.iter().map(|s| s.frames).sum::<i64>() >= a.visual.many() && !visual::full(a, b.profile).is_empty();
+    let mut compared = sets.len();
+    let chosen: Vec<&SetRow> = if quick {
+        let may = |s: &SetRow| -> Result<Option<Vec<bool>>> { Ok(if b.from.is_none() && b.to.is_none() { None } else { Some(there(visual::times(a, s))?.map_or(vec![false; s.frames as usize], |l| l.iter().map(|t| (from..to).contains(&seconds(s, t.1))).collect())) }) };
+        let own: Vec<&[f32]> = queries.iter().map(|q| &q.own[..]).collect();
+        THREADS.install(|| fast::pick(a, b.profile, dims, &sets, &own, fast::picked(b.offset + b.limit), &may))?.into_iter().map(|i| &sets[i]).collect()
+    } else { sets.iter().collect() };
+    // How good each scene's best frame is, for each query.
+    let scored: Vec<(&SetRow, Vec<f32>)> = THREADS.install(|| chosen.par_iter().map(|s| Ok(there(visual::load(a, s))?.map(|f| (*s, all_of(s, &f, dims, (from, to), &queries))).filter(|l| l.1[0].is_finite()))).collect::<Result<Vec<_>>>())?.into_iter().flatten().collect();
+    if !quick { compared = scored.len(); }
+    let mut results = vec![];
+    for (i, q) in queries.iter().enumerate() {
+        let mut order: Vec<(f32, &SetRow)> = scored.iter().map(|(s, l)| (l[i], *s)).collect();
+        order.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then(x.1.scene.cmp(&y.1.scene)));
+        let mut scenes = vec![];
+        for (_, s) in order.into_iter().skip(b.offset).take(b.limit) {
+            let Some(f) = there(visual::load(a, s))? else { continue };
+            scenes.push(AlikeScene { scene: s.scene, frames: views(s, &f, q, (from, to), b.views, b.apart) });
         }
-        Ok(Json(SearchAnswer { compared, exact: !quick, results }))
-    }).await
+        results.push(AlikeScenes { name: b.queries[i].name.clone(), scenes });
+    }
+    Ok(SearchAnswer { compared, exact: !quick, results })
+}
+
+/// Why a time someone chose doesn't count.
+pub const NOT_YET: &str = "This scene isn’t indexed yet";
+/// The profile to compare with when nobody says which: the one this person sees most frames of, so while a new model goes
+/// through the library the one before is used until it is behind.
+fn usual(a: &App, who: &Who) -> Result<Option<(i64, usize)>> {
+    let all = a.db.read(visual::profiles)?;
+    // Counting reads every set, and mostly there is only one to choose.
+    if let [(id, _, p)] = &all[..] { return Ok(Some((*id, p.dims))) }
+    let mut best = None;
+    for (id, _, p) in all {
+        let n: i64 = seen(a, who, a.db.read(|c| visual::sets(c, id))?).values().map(|s| s.frames).sum();
+        if n > 0 && best.is_none_or(|(m, _)| n >= m) { best = Some((n, (id, p.dims))); }
+    }
+    Ok(best.map(|b| b.1))
+}
+/// The middle of the frames of a stretch, or the frame nearest to a time. None if there is none near.
+fn there_at(a: &App, t: &Time, profile: i64) -> Result<Option<Vec<f32>>> {
+    let Some(s) = a.db.read(|c| visual::set_of(c, t.scene, profile))? else { return Ok(None) };
+    let Some(f) = there(visual::open(a, &s))? else { return Ok(None) };
+    let to = t.to.unwrap_or(t.at);
+    let mut some: Vec<usize> = f.times.iter().enumerate().filter(|(_, x)| (t.at..=to).contains(&seconds(&s, x.1))).map(|x| x.0).collect();
+    if some.is_empty() { some.extend(f.times.iter().enumerate().map(|(i, x)| (i, (seconds(&s, x.1) - (t.at + to) / 2.0).abs())).filter(|x| x.1 <= 2.0 * s.spacing as f64).min_by(|x, y| x.1.total_cmp(&y.1)).map(|x| x.0)); }
+    let all: Vec<&[u8]> = f.vectors.chunks_exact(f.dims()).collect();
+    Ok(middle(some.into_iter().map(|i| { let n = visual::length(all[i]).max(1.0); all[i].iter().map(|x| *x as i8 as f32 / n).collect() }).collect()))
+}
+/// Of vectors, with length 1.
+fn middle(all: Vec<Vec<f32>>) -> Option<Vec<f32>> {
+    let mut l = all.into_iter();
+    let mut sum = l.next()?;
+    for v in l { for (s, x) in sum.iter_mut().zip(v) { *s += x; } }
+    let n = sum.iter().map(|x| x * x).sum::<f32>().sqrt();
+    (n > 0.0).then(|| sum.into_iter().map(|x| x / n).collect())
+}
+/// Which of these times there are vectors near.
+pub fn known(a: &App, who: &Who, times: &[Time]) -> Result<Vec<bool>> {
+    if times.is_empty() { return Ok(vec![]) }
+    let Some((profile, _)) = usual(a, who)? else { return Ok(vec![false; times.len()]) };
+    times.iter().map(|t| Ok(there_at(a, t, profile)?.is_some())).collect()
+}
+/// How much what someone doesn't want counts, beside what they do.
+const AWAY: f32 = 0.5;
+/// Scenes with a frame like some times and unlike others, the most alike first: the scene, the frame and when it is. The scenes
+/// these times are from are left out. Who asks can see all of them.
+pub fn alike(a: &App, who: &Who, like: &[Time], unlike: &[Time], filter: Option<&Value>, offset: usize, limit: usize) -> Result<Vec<(i64, String, f64)>> {
+    let Some((profile, _)) = usual(a, who)? else { anyhow::bail!("No scene is indexed for visual search yet") };
+    let of = |l: &[Time]| -> Result<Option<Vec<f32>>> { Ok(middle(l.iter().filter_map(|t| there_at(a, t, profile).transpose()).collect::<Result<_>>()?)) };
+    let Some(mut v) = of(like)? else { anyhow::bail!("{NOT_YET}. Start from another one") };
+    if let Some(u) = of(unlike)? { for (x, u) in v.iter_mut().zip(u) { *x -= AWAY * u; } }
+    let b = VisualSearch { profile, queries: vec![Alike { name: String::new(), frame: None, vector: Some(v) }], filter: filter.cloned(), scenes: None, exclude: like.iter().chain(unlike).map(|t| t.scene).collect(), from: None, to: None, limit, offset, views: 1, apart: 0.0, exact: false };
+    Ok(find(a, who, &b)?.results.into_iter().flat_map(|r| r.scenes).filter_map(|s| { let f = s.frames.into_iter().next()?; Some((s.scene, f.id, f.seconds)) }).collect())
 }
 /// The best score of a scene for each query, or less than any where no frame counts.
 fn all_of(s: &SetRow, f: &Frames, dims: usize, (from, to): (f64, f64), queries: &[Direction]) -> Vec<f32> {

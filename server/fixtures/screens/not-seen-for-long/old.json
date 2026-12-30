@@ -1,0 +1,20 @@
+{
+  "id": "old", "name": "Not seen for long", "shape": "explore",
+  "about": "Scenes you watched once, and not lately",
+  "values": {
+    "age": {"kind": "choice", "first": "A year", "of": [
+      {"name": "A month", "value": {"days_ago": 30}},
+      {"name": "Half a year", "value": {"days_ago": 182}},
+      {"name": "A year", "value": {"days_ago": 365}},
+      {"name": "Two years", "value": {"days_ago": 730}}]},
+    "filter": {"kind": "scene_filter"}
+  },
+  "sources": {
+    "found": {"ask": "scenes", "filter": "$filter", "sort": "my.last_played", "where": {"field": "my.last_played", "op": "lt", "value": "$age"}}
+  },
+  "controls": [
+    {"block": "choice", "title": "Not seen for", "of": "$age"},
+    {"block": "filter", "title": "Only in", "of": "$filter"}
+  ],
+  "main": [{"block": "scenes", "of": "@found"}]
+}

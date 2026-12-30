@@ -2,6 +2,8 @@ import type { Schemas } from './api'
 import { bytes } from './format'
 /** A plugin's own name for a setting, as people read it. */
 export const called = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', ' ')
+/** One that only describes pages has nothing that runs. */
+export const hasProgram = (p: Pick<Schemas['Plugin'], 'asks'>) => !!p.asks?.adds.some(a => a !== 'screens')
 /** What can be set for a plugin besides its own settings, by what it does. `id` is its row on the page, and never that of a setting. */
 export function rows(p: Schemas['Plugin']): { id: string; name: string; words: string }[] {
   const adds = p.asks?.adds ?? [], on = p.state === 'on', row = (id: string, name: string, words: string) => ({ id: `${p.id}..${id}`, name, words })
@@ -10,13 +12,13 @@ export function rows(p: Schemas['Plugin']): { id: string; name: string; words: s
     ...(p.trial && on ? [row('speed', 'What suits this hardware', 'benchmark speed test try measure fast slow performance recommended settings computer')] : []),
     ...(adds.includes('portrait-clip') ? [row('who', 'For which performers', 'list selection'), row('most', 'At most', 'limit number of performers')] : []),
     ...(adds.includes('better-picture') && on ? [row('small', 'Small photos and covers', 'improve sharper upscale larger portraits quality resolution')] : []),
-    ...(p.asks && !adds.includes('recommendations') ? [row('where', 'Where it runs', 'here elsewhere either server worker machine computer')] : []),
+    ...(p.asks && !adds.includes('recommendations') && hasProgram(p) ? [row('where', 'Where it runs', 'here elsewhere either server worker machine computer')] : []),
     ...(adds.includes('moments') && on ? [row('words', 'What its words mean', 'tags labels titles')] : []),
     ...(p.asks && on ? [row('may', 'What it may do', `permissions allowed ${may(p.asks).join(' ')}`)] : []),
   ]
 }
 /** What plugins may do, in words. */
-export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', 'better-picture': 'Sharper versions of small photos and covers, which wait until you keep them', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', pages: 'Pages of its own, for each person who asks for its lists' }
+export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', 'better-picture': 'Sharper versions of small photos and covers, which wait until you keep them', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', screens: 'Pages where you choose and see what fits', pages: 'Pages of its own, for each person who asks for its lists' }
 const READS: Record<string, string> = { 'performer.photo': "Performers' photos", picture: 'The photos and covers it is asked to make sharper', 'scene.video': 'The video of the scenes it goes through', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }
 export function may(p: Schemas['Permissions']) {
   return [...p.adds.map(a => `Adds ${(KINDS[a] ?? a).toLowerCase()}`), ...p.reads.map(r => `Reads ${(READS[r] ?? r).toLowerCase()}`), ...(p.store ? [`Keeps up to ${bytes(p.store)} of its own`] : []),

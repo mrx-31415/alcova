@@ -25,6 +25,7 @@
   import Editor from './Editor.svelte'
   import Found from './Found.svelte'
   import MomentEditor from './MomentEditor.svelte'
+  import { at as at1 } from './lib/screens'
   import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
@@ -127,6 +128,8 @@
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
     if (app.me?.can_edit) p.also('Add a moment', 'a', 'marker', quickly)
+    const can = app.offers('player')
+    if (can.length && !x.missing) p.also(can.length > 1 ? 'More to do' : can[0].name, '', 'plug', () => { v.pause(); app.offer('player', at1(x.id, v.currentTime)) })
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
@@ -190,7 +193,7 @@
       {/if}
       {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button><button class="help6" aria-label="Help with moments" title="Help with moments" onclick={() => startHelp('moments')}>?</button></div>{/if}
         {#if s.moments_list.length}<Help of="moments" title="This video has moments" says="Want a quick look at what you can do with them?" />{/if}
-        {#if moments.length}<div class="mgrid">{#each moments as m, i (m.id)}<div class="mk" class:now={i === now} class:example={m.id === EXAMPLE}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (!demo.moments && innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
+        {#if moments.length}<div class="mgrid">{#each moments as m, i (m.id)}<div class="mk" class:now={i === now} class:example={m.id === EXAMPLE}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (!demo.moments && innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.offers('moment').length}{@const l = app.offers('moment')}<button class="mkedit offer1" class:beside={app.me?.can_edit} title={l.length > 1 ? 'More to do' : l[0].name} aria-label="{l.length > 1 ? 'More to do' : l[0].name}: {m.title || 'moment'} at {time(m.seconds)}" onclick={() => app.offer('moment', at1(s!.id, m.seconds, m.end_seconds))}><Icon name="plug" /></button>{/if}{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section></div>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
       {#if demo.adding}<MomentEditor scene={s.id} at={demo.adding.at} length={s.duration ?? null} close={() => (demo.adding = null)} />{:else if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}

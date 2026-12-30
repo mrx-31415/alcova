@@ -74,11 +74,14 @@ mod service;
 mod wake;
 mod visual;
 mod visual_api;
+mod screens;
 mod visual_many;
 mod visual_fast;
 mod disk;
 #[cfg(test)]
 mod visual_tests;
+#[cfg(test)]
+mod screen_tests;
 
 #[cfg(test)]
 mod file_tests;

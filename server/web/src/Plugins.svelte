@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type Schemas } from './lib/api'
   import { ago, bytes, num } from './lib/format'
-  import { called, KINDS, may, more as extra, old, update } from './lib/plugins'
+  import { called, KINDS, may, more as extra, old, update, hasProgram } from './lib/plugins'
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
   import PluginCant from './PluginCant.svelte'
@@ -16,7 +16,7 @@
   read().catch(e => (wrong = (e as Error).message))
   const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); open[id] = true; all = all!.map(x => (x.id === id ? p : x))
     // Settings that need a plugin show or hide with it.
-    if (change.on != null && app.me) app.me.made_by = (await api.get<Schemas['Me']>('/me')).made_by }, done)
+    if (change.on != null && app.me) { const m = await api.get<Schemas['Me']>('/me'); app.me.made_by = m.made_by; app.me.screens = m.screens } }, done)
   const more = (p: Plugin) => extra(p.asks, p.granted)
 
   // Where they come from. The page shows what was read last, and never waits for a source.
@@ -42,7 +42,7 @@
   const uninstall = (p: Plugin) => save(async () => {
     if (p.state === 'on') await api.put('/plugins/' + p.id, { on: false })
     await api.delete('/plugins/' + p.id); sure = ''; await again(); note = `${p.name ?? p.id} is uninstalled.`
-    if (app.me) app.me.made_by = (await api.get<Schemas['Me']>('/me')).made_by
+    if (app.me) { const m = await api.get<Schemas['Me']>('/me'); app.me.made_by = m.made_by; app.me.screens = m.screens }
   })
   const sortName = (s?: string | null) => SORTS.find(([k]) => k === s)?.[1] ?? 'Scenes'
   function chosen(p: Plugin) {
@@ -82,7 +82,7 @@
         {#if p.problem}<p class="wrong">{p.problem}</p>{/if}
         {#if p.asks}
           {#if p.state !== 'on'}<div class="lines"><div class="wrap1"><span><b>Turning it on allows it to</b>{@render allows(p)}</span>
-            <button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : p.asks!.adds.includes('recommendations') ? 'On. Each person can ask for lists on its page in the menu.' : 'On. Start it on the page of a scene, in its own tab.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button></div></div>{/if}
+            <button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : p.asks!.adds.includes('screens') ? 'On. Its page is in the menu.' : p.asks!.adds.includes('recommendations') ? 'On. Each person can ask for lists on its page in the menu.' : 'On. Start it on the page of a scene, in its own tab.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button></div></div>{/if}
           {#if p.state === 'on' && p.asks.adds.includes('moments')}<p class="kept">To use it, open a scene and go to its {p.name} tab below the video.</p>{/if}
           {#if p.asks.adds.includes('moments')}<div class="lines">
             <div id="s-{p.id}..new"><span><b>Run on new scenes by itself</b><small>Scenes that are added from now on, after everything else there is to do</small></span><button class="flip" role="switch" aria-checked={p.scans.new_scenes} aria-label="Run on new scenes by itself" disabled={busy} onclick={() => put(p.id, { scans: { ...p.scans, new_scenes: !p.scans.new_scenes } })}><i></i></button></div>
@@ -97,7 +97,7 @@
           {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div class="wrap1" id="s-{p.id}..who"><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
             <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
             <div id="s-{p.id}..most"><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
-          {#if !p.asks.adds.includes('recommendations')}<div class="lines"><div class="wrap1" id="s-{p.id}..where"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small>{#if p.runtime && p.place !== 'away'}<small>It needs {called(p.runtime.replace('-', ' '))} on this server. A worker machine sets that up by itself</small>{/if}</span>
+          {#if !p.asks.adds.includes('recommendations') && hasProgram(p)}<div class="lines"><div class="wrap1" id="s-{p.id}..where"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small>{#if p.runtime && p.place !== 'away'}<small>It needs {called(p.runtime.replace('-', ' '))} on this server. A worker machine sets that up by itself</small>{/if}</span>
             <div class="seg" role="group" aria-label="Where it runs">{#each Object.entries(PLACES) as [k, [label]] (k)}<button aria-pressed={p.place === k} disabled={busy} onclick={() => put(p.id, { place: k as Schemas['Place'] })}>{label}</button>{/each}</div></div>
             {#if p.place !== 'here'}
               {#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.asleep ? `${w.waking ?? 'Asleep or off'}, seen ${ago(w.seen_at!)}` : w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="flip" role="switch" aria-checked={p.workers.includes(w.id)} aria-label={`Use ${w.name}`} disabled={busy} onclick={() => pick(p, w.id, !p.workers.includes(w.id))}><i></i></button></div>

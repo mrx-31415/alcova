@@ -400,7 +400,7 @@ async fn install(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<In
             let m = plugins::parse_manifest(&std::fs::read_to_string(new.join("plugin.toml"))?).map_err(|e| anyhow::anyhow!("Its manifest has a problem: {e}"))?;
             ensure!(m.id == l.id && m.version == l.version && m.permissions.same(&l.asks), "The package isn't what the source says: its name, version or what it asks for differ. Nothing was changed");
             // On whichever system: a worker machine may have another one than this server.
-            ensure!([true, false].iter().any(|w| plugins::program_in(&new, &m.command, *w).is_some()), "The package lacks its program, {}", m.command);
+            ensure!(m.command.is_empty() || [true, false].iter().any(|w| plugins::program_in(&new, &m.command, *w).is_some()), "The package lacks its program, {}", m.command);
             Ok(())
         }();
         let _ = std::fs::remove_file(&package);

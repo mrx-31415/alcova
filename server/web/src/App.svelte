@@ -18,6 +18,8 @@
   import Sharper from './Sharper.svelte'
   import ForYou from './ForYou.svelte'
   import PluginPage from './PluginPage.svelte'
+  import OfferMenu from './OfferMenu.svelte'
+  import Screen from './Screen.svelte'
   import Library from './Library.svelte'
   import Tags from './Tags.svelte'
   import TagsPanel from './TagsPanel.svelte'
@@ -111,6 +113,7 @@
   const plugins = $derived.by(() => {
     const all = lister ? [{ plugin: lister.plugin, name: lister.name, href: '#/for-you', icon: 'heart' }] : []
     for (const p of app.me?.pages ?? []) if (!all.some(a => a.plugin === p.plugin)) all.push({ plugin: p.plugin, name: app.me?.made_by.find(m => m.plugin === p.plugin)?.name ?? p.name, href: `#/page/${p.plugin}/${p.id}`, icon: 'chart' })
+    for (const s of app.me?.screens ?? []) if (!all.some(a => a.plugin === s.plugin)) all.push({ plugin: s.plugin, name: app.me?.made_by.find(m => m.plugin === s.plugin)?.name ?? s.name, href: `#/screen/${s.plugin}/${s.id}`, icon: 'plug' })
     if (app.me?.can_edit) for (const m of app.me.made_by) if (m.kind === 'moments' && !all.some(a => a.plugin === m.plugin)) all.push({ plugin: m.plugin, name: m.name, href: '#/results', icon: 'check' })
     return all
   })
@@ -153,7 +156,7 @@
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
       {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
       {#if opened.collections}<div hidden={here !== 'collections'}><Collections visible={here === 'collections'} /></div>{/if}
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.path[1] === 'unsure' && app.me?.can_edit}{#key app.path[2]}<Review scene={+app.path[2] || null} />{/key}{:else if app.page === 'results' && app.path[1] === 'sharper' && app.me?.can_edit}<Sharper />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' && app.path[1] === 'unreadable' && app.me?.can_edit}<Unreadable />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.path[1] === 'unsure' && app.me?.can_edit}{#key app.path[2]}<Review scene={+app.path[2] || null} />{/key}{:else if app.page === 'results' && app.path[1] === 'sharper' && app.me?.can_edit}<Sharper />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' && app.path[1] === 'unreadable' && app.me?.can_edit}<Unreadable />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'screen'}{#key `${app.path[1]} ${app.path[2]}`}<Screen plugin={app.path[1]} id={app.path[2]} />{/key}{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -167,6 +170,7 @@
     <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
   </nav>
   {#if app.finding}<Find />{/if}
+  <OfferMenu />
   <div id="menu" popover onbeforetoggle={place}>
     <section class="browse" class:narrow2={!!lister} aria-label="Browse"><h2>Browse</h2><div>
       {#if !lister}<a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>{/if}

@@ -35,6 +35,7 @@
       { name: 'Changes', under: 'Library', words: 'history undo', href: '#/changes' }, { name: 'Tidy up tags', under: 'Tags', words: 'merge clean', href: '#/tags/tidy' }] : []),
     ...(app.me?.can_edit ? app.me.made_by.filter(m => m.kind === 'moments').map(m => ({ name: 'Results', under: m.name, words: m.name + ' found', href: '#/results' })) : []),
     ...(app.me?.pages ?? []).map(p => { const by = app.me?.made_by.find(m => m.plugin === p.plugin)?.name; return { name: p.name, under: by, words: by, href: `#/page/${p.plugin}/${p.id}` } }),
+    ...(app.me?.screens ?? []).map(p => { const by = app.me?.made_by.find(m => m.plugin === p.plugin)?.name; return { name: p.name, under: by === p.name ? 'Plugin' : by, words: by, href: `#/screen/${p.plugin}/${p.id}` } }),
   ])
   const close = () => { if (shown) app.finding = false; else history.back() }
   const look = () => { unusable = ''; clearTimeout(wait); wait = window.setTimeout(async () => {

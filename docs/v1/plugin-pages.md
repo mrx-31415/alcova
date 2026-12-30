@@ -4,6 +4,8 @@ A plugin can make pages of its own, such as Curator's *Insights*. It hands over 
 checks them, keeps them and draws them. So a page follows the theme, SFW mode and the screen it is on, opens without
 waiting for the plugin, and a phone or TV app can draw it too.
 
+These pages only show things. For pages that react to what someone chooses there are [interactive pages](plugin-screens.md).
+
 ## How a page comes in
 
 Pages are made together with a person's [lists](plugin-recommendations.md), from the same copy of what that person sees
