@@ -22,7 +22,7 @@ test('the review tour guides you through live pages and returns to Settings', as
 
 /** What help presses on the way to its next step has been pressed. */
 const arrived = (page: Page) => expect(page.locator('.tour.busy')).toHaveCount(0, { timeout: 60_000 })
-for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 9], ['Editing a scene', 7], ['Tidying tags', 7], ['Background work', 7], ['Moving for good', 6]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 8], ['Editing a scene', 7], ['Tidying tags', 7], ['Background work', 7], ['Moving for good', 6]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
   // Without the presses in between, which have a test of their own.
   test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
   const box = page.locator('.tour .tip3')
@@ -65,8 +65,8 @@ test('help shows its examples live, and whatever is pressed there changes nothin
   await at('This is the one'); await press('Yes, use it'); await at('All filled in'); await expect(page.locator('.newp>.strip')).toContainText('1 scene filled in'); await next()
   await expect(page.locator('.iti .lookup')).toBeInViewport(); await expect(page.locator('.iti .lookup input')).not.toHaveValue(''); await page.locator('.iti .lookup .do').click(); await at('Found it'); await next(); await expect(tour).toHaveCount(0); await expect(file.filter({ hasText: name })).toHaveCount(0)
   await start('Duplicates'); await at('One video, two files'); await expect(page.locator('.dp-group')).toHaveCount(1); await noSideScroll(page); await next(); await next(); await next()
-  await press('Make one scene'); await at('One scene now'); await expect(page.locator('.dp-group')).toHaveCount(0); await next()
-  await at('Remove the one'); await expect(page.locator('.dp-can li')).toContainText('Downloads'); await noSideScroll(page); await page.locator('.dp-can').getByRole('button', { name: 'to the trash' }).click(); await at('It waits in the trash'); await expect(page.locator('.dp-can li')).toContainText('moved'); await next()
+  await press('Make one scene'); await at('One scene now'); await expect(page.locator('.dp-group article')).toHaveCount(1); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toBeVisible(); await noSideScroll(page)
+  await page.locator('.dp-one').getByRole('button', { name: 'Move the other file to the trash' }).click(); await at('It waits in the trash'); await expect(page.locator('.dp-can li')).toContainText('moved'); await next()
   await at('Gone for good'); await expect(page.locator('.dp-acts')).toContainText('Delete 1 file for good'); await next(); await at('More than one kind'); await expect(page.locator('.dp-can')).toHaveCount(0); await next(); await expect(tour).toHaveCount(0); await expect(page).toHaveURL(/duplicates\/same$/); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toHaveCount(0)
   await start('Moments'); await at('A moment is a time'); const v = page.locator('.player video'), was = await v.evaluate((x: HTMLVideoElement) => x.currentTime); await expect(page.locator('.player')).not.toContainText('only an example'); const all = page.locator('.marks .mk'), n = await all.count(); await next(); await next()
   await page.locator('.marks').getByRole('button', { name: 'Add a moment' }).click(); const box = page.locator('dialog.medit'); await at('Say what it is'); await expect(box).toBeVisible(); await expect(box.locator('.ec')).toHaveCount(0); await next()
@@ -863,10 +863,27 @@ test('duplicates become one scene, what is too many can go, and it is undone', a
   await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), kinds = page.getByRole('group', { name: 'Which duplicates' })
   await expect(group).toContainText('stays. It gets the tags, performers, moments, plays and files of the other'); await group.getByRole('button', { name: 'Make one scene' }).click()
   await expect(page.getByRole('status').filter({ hasText: '2 scenes are one now' })).toBeVisible(); await expect(group.getByRole('article')).toHaveCount(1); await expect(kinds.getByRole('button', { name: /^Can go/ })).toHaveText('Can go1'); await noSideScroll(page)
-  await group.getByRole('link', { name: 'Can go' }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await expect(page.getByText('Keep kept.mp4')).toBeVisible(); await noSideScroll(page)
+  await expect(group).toContainText('The other file takes up 2.3 MB'); await group.getByRole('button', { name: 'See what can go' }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await expect(page.getByText('Keep kept.mp4')).toBeVisible(); await noSideScroll(page)
   expect(decodeURIComponent((await page.getByRole('link', { name: 'Save the list' }).getAttribute('href'))!.split(',')[1])).toBe('/videos/a/can go.mp4\n')
   await page.getByRole('button', { name: 'Undo' }).click(); await expect(page.getByText('Nothing can go yet.')).toBeVisible(); expect(calls).toEqual([{ into: 144, scenes: [143], play: 143 }, 'undo'])
   await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(group.getByRole('article')).toHaveCount(2)
+})
+
+test('a file that one scene has too many goes to the trash from where the scenes were merged', async ({ page }) => {
+  const sent: unknown[] = []; let one = false, bin = false
+  await page.route('**/api/v1/scenes/merge', async r => { one = true; await r.fulfill({ json: { run: 7 } }) })
+  await page.route('**/api/v1/duplicates?*', async r => { const a = await r.fetch(), v = await a.json(); if (one) for (const g of v.groups) { g.into = null; g.scenes[0].files.push(...g.scenes.splice(1).flatMap((s: { files: unknown[] }) => s.files)) } if (bin) v.groups.shift(); await r.fulfill({ response: a, json: v }) })
+  await page.route('**/api/v1/duplicates/extra', async r => { const g = (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0]; await r.fulfill({ json: one && !bin ? { size: 5e8, files: [{ file: { ...g.scenes[1].files[0], size: 5e8 }, scene: 143, title: 'Two of it', path: null, keep: 'kept.mp4' }] } : { size: 0, files: [] } }) })
+  await page.route('**/api/v1/trash', async r => {
+    if (r.request().method() === 'POST') { sent.push(r.request().postDataJSON().files); bin = true; return r.fulfill({ json: { files: r.request().postDataJSON().files, failed: [] } }) }
+    await r.fulfill({ json: { on: true, size: bin ? 5e8 : 0, files: bin ? [{ id: 77, name: 'too many.mp4', path: '/videos/a/too many.mp4', size: 5e8, at: Date.now() / 1000 - 60, scene: 143, title: 'Two of it' }] : [] } })
+  })
+  const spare = (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0].scenes[1].files[0].id
+  await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), said = page.locator('.dp-said'), move = group.getByRole('button', { name: 'Move the other file to the trash' })
+  await expect(group.getByRole('button', { name: 'Make one scene' })).toBeVisible(); await expect(move).toHaveCount(0)
+  await group.getByRole('button', { name: 'Make one scene' }).click(); await expect(move).toBeVisible(); await noSideScroll(page); await move.click()
+  await expect(said).toContainText('1 file moved to the trash. It takes up space until you empty it.'); expect(sent).toEqual([[spare]]); await noSideScroll(page)
+  await said.getByRole('button', { name: 'See the trash' }).click(); await expect(page.getByText('/videos/a/too many.mp4')).toBeVisible(); await expect(said.getByRole('button', { name: 'See the trash' })).toHaveCount(0)
 })
 
 test('files that can go are moved to the trash, put back, and deleted only when it is emptied', async ({ page }) => {

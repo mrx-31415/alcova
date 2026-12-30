@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api, picture, type Schemas } from './lib/api'
   import { word } from './lib/conditions'
-  import { ago, bytes, day, lines, num, time, together } from './lib/format'
+  import { ago, bytes, day, inTrash, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { REASONS } from './lib/unreadable'
   import Help from './Help.svelte'
@@ -44,9 +44,12 @@
     ask(false)
     const r = await api.post<Schemas['Trashed']>(path, { files }), no = r.failed
     if (no.length) problems = no.map(f => `${f.name ? `“${f.name}”` : 'A file'}: ${f.why}.`)
-    return r.files.length ? { said: say(r.files.length, what), undo: back ? () => api.post(back, { files: r.files }) : null } : null
+    return r.files.length ? { said: say(r.files.length, what) + (back ? inTrash(r.files.length) : ''), binned: !!back, undo: back ? () => api.post(back, { files: r.files }) : null } : null
   })
   let problems = $state<string[]>([])
+  /** Files of what is one scene by now that it doesn't need: it has a better one, or the same one. */
+  const spares = (g: Schemas['Group']) => (g.scenes.length === 1 ? extra?.files.filter(x => all(g).includes(x.file.id)) ?? [] : [])
+  const others = (g: Schemas['Group'], n: number) => n < all(g).length - 1 ? say(n, '').trim() : n === 1 ? 'the other file' : `the other ${num(n)} files`
   let how = $state<How>('all'), real = $state.raw<Schemas['Duplicates'] | null>(null), wrong = $state(''), busy = $state(false), asked = 0
   async function read(more = false) {
     const mine = ++asked; busy = true
@@ -58,10 +61,10 @@
   }
   const WHY: Record<Schemas['Why'], string> = { resolution: 'the highest resolution', quality: 'the most detail for its codec', smaller: 'smaller at about the same quality', filled: 'the most filled in', plays: 'the one that plays now', first: 'here first' }
   const all = (g: Schemas['Group']) => g.scenes.flatMap(s => s.files.map(f => f.id))
-  let did = $state<{ said: string; undo: (() => Promise<unknown>) | null } | null>(null)
-  const got = $derived(demo.duplicates?.got ?? real), done = $derived(demo.duplicates ? (demo.duplicates.said ? { said: demo.duplicates.said, undo: async () => {} } : null) : did)
-  /** Does something, then shows what is left of the list. */
-  async function act(what: () => Promise<typeof did>) { busy = true; problems = []; wrong = ''; try { did = await what(); await again() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
+  let did = $state<{ said: string; /** Something went to the trash */ binned?: boolean; undo: (() => Promise<unknown>) | null } | null>(null)
+  const got = $derived(demo.duplicates?.got ?? real), done = $derived(demo.duplicates ? (demo.duplicates.said ? { said: demo.duplicates.said, binned: !!demo.duplicates.trash?.files.length, undo: async () => {} } : null) : did)
+  /** Does something, then shows what is left of the list. What was done is said after that, as a shorter list moves the page, and Undo with it. */
+  async function act(what: () => Promise<typeof did>) { busy = true; problems = []; wrong = ''; try { const it = await what(); try { await again() } finally { did = it } } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const leave = (files: number[] | null, on: boolean) => act(async () => {
     await api.post('/duplicates/leave', { ...(files ? { files } : {}), leave: on })
     return on && files ? { said: `${num(files.length)} files are left alone`, undo: () => api.post('/duplicates/leave', { files, leave: false }) } : null
@@ -96,7 +99,7 @@
   {#if kind === 'alike' || kind === 'other_length'}<div class="seg dp-how" role="group" aria-label="How alike">{#each HOW as [h, name] (h)}<button aria-pressed={how === h} class:on={how === h} onclick={() => (how = h)}>{name}</button>{/each}</div>{/if}
 </div>
 <p class="mock dp-about">{about[2]}{#if how !== 'all' && (kind === 'alike' || kind === 'other_length')}{' '}{how === 'strict' && kind === 'alike' ? 'Only the same pictures at the same length.' : HOW.find(h => h[0] === how)![2]}{/if}{#if (kind === 'alike' || kind === 'other_length') && got?.unknown}{' '}{num(got.unknown)} {got.unknown === 1 ? 'file has' : 'files have'} no usable fingerprint of {got.unknown === 1 ? 'its' : 'their'} pictures, so {got.unknown === 1 ? 'it' : 'they'} can’t be compared this way.{/if}</p>
-{#if done}<div class="strip" role="status"><span>{done.said}</span>{#if done.undo}<button class="do" disabled={busy} onclick={() => { if (demo.duplicates) return; const undo = done!.undo!; act(async () => { await undo(); return null }) }}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (did = null)}><Icon name="x" /></button></div>{/if}
+{#if done}<div class="strip dp-said" role="status"><span>{done.said}</span>{#if done.binned && kind !== 'trash'}<button class="do see1" onclick={() => turn('trash')}>See the trash</button>{/if}{#if done.undo}<button class="do" disabled={busy} onclick={() => { if (demo.duplicates) return; const undo = done!.undo!; act(async () => { await undo(); return null }) }}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (did = null)}><Icon name="x" /></button></div>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if problems.length}<div class="wrong" role="alert">{#each problems.slice(0, 5) as p}<p>{p}</p>{/each}{#if problems.length > 5}<p>And {num(problems.length - 5)} more.</p>{/if}</div>{/if}
 {#if got && !busy && !wrong && !count(kind)}<p class="dp-none" role="status"><Icon name="check" />{about[3]}</p>{/if}
@@ -109,7 +112,9 @@
       {#each l as f (f.id)}<div class="dp-file" class:keep={f.id === g.keep}>{#if f.id === g.keep}<p class="dp-keep"><Icon name="check" /><span><b>Keep this one</b>{#if g.why.length}<small>It is {together(g.why.map(w => WHY[w]))}.</small>{/if}</span></p>{/if}<p>{#each facts(f) as x (x)}<b>{x}</b>{/each}</p>{#if compared(g, f).length}<small class="dp-how-far">{compared(g, f).join(' · ')}{g.keep ? '' : ', next to the longest'}</small>{/if}<small class="dp-path">{f.library}{f.folder ? ` / ${f.folder.replaceAll('/', ' / ')}` : ''} / {f.name}</small>{#if l.length > 1}<small>{f.plays ? 'This is the one that plays' : 'Another file of this scene'}</small>{/if}</div>{/each}
     </article>{/each}</div>
     {#if g.into}<p class="dp-one"><button class="do" disabled={busy} onclick={() => merge(g)}>Make one scene</button><small>“{stays(g)}” stays. It gets the tags, performers, moments, plays and files of the {g.scenes.length > 2 ? 'others' : 'other'}, and plays the one to keep.</small></p>
-    {:else if g.scenes.length === 1 && g.keep}<p class="dp-one"><small>These are one scene already. What it has too many is under <a href="#/health/duplicates/extra">Can go</a>.</small></p>{/if}
+    {:else if g.scenes.length === 1 && g.keep}{@const go = spares(g)}<p class="dp-one">{#if go.length}
+      {#if trash?.on}<button class="do" disabled={busy} onclick={() => send('/trash', go.map(x => x.file.id), 'moved to the trash', '/trash/restore')}>Move {others(g, go.length)} to the trash</button>{:else}<button class="do" onclick={() => turn('extra')}>See what can go</button>{/if}<small>This is one scene now. {go.length === 1 ? 'The other file takes' : 'What it has too many takes'} up {bytes(go.reduce((n, x) => n + x.file.size, 0))}.</small>
+    {:else}<small>This is one scene already. Its files differ, so none is suggested to go.</small>{/if}</p>{/if}
   </section>{/each}
 {#if kind === 'extra' && extra?.files.length}
   <section class="dp-group" aria-label="Files that can go">
@@ -130,7 +135,8 @@
   .dp-group .do { background: var(--bg2); }
   .dp-one { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
   .dp-one small { flex: 1 1 240px; color: var(--dim); }
-  .dp-one a { color: inherit; text-decoration: underline; }
+  /* What was done far down the list is said where one is. A panel with the focus in it is lifted by making it relative, which would move this one away from the finger. */
+  .dp-said { position: sticky !important; top: 72px; z-index: 4; background: var(--bg2); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0006; }
   .dp-can { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
   .dp-can li { display: grid; gap: 3px; min-width: 0; }
   .dp-can p { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }

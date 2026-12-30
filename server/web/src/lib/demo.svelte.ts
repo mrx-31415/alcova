@@ -1,4 +1,5 @@
 import { api, type Schemas } from './api'
+import { inTrash } from './format'
 type Card = Schemas['Card']
 type Shown = {
   /** New scenes, as if one of one's own had just come in */ matching: { all: Schemas['NewScenes']; pick: number; own: boolean; pictures: Record<number, string> } | null
@@ -57,14 +58,15 @@ export async function duplicates(administrator: boolean): Promise<Twice | null> 
     const file = (id: number, more: Partial<Schemas['DuplicateFile']>): Schemas['DuplicateFile'] => ({ id, name, folder: '', library: '', plays: true, same: id, size: f.size, height: f.height, width: f.width, duration: it.duration, video_codec: f.video_codec, audio_codec: f.audio_codec, bit_rate: f.bit_rate, ...more })
     const keep = file(EXAMPLE, { library: 'Videos' }), copy = file(EXAMPLE - 1, { library: 'Videos', folder: 'Downloads', name: named(it, lines), size, height: lines, width: Math.round((f.width ?? 0) * small), bit_rate: f.bit_rate && Math.round(f.bit_rate * small * small), apart: 2 })
     const group: Schemas['Group'] = { against: keep.id, keep: keep.id, into: it.id, extra: size, needs: 2, why: ['resolution', 'filled'], scenes: [{ scene: it, files: [keep] }, { scene: { ...it, id: EXAMPLE, title: copy.name, studio: null, date: null, performers: [] }, files: [copy] }] }
+    const merged: Schemas['Group'] = { ...group, into: undefined, scenes: [{ scene: it, files: [keep, { ...copy, plays: false }] }] }
     // Whoever may use the trash sees how, even if it isn't turned on yet.
     const bin = administrator ? await api.get<Schemas['Trash']>('/trash').catch(() => null) : null
     const spare: Schemas['ExtraFile'] = { file: copy, keep: name, scene: it.id, title: it.title }, gone: Schemas['InTrash'] = { at: Math.floor(Date.now() / 1000), id: copy.id, name: copy.name, path: `Videos/Downloads/${copy.name}`, scene: it.id, size, title: it.title, last: false }
     return { it, trash: bin && (bin.on ? 'on' : 'off'), show(far = 'two', at = 'alike', { said = false, emptying = false } = {}) {
       const two = far === 'two', binned = far === 'trash'
       demo.duplicates = {
-        at, emptying, said: !said ? '' : binned ? '1 file moved to the trash' : `2 scenes are one now: ${it.title}`,
-        got: { same: 0, alike: two ? 1 : 0, other_length: 0, left: 0, unknown: 0, groups: two && at === 'alike' ? [group] : [] },
+        at, emptying, said: !said ? '' : binned ? '1 file moved to the trash' + inTrash(1) : `2 scenes are one now: ${it.title}`,
+        got: { same: 0, alike: binned ? 0 : 1, other_length: 0, left: 0, unknown: 0, groups: at !== 'alike' || binned ? [] : [two ? group : merged] },
         extra: far === 'one' ? { size, files: [spare] } : { size: 0, files: [] }, trash: bin && { on: true, size: binned ? size : 0, files: binned ? [gone] : [] },
       }
     } }

@@ -120,17 +120,16 @@ async function duplicates(): Promise<Stop[]> {
     { id: 'keep', at: '.dp-file.keep', title: 'The one to keep', says: 'Alcova suggests the best one, and says why.', ...show() },
     { id: 'leave', at: '.dp-group .dp-top .do', title: 'Not the same after all?', says: 'This takes them off the list, and both stay as they are. The bottom of the page brings them back.', ...show() },
     { id: 'merge', at: '.dp-one .do', live: !!it, title: 'Make them one scene', says: 'It gets the tags, performers, moments and plays of both.' + (it ? ' Try it: nothing in your library changes.' : ''), ...show() },
-    { id: 'done', at: '.strip[role=status]', title: 'One scene now', says: 'It still has both files, and plays the better one. “Undo” makes them two again.', ...show(['one', 'alike', { said: true }], { tap: '.dp-one .do' }) },
+    ...(it?.trash ? [{ id: 'done', at: '.dp-one .do', live: true, title: 'One scene now', says: `It plays the better file, and still has the other. If you don't need that one, press “Move the other file to the trash”.${it.trash === 'off' ? ' For your own files, turn the trash on first, in Settings under Folders and files.' : ''}`, ...show(['one', 'alike', { said: true }], { tap: '.dp-one .do' }) } satisfies Stop]
+      : [{ id: 'done', at: '.dp-group .dp-list', title: 'One scene now', says: 'It still has both files, and plays the better one. “Undo” makes them two again.', ...show(['one', 'alike', { said: true }], { tap: '.dp-one .do' }) } satisfies Stop]),
     ...(it ? [
-      it.trash
-        ? { id: 'go', at: '.dp-can li .do', live: true, title: "Remove the one you don't need", says: `“Can go” lists every file that has a better one beside it. Press “Move to the trash”.${it.trash === 'off' ? ' For your own files, turn the trash on first, in Settings under Folders and files.' : ''}`, ...show(['one', 'extra'], { tap: tab('Can go') }) }
-        : { id: 'go', at: '.dp-can li', title: "The one you don't need", says: '“Can go” lists every file that has a better one beside it. An administrator can move them to the trash from here.', ...show(['one', 'extra'], { tap: tab('Can go') }) },
+      ...(it.trash ? [] : [{ id: 'go', at: '.dp-can li', title: "The one you don't need", says: '“Can go” lists every file that has a better one beside it. An administrator can move them to the trash from here.', ...show(['one', 'extra'], { tap: '.dp-one .do' }) }]),
       ...(it.trash ? [
-        { id: 'trash', at: '.dp-can li', title: 'It waits in the trash', says: 'Nothing is deleted yet, and it still takes up space. “Put back” returns it to where it was.', ...show(['trash', 'trash'], { tap: '.dp-can li .do' }, { run: () => it.show('trash', 'extra', { said: true }) }, { tap: tab('Trash') }) },
+        { id: 'trash', at: '.dp-can li', title: 'It waits in the trash', says: 'Nothing is deleted yet, and it still takes up space. “Put back” returns it to where it was.', ...show(['trash', 'trash'], { tap: '.dp-one .do' }, { run: () => it.show('trash', 'alike', { said: true }) }, { tap: '.dp-said .see1' }) },
         { id: 'empty', at: '.dp-group .dp-acts', title: 'Gone for good', says: 'Emptying the trash deletes the files from the disk and frees the space. It asks first, as there is no undo for that.', ...show(['trash', 'trash', { emptying: true }], { tap: '.dp-group .dp-acts .do' }) },
       ] : []),
     ] satisfies Stop[] : []),
-    { id: 'kinds', at: '.dp-pick', title: 'More than one kind', says: 'The same file twice, videos that look alike, and ones that were cut or are longer.' + (it ? ' The example goes away now.' : ' “Can go” lists the files you no longer need, to remove them.'), ...show(it ? [it.trash ? 'trash' : 'one', 'alike'] : [], { tap: tab('Look alike') }) },
+    { id: 'kinds', at: '.dp-pick', title: 'More than one kind', says: 'The same file twice, videos that look alike, and ones that were cut or are longer. “Can go” lists every file you no longer need, from all of them.' + (it ? ' The example goes away now.' : ''), ...show(it ? [it.trash ? 'trash' : 'one', 'alike'] : [], { tap: tab('Look alike') }) },
   ]
 }
 const newest = () => api.post<Schemas['Page']>('/scenes/query', { filter: null, sort: 'created_at', desc: true, limit: 30 }).then(p => p.items[0], () => null)
