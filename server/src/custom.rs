@@ -6,12 +6,12 @@ use crate::lookup::{Run, new_run};
 use crate::problem::{Json, Path, Problem, R};
 use crate::App;
 use anyhow::{Result, anyhow, bail};
-use axum::extract::State;
+use axum::{extract::State, response::{IntoResponse, Response}};
 use rusqlite::{Connection, OptionalExtension, params, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, atomic::Ordering::Relaxed};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -22,9 +22,9 @@ pub(crate) const MARK: &str = "custom:";
 const LONGEST_NAME: usize = 64;
 const LONGEST: usize = 20_000;
 
-#[derive(Deserialize, ToSchema, Clone, Copy, PartialEq)]
+#[derive(Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
-enum Has { Scene, Performer }
+pub enum Has { Scene, Performer }
 impl Has {
     fn word(self) -> &'static str { match self { Has::Scene => "scene", Has::Performer => "performer" } }
     fn seen(self, a: &App, c: &Connection, who: &Who, id: i64) -> bool {
@@ -113,28 +113,44 @@ async fn read(State(a): S, who: Who, Path((kind, id)): Path<(Has, i64)>) -> R<Js
 #[derive(Serialize, ToSchema)]
 pub struct CustomName { #[schema(example = "shelf")] pub field: String, /** How many have it, of those you can see */ pub count: u64, /** It holds nothing but numbers there, so more and less can be asked */ pub numbers: bool,
     /** What one of them has, shortened */ #[serde(skip_serializing_if = "Option::is_none")] pub example: Option<String>, #[serde(flatten)] pub is: CustomMeaning }
+/// The names in use as of a revision of the library, by who sees the same.
+pub(crate) type Names = std::sync::Mutex<(u64, HashMap<(Option<Vec<i64>>, Has), Arc<Vec<CustomName>>>)>;
 /// The names in use on scenes or performers you can see, most used first
 #[utoipa::path(get, path = "/custom/{kind}", tag = "Custom fields", params(("kind" = inline(Has), Path)), responses((status = 200, body = Vec<CustomName>)))]
-async fn names(State(a): S, who: Who, Path(kind): Path<Has>) -> R<Json<Vec<CustomName>>> {
-    blocking(move || a.db.read(|c| {
-        let mut n: BTreeMap<String, (u64, bool, i64)> = BTreeMap::new();
-        let mut q = c.prepare_cached("SELECT item,field,typeof(value)<>'text' FROM custom_fields WHERE kind=?1 ORDER BY item")?;
-        let mut rows = q.query([kind.word()])?;
-        // One after another of the same item, so each is looked up once.
-        let mut last = (0, false);
-        while let Some(r) = rows.next()? {
-            let item: i64 = r.get(0)?;
-            if last.0 != item { last = (item, kind.seen(&a, c, &who, item)); }
-            if last.1 { let e = n.entry(r.get(1)?).or_insert((0, true, item)); e.0 += 1; e.1 &= r.get::<_, bool>(2)?; }
-        }
-        let mut out = n.into_iter().map(|(field, (count, numbers, item))| {
-            let example = match value(c, kind.word(), item, &field)? { Value::String(t) => Some(t), Value::Null => None, v => Some(v.to_string()) }.map(|t| { let t = t.split_whitespace().collect::<Vec<_>>().join(" "); if t.chars().count() > 60 { t.chars().take(60).collect::<String>() + "…" } else { t } });
-            let is = c.prepare_cached("SELECT label,about,hidden FROM custom_names WHERE kind=?1 AND field=?2")?.query_row([kind.word(), &field], |r| meaning(r, 0)).optional()?.unwrap_or_default();
-            Ok(CustomName { field, count, numbers, example, is })
-        }).collect::<Result<Vec<_>>>()?;
-        out.sort_by_key(|x| std::cmp::Reverse(x.count));
-        Ok(Json(out))
-    })).await
+async fn names(State(a): S, who: Who, Path(kind): Path<Has>) -> R<Response> {
+    // Every value is looked at, and there can be several for each scene. So the answer is kept until the library changes.
+    let (now, key) = (a.revision.load(Relaxed), (who.viewer.libraries.clone(), kind));
+    let kept = { let l = a.custom_names.lock().unwrap(); if l.0 == now { l.1.get(&key).cloned() } else { None } };
+    if let Some(n) = kept { return Ok(axum::Json(&*n).into_response()); }
+    let all = blocking(move || {
+        let all = Arc::new(a.db.read(|c| in_use(&a, c, &who, kind))?);
+        let mut l = a.custom_names.lock().unwrap();
+        if l.0 < now { *l = (now, HashMap::new()); }
+        if l.0 == now { l.1.insert(key, all.clone()); }
+        Ok(all)
+    }).await?;
+    Ok(axum::Json(&*all).into_response())
+}
+fn in_use(a: &App, c: &Connection, who: &Who, kind: Has) -> Result<Vec<CustomName>> {
+    let mut n: BTreeMap<String, (u64, bool, i64)> = BTreeMap::new();
+    let mut q = c.prepare_cached("SELECT item,field,typeof(value)<>'text' FROM custom_fields WHERE kind=?1 ORDER BY item")?;
+    let mut rows = q.query([kind.word()])?;
+    // One after another of the same item, so each is looked up once.
+    let mut last = (0, false);
+    while let Some(r) = rows.next()? {
+        let item: i64 = r.get(0)?;
+        if last.0 != item { last = (item, kind.seen(a, c, who, item)); }
+        if !last.1 { continue }
+        let (field, number) = (r.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?, r.get::<_, bool>(2)?);
+        match n.get_mut(field) { Some(e) => { e.0 += 1; e.1 &= number; } None => { n.insert(field.into(), (1, number, item)); } }
+    }
+    let mut out = n.into_iter().map(|(field, (count, numbers, item))| {
+        let example = match value(c, kind.word(), item, &field)? { Value::String(t) => Some(t), Value::Null => None, v => Some(v.to_string()) }.map(|t| { let t = t.split_whitespace().collect::<Vec<_>>().join(" "); if t.chars().count() > 60 { t.chars().take(60).collect::<String>() + "…" } else { t } });
+        let is = c.prepare_cached("SELECT label,about,hidden FROM custom_names WHERE kind=?1 AND field=?2")?.query_row([kind.word(), &field], |r| meaning(r, 0)).optional()?.unwrap_or_default();
+        Ok(CustomName { field, count, numbers, example, is })
+    }).collect::<Result<Vec<_>>>()?;
+    out.sort_by_key(|x| std::cmp::Reverse(x.count));
+    Ok(out)
 }
 
 const LONGEST_ABOUT: usize = 500;

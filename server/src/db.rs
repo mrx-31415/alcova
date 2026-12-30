@@ -6,7 +6,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql"), include_str!("../migrations/016.sql"), include_str!("../migrations/017.sql"), include_str!("../migrations/018.sql"), include_str!("../migrations/019.sql"), include_str!("../migrations/020.sql"), include_str!("../migrations/021.sql"), include_str!("../migrations/022.sql"), include_str!("../migrations/023.sql"), include_str!("../migrations/024.sql"), include_str!("../migrations/025.sql"), include_str!("../migrations/026.sql"), include_str!("../migrations/027.sql"), include_str!("../migrations/028.sql"), include_str!("../migrations/029.sql"), include_str!("../migrations/030.sql"), include_str!("../migrations/031.sql"), include_str!("../migrations/032.sql")];
+const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql"), include_str!("../migrations/016.sql"), include_str!("../migrations/017.sql"), include_str!("../migrations/018.sql"), include_str!("../migrations/019.sql"), include_str!("../migrations/020.sql"), include_str!("../migrations/021.sql"), include_str!("../migrations/022.sql"), include_str!("../migrations/023.sql"), include_str!("../migrations/024.sql"), include_str!("../migrations/025.sql"), include_str!("../migrations/026.sql"), include_str!("../migrations/027.sql"), include_str!("../migrations/028.sql"), include_str!("../migrations/029.sql"), include_str!("../migrations/030.sql"), include_str!("../migrations/031.sql"), include_str!("../migrations/032.sql"), include_str!("../migrations/033.sql")];
 
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -14,21 +14,26 @@ pub fn now() -> i64 {
 
 /// One connection that writes, so writes queue here instead of fighting over the file, and a few that only read and
 /// never wait for it.
-pub struct Db { path: PathBuf, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>> }
+pub struct Db { path: PathBuf, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>>, timed: bool }
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let mut c = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000;")?;
         upgrade(&mut c, Some(path))?;
-        Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default() })
+        // Going through many things field by field takes more than the usual 16 at once, and then none would ever be ready.
+        c.set_prepared_statement_cache_capacity(128);
+        Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default(), timed: false })
     }
+    /// Tells `timing` how long every question takes.
+    pub fn time(&mut self) -> Result<()> { self.timed = true; self.readers.get_mut().unwrap().clear(); Ok(crate::timing::listen(self.writer.get_mut().unwrap())?) }
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let ready = self.readers.lock().unwrap().pop();
         let c = match ready {
             Some(c) => c,
             None => {
-                let c = read_only(&self.path)?;
+                let mut c = read_only(&self.path)?;
+                if self.timed { crate::timing::listen(&mut c)?; }
                 c.execute_batch("PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000; PRAGMA mmap_size=268435456;")?;
                 c.set_prepared_statement_cache_capacity(64);
                 c
@@ -44,9 +49,11 @@ impl Db {
         let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         let at = crate::system::in_address(other.to_str().context("a folder name that isn't readable text")?);
         c.execute("ATTACH ?1 AS n", [format!("file:{at}?mode=ro")])?;
+        // It may write a whole library, which otherwise goes to disk and back again and again.
+        let _ = c.execute_batch("PRAGMA main.cache_size=-128000");
         let out = (|| { let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?; let out = f(&tx)?; tx.commit()?; Ok(out) })();
         c.flush_prepared_statement_cache();
-        let _ = c.execute_batch("DETACH n");
+        let _ = c.execute_batch("DETACH n; PRAGMA main.cache_size=-32000; PRAGMA shrink_memory;");
         out
     }
     /// Everything in `f` happens, or nothing does.
@@ -107,12 +114,50 @@ pub fn copy(c: &Connection, to: &Path) -> Result<()> {
 
 /// Opens somebody else's database without any way to change it.
 pub fn read_only(path: &Path) -> Result<Connection> {
-    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).with_context(|| format!("opening {}", path.display()))
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let c = Connection::open_with_flags(path, flags).with_context(|| format!("opening {}", path.display()))?;
+    // Stash's kind of database wants to put files beside it even to be read, which a folder shared read-only refuses.
+    let Err(rusqlite::Error::SqliteFailure(e, _)) = c.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(())) else { return Ok(c) };
+    if !matches!(e.code, rusqlite::ErrorCode::ReadOnly | rusqlite::ErrorCode::CannotOpen) { return Ok(c) }
+    let mut log = path.as_os_str().to_owned();
+    log.push("-wal");
+    anyhow::ensure!(std::fs::metadata(&log).map_or(0, |m| m.len()) == 0, "its latest changes are still in a file beside it, which can't be read from a folder that is read-only. Stop Stash, so it puts them in, or let Alcova write in that folder");
+    // All of it is in this one file, and it is read as it is now.
+    let name = path.to_string_lossy().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+    Connection::open_with_flags(format!("file:{name}?immutable=1"), flags | OpenFlags::SQLITE_OPEN_URI).with_context(|| format!("opening {}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_database_in_a_folder_that_is_read_only_can_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("50% of #1?");
+        std::fs::create_dir(&dir).unwrap();
+        let (p, may) = (dir.join("a.sqlite"), |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap());
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(7)").unwrap();
+        let read = || read_only(&p).and_then(|c| Ok(c.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0))?));
+        assert_eq!(read().unwrap(), 7);
+        // Left behind by a program that was killed: what is in the file alone would be old.
+        let log = std::fs::read(dir.join("a.sqlite-wal")).unwrap();
+        drop(c);
+        std::fs::write(dir.join("a.sqlite-wal"), log).unwrap();
+        may(0o555);
+        let killed = read();
+        may(0o755);
+        std::fs::remove_file(dir.join("a.sqlite-wal")).unwrap();
+        may(0o555);
+        let stopped = read();
+        may(0o755);
+        // Whoever runs as root may write there all the same.
+        if std::fs::File::open("/etc/shadow").is_err() { assert!(killed.unwrap_err().to_string().contains("Stop Stash")); }
+        assert_eq!(stopped.unwrap(), 7);
+    }
 
     #[test]
     fn steps_run_once_and_newer_files_are_refused() {

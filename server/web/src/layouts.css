@@ -1,0 +1,54 @@
+/* Three card layouts (Settings, Look, Cards) that show scenes in another way; the others are in more.css. Only where cards lie right in a grid: elsewhere they keep the text below. */
+.frames,.cells,.lhead{display:none}
+/* Picture wall: covers edge to edge, with the text on the one that is pointed at or has focus. */
+[data-cards=wall] .grid:not(.mgrid):has(>.card){gap:4px;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(250px * var(--cs,1))),1fr))}
+[data-cards=wall] .grid:not(.mgrid)>.card{background:none;border-radius:calc(4px * var(--rs));contain-intrinsic-size:auto var(--guess,150px)}
+[data-cards=wall] .grid:not(.mgrid)>.card .pic{border-radius:0}
+[data-cards=wall] .grid:not(.mgrid)>.card .holds{display:none}[data-cards=wall] .grid:not(.mgrid)>.card .len{top:8px;bottom:auto}
+[data-cards=wall] .grid:not(.mgrid)>.card .text{position:absolute;inset:auto 0 0;z-index:1;padding:40px 12px 10px;background:linear-gradient(#0000,#000000c4 62%);color:#fff;text-shadow:0 1px 2px #0008;pointer-events:none}
+[data-cards=wall] .grid:not(.mgrid)>.card .text :is(.who,time,.from :is(a,button)){color:#ffffffd0}[data-cards=wall] .grid:not(.mgrid)>.card .text h3{font-size:16px;-webkit-line-clamp:1}
+@media (hover:hover){
+  [data-cards=wall] .grid:not(.mgrid)>.card :is(.text,.len){opacity:0;transition:opacity .16s}
+  [data-cards=wall] .grid:not(.mgrid)>.card:is(:hover,:focus-within) :is(.text,.len){opacity:1}[data-cards=wall] .grid:not(.mgrid)>.card:is(:hover,:focus-within) .text :is(a,button){pointer-events:auto}
+}
+@media (hover:none){
+  [data-cards=wall] .grid:not(.mgrid)>.card .text{padding:22px 8px 6px;background:linear-gradient(#0000,#000000a8 75%)}
+  html:not(.tv)[data-cards=wall] .grid:not(.mgrid)>.card .text :is(.who,.from){display:none}[data-cards=wall] .grid:not(.mgrid)>.card .text h3{font-size:13px;font-weight:600}
+}
+@media (max-width:760px){html[data-cards=wall] .grid:not(.mgrid):has(>.card){gap:3px;grid-template-columns:repeat(2,minmax(0,1fr))}html[data-cards=wall][data-size=small] .grid:not(.mgrid):has(>.card){grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Storyboard: a row for each scene, with frames from the whole video. Each leads to its place in it. */
+[data-cards=board] .grid:not(.mgrid):has(>.card){grid-template-columns:minmax(0,1fr);gap:12px}
+[data-cards=board] .grid:not(.mgrid)>.card{display:grid;grid-template:auto 1fr/clamp(190px,calc(24% * var(--cs,1)),calc(300px * var(--cs,1))) minmax(0,1fr);contain-intrinsic-size:auto var(--guess,166px)}
+[data-cards=board] .grid:not(.mgrid)>.card .cover{grid-row:1/3}[data-cards=board] .grid:not(.mgrid)>.card .pic{width:100%;height:100%;border-radius:var(--r) 0 0 var(--r)}
+[data-cards=board] .grid:not(.mgrid)>.card .text{padding:10px 16px 6px}[data-cards=board] .grid:not(.mgrid)>.card .text h3{-webkit-line-clamp:1}
+[data-cards=board] .grid:not(.mgrid)>.card .frames{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-self:end;padding:0 8px 8px 16px;overflow:hidden}
+.frames a{position:relative;aspect-ratio:16/9;border-radius:calc(6px * var(--rs));background:var(--up) 0 0/900% 900%;overflow:hidden}
+.frames span{position:absolute;right:4px;bottom:4px;padding:0 5px;border-radius:5px;background:#000a;color:#fff;font-size:11px;font-weight:600;opacity:0;transition:opacity .16s}.frames a:is(:hover,:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}.frames a:is(:hover,:focus-visible) span{opacity:1}
+@media (max-width:760px){
+  [data-cards=board] .grid:not(.mgrid)>.card{grid-template:none/minmax(0,1fr);contain-intrinsic-size:auto var(--guess,340px)}[data-cards=board] .grid:not(.mgrid)>.card .cover{grid-row:auto}[data-cards=board] .grid:not(.mgrid)>.card .pic{height:auto;border-radius:0}
+  [data-cards=board] .grid:not(.mgrid)>.card .frames{grid-row:2;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px 0 0}.frames a{border-radius:0}.frames a:nth-child(3n+2){display:none}[data-cards=board] .grid:not(.mgrid)>.card .text{padding:8px 14px 12px}
+}
+/* Table: a line for each scene. */
+[data-cards=table] .grid:not(.mgrid):has(>.card){--thumb:calc(64px * var(--cs,1));--cols:var(--thumb) minmax(150px,2.2fr) minmax(110px,1.5fr) minmax(100px,1.1fr) 104px 74px 72px 80px 70px;grid-template-columns:minmax(0,1fr);gap:0;border-radius:var(--r);background:var(--pane);box-shadow:inset 0 0 0 1px var(--line);overflow:clip}
+[data-cards=table] .lhead,[data-cards=table] .grid:not(.mgrid)>.card{display:grid;grid-template-columns:var(--cols);column-gap:14px;align-items:center}
+[data-cards=table] .lhead{height:42px;padding:0 14px 0 8px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px;font-weight:600}
+.lhead button{display:flex;align-items:center;gap:4px;height:42px;font:inherit;color:inherit}.lhead button.c-num{justify-content:flex-end}.lhead button:hover,.lhead .on{color:var(--ink)}.lhead svg{width:14px;height:14px}
+[data-cards=table] .grid:not(.mgrid)>.card{padding:5px 14px 5px 8px;border-radius:0;background:none;contain-intrinsic-size:auto var(--guess,47px)}[data-cards=table] .grid:not(.mgrid)>.card+.card{border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+[data-cards=table] .grid:not(.mgrid)>.card:hover{background:color-mix(in srgb,var(--up) 60%,transparent)}
+[data-cards=table] .grid:not(.mgrid)>.card>.text{display:none}[data-cards=table] .grid:not(.mgrid)>.card>.cells{display:grid;grid-column:2/-1;grid-template-columns:subgrid;align-items:center;color:var(--dim);font-size:14px}
+.cells>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cells .c-title{color:var(--ink);font-size:15px;font-weight:620}.cells :is(a,button):hover{color:var(--accent)}.cells button{font:inherit;color:inherit}.c-num{text-align:right;font-variant-numeric:tabular-nums}
+[data-cards=table] .grid:not(.mgrid)>.card .pic{border-radius:calc(6px * var(--rs))}[data-cards=table] .grid:not(.mgrid)>.card .pic :is(.len,.holds,.done,.gonefile){display:none}[data-cards=table] .grid:not(.mgrid)>.card .part{top:3px;left:3px;min-width:20px;height:20px;padding:0 5px;font-size:12px}
+[data-cards=table][data-choosing] main .card[data-id]::after{top:50%;left:calc(8px + var(--thumb) / 2);translate:-50% -50%}[data-cards=table][data-choosing] main .picked1[data-id]{border-radius:0;outline-width:2px;outline-offset:-2px}
+@media (max-width:1100px){[data-cards=table] .grid:not(.mgrid):has(>.card){--cols:var(--thumb) minmax(140px,2fr) minmax(100px,1.2fr) 100px 70px 64px}:is(.lhead,.cells) :is(.c-studio,.c-m,.c-q){display:none}}
+@media (max-width:760px){
+  [data-cards=table] .grid:not(.mgrid):has(>.card){--thumb:72px;--cols:var(--thumb) minmax(0,1fr) auto}[data-cards=table] .lhead,.cells :is(.c-date,.c-r){display:none}
+  [data-cards=table] .grid:not(.mgrid)>.card>.cells{row-gap:1px;font-size:13px}.cells .c-title{grid-column:1/-1;font-size:14.5px}
+}
+/* In the preview under Cards there is always room for three. */
+[data-cards=wall] .lprev.lprev .grid:not(.mgrid){grid-template-columns:repeat(3,minmax(0,1fr))}[data-cards=wall] .lprev .grid>.card:nth-child(2) .text{opacity:1}[data-cards=table] .lprev .grid.grid:not(.mgrid){--cols:44px minmax(0,1.4fr) minmax(0,1fr) auto}[data-cards=table] .lprev .grid>.card :is(.c-studio,.c-date,.c-q,.c-m,.c-r){display:none}[data-cards=table] .lprev .grid>.card>.cells :is(.c-title,.c-who){grid-column:auto;font-size:13px}
+[data-cards=board] .lprev .grid.grid>.card{grid-template:auto 1fr/24% minmax(0,1fr)}[data-cards=board] .lprev .grid>.card .cover{grid-row:1/3}[data-cards=board] .lprev .grid>.card .frames{grid-row:2;grid-template-columns:repeat(6,minmax(0,1fr));padding:0 6px 6px 9px}.lprev .frames i{aspect-ratio:16/9;border-radius:calc(3px * var(--rs))}[data-cards=board] .lprev .grid>.card .who{display:none}[data-cards=board] .lprev .grid.grid>.card .pic{height:100%;border-radius:var(--r) 0 0 var(--r)}
+.lay1[data-lay=wall] .draw{grid-template:repeat(2,1fr)/repeat(2,1fr);gap:1px}.lay1[data-lay=wall] .draw i{width:auto!important;height:auto;border-radius:1px;background:color-mix(in srgb,var(--accent) 45%,var(--bg2))}.lay1[data-lay=wall] .draw::after{content:'';border-radius:1px;background:color-mix(in srgb,var(--accent) 28%,var(--bg2))}
+.lay1[data-lay=board] .draw{grid-template-rows:repeat(3,14px);gap:3px}.lay1[data-lay=board] .draw i{width:auto!important;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 55%,var(--bg2)) 0 20px,#0000 20px 23px,color-mix(in srgb,var(--accent) 30%,var(--bg2)) 23px 35px,#0000 35px 37px,color-mix(in srgb,var(--accent) 30%,var(--bg2)) 37px 49px,#0000 49px 51px,color-mix(in srgb,var(--accent) 30%,var(--bg2)) 51px)!important}
+.lay1[data-lay=table] .draw{grid-template-rows:repeat(3,1fr);gap:5px;padding:4px 0}.lay1[data-lay=table] .draw i{width:auto!important;border-radius:2px;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 55%,var(--bg2)) 0 9px,#0000 9px 13px,var(--dim) 13px 36px,#0000 36px 40px,color-mix(in srgb,var(--dim) 45%,transparent) 40px)!important}
+/* SFW mode covers these as it does covers and cards. */
+[data-sfw] .frames a{background-image:none!important}[data-sfw][data-pics=hide] .frames a{visibility:hidden}[data-sfw][data-words] .card .cells{filter:blur(.5em)}@media(hover:hover){[data-sfw][data-words][data-peek] .card:hover .cells{filter:none}}
