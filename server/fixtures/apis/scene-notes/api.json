@@ -1,0 +1,26 @@
+{
+  "add-note": {
+    "summary": "Write a note on a scene",
+    "description": "Asked twice with the same request, there is still one note.",
+    "for": "everyone",
+    "in": {"type": "object", "required": ["request", "scene", "text"], "properties": {
+      "request": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A word of your own for this one time"},
+      "scene": {"type": "integer", "format": "scene"},
+      "text": {"type": "string", "minLength": 1, "maxLength": 2000}}},
+    "out": {"type": "object", "required": ["note"], "properties": {"note": {"type": "integer"}}}
+  },
+  "notes": {
+    "summary": "Your notes, the last first",
+    "for": "everyone",
+    "reads": true,
+    "in": {"type": "object", "properties": {"scene": {"type": "integer", "format": "scene", "description": "Only on this scene"}}},
+    "out": {"type": "object", "required": ["notes"], "properties": {"notes": {"type": "array", "items": {
+      "type": "object", "required": ["note", "scene", "text"], "properties": {
+        "note": {"type": "integer"}, "scene": {"type": "integer", "format": "scene"}, "text": {"type": "string"}}}}}}
+  },
+  "remove-note": {
+    "summary": "Remove one of your notes",
+    "for": "everyone",
+    "in": {"type": "object", "required": ["note"], "properties": {"note": {"type": "integer"}}}
+  }
+}

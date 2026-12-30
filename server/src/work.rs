@@ -340,6 +340,7 @@ pub fn start(a: &Arc<App>) {
     std::thread::spawn(move || for round in 0u64.. {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
         a.plugins.rest_after(crate::worker::REST);
+        a.serving.rest_after(crate::worker::REST);
         // Covers change in many ways too. At start this waits until Stash's files are known.
         if round % 120 == 119 && let Err(e) = make_covers(&a) { tracing::error!("covers: {e:#}"); }
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.

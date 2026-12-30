@@ -1,0 +1,219 @@
+//! Requests plugins answer themselves: the example in fixtures/apis as it is, and one played by a test that does all wrong.
+use crate::auth;
+use crate::plugins;
+use crate::tests::{Client, library};
+use crate::{App, plugin_api};
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+/// Plays the program: what it does is in the question.
+#[test]
+#[ignore = "started by the tests below"]
+fn plays_a_plugin() {
+    use std::io::{BufRead, Write};
+    let say = |v: &str| { let mut o = std::io::stdout().lock(); let _ = writeln!(o, "{v}"); let _ = o.flush(); };
+    match std::fs::read_to_string("startup").unwrap_or_default().trim() {
+        "old" => say(r#"{"type":"ready","protocol":7}"#), "chatter" => say(r#"{"type":"missing","id":"r-1"}"#), "ends" => std::process::exit(3),
+        _ => say(r#"{"type":"ready","protocol":1}"#),
+    }
+    let mut start = json!({});
+    for l in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let m: Value = serde_json::from_str(&l).unwrap();
+        if m["type"] == "serve" { start = m; continue }
+        let answer = |v: Value| json!({"type": "answer", "id": m["id"], "output": v}).to_string();
+        match m["input"]["do"].as_str().unwrap_or("") {
+            "who" => say(&answer(json!({"said": m["person"]}))),
+            "strength" => say(&answer(json!({"said": start["settings"]["strength"].to_string()}))),
+            "scenes" => say(&answer(json!({"scenes": m["input"]["list"]}))),
+            "one" => say(&answer(json!({"one": m["input"]["list"][0]}))),
+            "wrong" => say(&answer(json!({"said": 5}))),
+            "more" => say(&answer(json!({"said": "x", "extra": 1}))),
+            "twice" => { say(&answer(json!({"said": "first"}))); say(&answer(json!({"said": "second"}))); }
+            "slow" => { let (a, id) = (answer(json!({"said": "slow"})), m["id"].clone()); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); let _ = id; println!("{a}"); let _ = std::io::stdout().flush(); }); }
+            "nonsense" => say("hello"),
+            "ends" => { eprintln!("the disk is full"); std::process::exit(1) }
+            "huge" => say(&answer(json!({"said": "x".repeat(5 << 20)}))),
+            // Hangs: it doesn't even read what comes next.
+            "hangs" => std::thread::sleep(Duration::from_secs(60)),
+            // Says nothing about this one, and goes on with others.
+            _ => {}
+        }
+    }
+    std::fs::write("ended", "well").unwrap();
+}
+
+fn put(a: &App, id: &str, name: &str, text: &str) { let d = a.data.join("plugins").join(id); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join(name), text).unwrap(); }
+fn played(a: &App) {
+    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = []\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
+    let out = json!({"type": "object", "properties": {"said": {"type": "string"}, "one": {"type": "integer", "format": "scene"}, "scenes": {"type": "array", "items": {"type": "integer", "format": "scene"}}}});
+    let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}}});
+    put(a, "played", "api.json", &json!({
+        "do": {"summary": "Do something", "for": "everyone", "in": into, "out": out},
+        "look": {"summary": "Look at something", "for": "everyone", "reads": true, "in": into, "out": out},
+        "edit": {"summary": "For editors", "for": "editors", "in": into, "out": out},
+        "manage": {"summary": "For administrators", "for": "administrators", "in": into, "out": out},
+    }).to_string());
+}
+async fn turn(c: &Client<'_>, id: &str, change: Value) { let r = c.ask("PUT", &format!("/plugins/{id}"), Some(change)).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); }
+async fn ask(c: &Client<'_>, at: &str, input: Value) -> (u16, Value) { let r = c.ask("POST", &format!("/plugins/{at}"), Some(input)).await; (r.status.as_u16(), r.json()) }
+async fn said(c: &Client<'_>, input: Value) -> (u16, Value) { let (s, v) = ask(c, "played/api/do", input).await; (s, if s == 200 { v["said"].clone() } else { v["error"]["code"].clone() }) }
+
+#[tokio::test]
+async fn answers_are_checked_and_a_program_that_fails_harms_nobody() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    played(&a);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    // Off, it isn't there, for anyone.
+    assert_eq!(said(&one, json!({"do": "who"})).await.0, 404);
+    turn(&one, "played", json!({"on": true})).await;
+    // Each person has a name of their own here, that stays.
+    let (x, y) = (said(&one, json!({"do": "who"})).await.1, said(&two, json!({"do": "who"})).await.1);
+    assert!(x != y && x == said(&one, json!({"do": "who"})).await.1 && x.as_str().unwrap().starts_with("p-"));
+    // Someone new who gets the number of someone who is gone isn't taken for them.
+    a.db.write(|c| Ok(c.execute("UPDATE people SET created_at=created_at+9 WHERE name='Two'", [])?)).unwrap();
+    assert_ne!(said(&two, json!({"do": "who"})).await.1, y);
+    // What goes in.
+    for bad in [json!({}), json!({"do": 5}), json!({"do": "who", "else": 1}), json!({"do": "who", "list": ["a"]}), json!({"do": "who", "list": [1.5]})] { assert_eq!(said(&one, bad.clone()).await, (400, json!("invalid")), "{bad}"); }
+    assert_eq!(ask(&one, "played/api/none", json!({"do": "who"})).await.0, 404);
+    // What comes out.
+    assert_eq!(said(&one, json!({"do": "wrong"})).await, (502, json!("plugin_failed")));
+    assert_eq!(said(&one, json!({"do": "more"})).await, (502, json!("plugin_failed")));
+    assert_eq!(said(&one, json!({"do": "twice"})).await, (200, json!("first")));
+    // The second answer went to nobody, and the program runs on.
+    assert_eq!((said(&one, json!({"do": "who"})).await.1, a.serving.running()), (x.clone(), 1));
+    // Several at once, and a slow one keeps nobody waiting.
+    let first = std::sync::Mutex::new(vec![]);
+    let (slow, quick) = tokio::join!(async { let r = said(&one, json!({"do": "slow"})).await; first.lock().unwrap().push("slow"); r }, async { let r = said(&one, json!({"do": "who"})).await; first.lock().unwrap().push("quick"); r });
+    assert!(slow == (200, json!("slow")) && quick.0 == 200, "{slow:?} {quick:?}");
+    assert_eq!(*first.lock().unwrap(), ["quick", "slow"]);
+    // One that isn't answered ends by itself, and the next starts the program again if it says nothing at all.
+    assert_eq!(said(&one, json!({"do": "nothing"})).await, (504, json!("too_slow")));
+    assert_eq!(said(&one, json!({"do": "who"})).await.1, x);
+    assert_eq!(said(&one, json!({"do": "hangs"})).await.0, 504);
+    for (what, code) in [("nonsense", 502), ("who", 200)] { assert_eq!(said(&one, json!({"do": what})).await.0, code, "{what}"); }
+    // After four starts in a minute it rests.
+    assert_eq!(said(&one, json!({"do": "ends"})).await.0, 502);
+    let r = ask(&one, "played/api/do", json!({"do": "who"})).await;
+    assert!(r.0 == 502 && r.1["error"]["message"].as_str().unwrap().contains("rests"), "{r:?}");
+}
+
+#[tokio::test]
+async fn what_someone_cannot_see_is_neither_asked_nor_told() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    played(&a);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "played", json!({"on": true, "settings": {"strength": 3}})).await;
+    // Every fifth scene is in a library that only One sees, and 99 is nobody's.
+    let list = json!({"do": "scenes", "list": [1, 5, 2, 10, 99]});
+    assert_eq!((ask(&one, "played/api/do", list.clone()).await, ask(&two, "played/api/do", list).await), ((200, json!({"scenes": [1, 5, 2, 10]})), (200, json!({"scenes": [1, 2]}))));
+    assert_eq!((ask(&one, "played/api/do", json!({"do": "one", "list": [5]})).await.0, ask(&two, "played/api/do", json!({"do": "one", "list": [5]})).await.0), (200, 404));
+    // Who may ask what.
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE name='Two'", [])?)).unwrap();
+    let who = json!({"do": "who"});
+    for (r, w, code) in [("edit", &one, 200), ("manage", &one, 200), ("edit", &two, 403), ("manage", &two, 403), ("look", &two, 200)] { assert_eq!(ask(w, &format!("played/api/{r}"), who.clone()).await.0, code, "{r}"); }
+    // A key that only reads may ask what changes nothing.
+    a.db.write(|c| Ok(c.execute("INSERT INTO api_keys(person_id,name,scope,hash,created_at) VALUES(1,'k','read',?1,0)", [auth::hash("made-up")])?)).unwrap();
+    let key = Client { key: Some("made-up".into()), ..Client::new(&a) };
+    assert_eq!((ask(&key, "played/api/look", who.clone()).await.0, ask(&key, "played/api/do", who.clone()).await.0, key.ask("PUT", "/plugins/played", Some(json!({"on": false}))).await.status.as_u16()), (200, 403, 403));
+    // The description: each person's own, and nothing about plugins for a stranger.
+    let paths = |v: Value| -> Vec<String> { v["paths"].as_object().unwrap().keys().filter_map(|k| Some(k.strip_prefix("/api/v1/plugins/played/api/")?.to_string())).collect() };
+    let (mine, theirs, stranger) = (one.ask("GET", "/openapi.json", None).await.json(), two.ask("GET", "/openapi.json", None).await.json(), Client::new(&a).ask("GET", "/openapi.json", None).await.json());
+    let op = &mine["paths"]["/api/v1/plugins/played/api/do"]["post"];
+    assert_eq!((&op["tags"], &op["summary"], &op["requestBody"]["content"]["application/json"]["schema"]["additionalProperties"]), (&json!(["Played"]), &json!("Do something"), &json!(false)));
+    assert_eq!((paths(mine), paths(theirs), paths(stranger.clone())), (["do", "edit", "look", "manage"].map(String::from).to_vec(), ["do", "look"].map(String::from).to_vec(), vec![]));
+    assert_eq!(stranger, serde_json::from_str::<Value>(&crate::serve::description()).unwrap());
+    // Another setting starts it again, and off ends it without killing it.
+    assert_eq!(ask(&one, "played/api/do", json!({"do": "strength"})).await.1["said"], "3");
+    turn(&one, "played", json!({"settings": {"strength": 4}})).await;
+    assert_eq!(ask(&one, "played/api/do", json!({"do": "strength"})).await.1["said"], "4");
+    let ended = plugins::folder(&a, "played").join("ended");
+    std::fs::remove_file(&ended).unwrap();
+    turn(&one, "played", json!({"on": false})).await;
+    assert!(ended.exists() && a.serving.running() == 0);
+    assert_eq!((ask(&one, "played/api/do", who).await.0, paths(one.ask("GET", "/openapi.json", None).await.json()).len()), (404, 0));
+}
+
+#[tokio::test]
+async fn one_that_starts_wrongly_says_so_and_an_idle_one_rests() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    played(&a);
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "played", json!({"on": true})).await;
+    for (how, why) in [("old", "speaks protocol 7"), ("chatter", "didn't start by saying"), ("ends", "stopped before it was ready")] {
+        put(&a, "played", "startup", how);
+        let r = ask(&one, "played/api/do", json!({"do": "who"})).await;
+        assert!(r.0 == 502 && r.1["error"]["message"].as_str().unwrap().contains(why), "{how}: {r:?}");
+    }
+    put(&a, "played", "startup", "");
+    assert_eq!(said(&one, json!({"do": "who"})).await.0, 200);
+    a.serving.rest_after(Duration::from_secs(60)); assert_eq!(a.serving.running(), 1);
+    a.serving.rest_after(Duration::ZERO); assert_eq!(a.serving.running(), 0);
+}
+
+#[test]
+fn requests_that_make_no_sense_are_refused_with_a_reason() {
+    let t = tempfile::tempdir().unwrap();
+    let manifest = |more: &str| plugins::parse_manifest(&format!("manifest = 1\nid = \"p\"\nname = \"P\"\nversion = \"1\"\nprotocol = 1\nreads = []\n{more}"));
+    let m = manifest("adds = [\"api\"]\napi = \"a.json\"\nserve = \"s\"").unwrap();
+    for (bad, why) in [("adds = [\"api\"]", "names two files"), ("adds = [\"api\"]\napi = \"../a.json\"\nserve = \"s\"", "names two files"), ("adds = [\"api\"]\napi = \"a.json\"\nserve = \"s\"\ncommand = \"c\"", "has no command"), ("adds = [\"screens\"]\nscreens = [\"x\"]\nserve = \"s\"", "Only a plugin that adds an api")] {
+        let e = manifest(bad).unwrap_err(); assert!(e.contains(why), "{bad}: {e}");
+    }
+    let read = |v: Value| { std::fs::write(t.path().join("a.json"), v.to_string()).unwrap(); plugin_api::read(t.path(), &m) };
+    let with = |s: Value| json!({"x": {"summary": "X", "for": "everyone", "in": {"type": "object", "properties": {"v": s}}}});
+    assert!(plugin_api::read(t.path(), &m).unwrap_err().contains("isn't there"));
+    for (v, why) in [(json!({}), "1 to 40"), (json!({"Not This": {"summary": "X", "for": "everyone"}}), "lowercase"), (json!({"x": {"summary": "", "for": "everyone"}}), "one line"), (json!({"x": {"summary": "X", "for": "everyone", "out": {"type": "string"}}}), "out must be of type object"),
+        (with(json!({})), "in.v needs a type"), (with(json!({"type": "date"})), "needs a type"), (with(json!({"type": "string", "pattern": "a"})), "pattern, which Alcova doesn't know"), (with(json!({"type": "string", "minimum": 1})), "minimum doesn't make sense"),
+        (with(json!({"type": "array"})), "doesn't say of what"), (with(json!({"type": "integer", "format": "performer"})), "format doesn't make sense"), (with(json!({"type": "object", "required": ["a"]})), "required doesn't make sense"), (with(json!(5)), "must be an object")] {
+        let e = read(v.clone()).unwrap_err(); assert!(e.contains(why), "{v}: {e}");
+    }
+    let mut deep = json!({"type": "string"}); for _ in 0..9 { deep = json!({"type": "array", "items": deep}); }
+    assert!(read(with(deep)).unwrap_err().contains("too deep"));
+    assert!(read(with(json!({"type": ["string", "null"], "maxLength": 5, "enum": ["a", null], "description": "V", "example": "a"}))).is_ok());
+}
+
+/// The example, as someone would write it.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_example_keeps_notes_and_a_copy_of_them_outlives_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/apis/scene-notes");
+    let to = plugins::folder(&a, "scene-notes");
+    std::fs::create_dir_all(&to).unwrap();
+    for f in std::fs::read_dir(from).unwrap().flatten() { std::fs::copy(f.path(), to.join(f.file_name())).unwrap(); }
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "scene-notes", json!({"on": true})).await;
+    let add = |request: &str, scene: i64, text: &str| json!({"request": request, "scene": scene, "text": text});
+    let first = ask(&two, "scene-notes/api/add-note", add("a", 2, "The kite scene")).await;
+    assert_eq!(first, (200, json!({"note": 1})));
+    // The same request again changes nothing, and the other person's word for one is their own.
+    assert_eq!(ask(&two, "scene-notes/api/add-note", add("a", 2, "The kite scene")).await, first);
+    let theirs = ask(&one, "scene-notes/api/add-note", add("a", 5, "Hidden from Two")).await.1;
+    assert_ne!(theirs, first.1);
+    assert_eq!((ask(&two, "scene-notes/api/add-note", add("b", 5, "x")).await.0, ask(&two, "scene-notes/api/add-note", add("b", 2, "  ")).await), (404, (409, json!({"error": {"code": "refused", "message": "A note needs words", "field": null}}))));
+    let notes = |v: Value| v["notes"].as_array().unwrap().len();
+    assert_eq!((notes(ask(&two, "scene-notes/api/notes", json!({})).await.1), notes(ask(&two, "scene-notes/api/notes", json!({"scene": 3})).await.1)), (1, 0));
+    assert_eq!(ask(&two, "scene-notes/api/remove-note", theirs).await.0, 404);
+    // Off and on again, all is there. A day later there is a copy, and one more only when something changed.
+    turn(&one, "scene-notes", json!({"on": false})).await; turn(&one, "scene-notes", json!({"on": true})).await;
+    assert_eq!(notes(ask(&two, "scene-notes/api/notes", json!({})).await.1), 1);
+    let copies = || { let mut l: Vec<_> = std::fs::read_dir(plugin_api::copies(&a, "scene-notes")).into_iter().flatten().flatten().map(|e| e.path()).collect(); l.sort(); l };
+    assert_eq!(copies().len(), 1);
+    ask(&two, "scene-notes/api/add-note", add("c", 1, "Later")).await;
+    turn(&one, "scene-notes", json!({"on": false})).await;
+    assert!(plugin_api::copy(&a, "scene-notes", "0.1.0", false).unwrap().is_none(), "one a day");
+    assert!(plugin_api::copy(&a, "scene-notes", "0.2.0", false).unwrap().is_some(), "another version comes");
+    assert!(plugin_api::copy(&a, "scene-notes", "0.3.0", true).unwrap().is_none(), "nothing changed");
+    for i in 0..6 { std::fs::write(to.join("store/more"), "x".repeat(i + 1)).unwrap(); assert!(plugin_api::copy(&a, "scene-notes", "0.2.0", true).unwrap().is_some()); }
+    assert_eq!(copies().len(), 5);
+    // Removed, the last copy has it all.
+    std::fs::remove_file(to.join("store/more")).unwrap();
+    assert_eq!(one.ask("DELETE", "/plugins/scene-notes", None).await.status, StatusCode::NO_CONTENT);
+    assert!(!to.exists());
+    let last = rusqlite::Connection::open(copies().last().unwrap().join("notes.sqlite")).unwrap();
+    assert_eq!(last.query_row("SELECT count(*) FROM notes", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+}
