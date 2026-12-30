@@ -22,6 +22,10 @@ test('the review tour guides you through live pages and returns to Settings', as
 
 /** What help presses on the way to its next step has been pressed. */
 const arrived = (page: Page) => expect(page.locator('.tour.busy')).toHaveCount(0, { timeout: 60_000 })
+/** What the help says slides to its place. Pressed on the way there, Playwright scrolls the page up and down to get at the button, and may miss it. */
+const still = (page: Page) => page.evaluate(async () => {
+  for (let quiet = 0, n = 0; quiet < 5 && n < 200; n++) { await new Promise(r => setTimeout(r, 30)); quiet = document.querySelector('.tour .tip3')?.getAnimations().length ? 0 : quiet + 1 }
+})
 for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 8], ['Editing a scene', 7], ['Tidying tags', 7], ['Background work', 7], ['Moving for good', 6]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
   // Without the presses in between, which have a test of their own.
   test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -37,7 +41,7 @@ for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7]
 })
 test('the help for filters builds an example, draws it, and puts your own filter back', async ({ page }) => {
   test.setTimeout(180_000)
-  await page.goto('/#/scenes'); await filters(page); const side = page.locator('#side'), box = page.locator('.tour .tip3'), next = async () => { await box.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }
+  await page.goto('/#/scenes'); await filters(page); const side = page.locator('#side'), box = page.locator('.tour .tip3'), next = async () => { await still(page); await box.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }
   await side.getByLabel('Not watched yet').evaluate((x: HTMLElement) => { x.closest('details')!.open = true; x.click() })
   await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet'])
   const own = await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))
@@ -56,7 +60,7 @@ test('the help for filters builds an example, draws it, and puts your own filter
 })
 test('help shows its examples live, and whatever is pressed there changes nothing', async ({ page }) => {
   test.setTimeout(240_000)
-  const sent: string[] = [], tour = page.locator('.tour'), press = (name: string | RegExp) => page.getByRole('button', { name }).first().click(), next = async () => { await tour.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }, at = (title: string) => expect(tour).toContainText(title, { timeout: 15000 })
+  const sent: string[] = [], tour = page.locator('.tour'), press = (name: string | RegExp) => page.getByRole('button', { name }).first().click(), next = async () => { await still(page); await tour.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }, at = (title: string) => expect(tour).toContainText(title, { timeout: 15000 })
   page.on('request', r => { if (r.method() !== 'GET' && !/\/(query|facets|filter-lists|names|places|folders|playback|me)$/.test(new URL(r.url()).pathname)) sent.push(r.method() + ' ' + r.url()) })
   const start = async (name: string) => { await page.goto('/#/settings/help'); await press('Show me: ' + name) }
   await start('Choosing a match'); await at('Say this just came in'); const file = page.locator('.iti-one .fn'); await expect(file).toHaveText(/\.mp4$/); const name = (await file.textContent())!; await next()
@@ -80,14 +84,14 @@ test('help presses what one would press, and a second press does not wait for it
   test.setTimeout(180_000)
   const tour = page.locator('.tour'), next = tour.getByRole('button', { name: /^(Next|Done)$/ }), hand = tour.locator('.hand')
   await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: Filters', exact: true }).click(); await expect(tour).toContainText('1 of 8', { timeout: 15000 })
-  await next.click(); await expect(hand).toBeVisible(); await expect(tour).toContainText('2 of 8', { timeout: 40_000 }); await arrived(page); await expect(hand).toHaveCount(0)
+  await still(page); await next.click(); await expect(hand).toBeVisible(); await expect(tour).toContainText('2 of 8', { timeout: 40_000 }); await arrived(page); await expect(hand).toHaveCount(0)
   // What was typed to find it is gone, and the choice is made.
   await expect(page.locator('#side .picked .chip')).toHaveCount(2); expect(await page.locator('#side details input[type=search]').evaluateAll(l => l.map(x => (x as HTMLInputElement).value).join(''))).toBe('')
-  for (const i of [3, 4]) { await next.click(); await expect(tour).toContainText(`${i} of 8`, { timeout: 40_000 }); await arrived(page) }
+  for (const i of [3, 4]) { await still(page); await next.click(); await expect(tour).toContainText(`${i} of 8`, { timeout: 40_000 }); await arrived(page) }
   // Safari on a Mac doesn't focus what is clicked, so nothing has the focus then.
-  await next.click(); await expect(hand).toBeVisible(); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('Enter'); await expect(tour).toContainText('5 of 8', { timeout: 2500 }); await expect(page.locator('#side .picked .grp')).toBeVisible()
+  await still(page); await next.click(); await expect(hand).toBeVisible(); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('Enter'); await expect(tour).toContainText('5 of 8', { timeout: 2500 }); await expect(page.locator('#side .picked .grp')).toBeVisible()
   // Leaving in the middle of it leaves nothing behind.
-  await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('#side .picked')).toHaveCount(0)
+  await still(page); await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('#side .picked')).toHaveCount(0)
 })
 test('the help of a page is offered once, when there is something to show', async ({ page }) => {
   let helped = {}
@@ -1392,14 +1396,13 @@ test('a card lifts and says what it holds, and a scene page takes a wash from it
   await page.keyboard.press('Alt+s')
 })
 
-test('cards follow the theme until a layout is picked, in every list, and fit', async ({ page }) => {
+test('cards are laid out as picked whatever the theme, in every list, and fit', async ({ page }) => {
   await open(page)
   const root = page.locator('html')
   await page.goto('/#/settings/look')
   await expect(root).toHaveAttribute('data-cards', 'over')
   await page.getByRole('button', { name: /^Onyx/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  await expect(root).toHaveAttribute('data-theme', 'onyx'); await expect(root).toHaveAttribute('data-cards', 'over')
   // Focus (or the mouse) shows a layout in the preview before it is picked.
   await page.getByRole('button', { name: 'Glass label', exact: true }).focus()
   await expect(root).toHaveAttribute('data-cards', 'glass')
@@ -1408,16 +1411,9 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
     await page.getByRole('button', { name: 'Big first', exact: true }).hover()
     await expect(root).toHaveAttribute('data-cards', 'big')
   }
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).focus()
-  await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
-  // Your own theme can name a layout for Theme's choice.
-  await page.getByRole('button', { name: 'Make your own' }).click()
-  await page.getByLabel('Card layout').selectOption('big')
-  await page.getByRole('button', { name: 'Save and use' }).click()
-  await expect(root).toHaveAttribute('data-cards', 'big')
-  await page.getByRole('button', { name: 'Remove' }).click()
-  await page.getByRole('button', { name: /^Onyx/ }).click()
+  await page.getByRole('button', { name: 'On the picture', exact: true }).focus()
+  await expect(root).toHaveAttribute('data-cards', 'over')
+  await expect(page.getByRole('button', { name: 'On the picture', exact: true })).toHaveAttribute('aria-pressed', 'true')
   for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['List', 'list']]) {
     await page.goto('/#/settings/look')
     await page.getByRole('button', { name, exact: true }).click()
@@ -1434,10 +1430,12 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   }
   await page.reload()
   await expect(root).toHaveAttribute('data-cards', 'list')
+  // Who left it to the theme, as one could in 0.4, keeps what they had.
+  await page.evaluate(() => { localStorage.cards = 'theme'; localStorage.cardsNow = 'below' })
+  await page.reload()
+  await expect(root).toHaveAttribute('data-cards', 'below')
   await page.goto('/#/settings/look')
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
-  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'over')
+  await expect(page.getByRole('button', { name: 'Text below', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('cards come in three sizes, and performer and studio lists follow the layout', async ({ page }) => {
@@ -1472,7 +1470,7 @@ test('cards come in three sizes, and performer and studio lists follow the layou
     expect(name!.x).toBeGreaterThan(pic!.x + pic!.width - 1)
   }
   await page.goto('/#/settings/look')
-  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
+  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: 'On the picture' }).click()
   await page.goto('/#/performers')
   const one = page.locator('#main .person').first(), [pic, name] = [await one.locator('.photo').boundingBox(), await one.locator('.name').boundingBox()]
   expect(name!.y + name!.height).toBeLessThanOrEqual(pic!.y + pic!.height + 1)

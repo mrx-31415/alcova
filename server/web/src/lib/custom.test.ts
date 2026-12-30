@@ -51,7 +51,7 @@ mirrored = true
     if (!r.ok) return
     expect(r.theme.dark.accent).toBe('#ff8a3d')
     expect(r.theme.by).toBe('ada')
-    expect(r.theme.shape).toEqual({ corners: 10, blur: 0, headings: 'narrow', font: 'mono', capitals: true, cards: 'list', backdrop: 'swell' })
+    expect(r.theme.shape).toEqual({ corners: 10, blur: 0, headings: 'narrow', font: 'mono', capitals: true, backdrop: 'swell' })
     expect(r.theme.tune).toEqual({ draw: 12, strength: 80, mirrored: true })
     expect(parse(write(r.theme))).toEqual(r)
   })
@@ -90,10 +90,10 @@ mirrored = 3
     expect(r.ok).toBe(false)
     if (r.ok) return
     expect(r.problems).toEqual(expect.arrayContaining([
-      'name needs to be some text, at most 40 characters', 'by needs to be some text, at most 40 characters', expect.stringContaining('based-on can be aurora, alcova'),
+      'name needs to be some text, at most 40 characters', 'by needs to be some text, at most 40 characters', expect.stringContaining('based-on can be aurora, midnight'),
       '[dark] accent needs a colour like "#1e333a"', '[shape] corners needs a whole number from 6 to 20', '[shape] blur needs a whole number from 0 to 40',
       '[shape] headings can be normal, condensed, narrow', '[shape] font can be archivo, serif, mono', '[shape] capitals is true or false',
-      '[shape] cards can be below, over, glass, big, list', expect.stringMatching(/^\[shape\] backdrop can be plain, .*grain$/), 'Line 15: not understood', 'Line 16: [dark] comes twice', '[backdrop] draw needs a whole number from 0 to 99999', '[backdrop] mirrored is true or false',
+      expect.stringMatching(/^\[shape\] backdrop can be plain, .*grain$/), 'Line 15: not understood', 'Line 16: [dark] comes twice', '[backdrop] draw needs a whole number from 0 to 99999', '[backdrop] mirrored is true or false',
     ]))
   })
   it('leaves out what a newer version added, says so, and uses the rest', () => {

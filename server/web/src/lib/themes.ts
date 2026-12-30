@@ -1,53 +1,51 @@
 /** The ready-made themes. Their colours live in themes.css; the first is Alcova's own look, and the fallback. */
 export const THEMES = [
-  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', cards: 'over', backdrop: 'fells', morning: 'daybreak' },
+  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', group: 'Sky and neon', backdrop: 'fells', morning: 'daybreak' },
+  { id: 'midnight', name: 'Midnight', hint: 'True black, made for OLED screens', group: 'Sky and neon', backdrop: 'crescent' },
+  { id: 'nightfall', name: 'Nightfall', hint: 'Dusky blue-grey, after Tokyo Night', group: 'Sky and neon', backdrop: 'cloudsea' },
+  { id: 'nucleus', name: 'Nucleus', hint: 'Blue glow around a warm core', group: 'Sky and neon', backdrop: 'nucleus' },
+  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Rich purple and bright yellow', group: 'Sky and neon', backdrop: 'ringed' },
+  { id: 'neon', name: 'Night drive', hint: 'City lights in pink and cyan', group: 'Sky and neon', backdrop: 'city' },
+  { id: 'outrun', name: 'Outrun', hint: 'A purple sunset from the 80s', group: 'Sky and neon', backdrop: 'synthwave' },
+  { id: 'sprout', name: 'Sprout', hint: 'Slate with fresh green', group: 'Nature and sea', backdrop: 'thicket' },
+  { id: 'forest', name: 'Forest', hint: 'Deep woodland green and moss', group: 'Nature and sea', backdrop: 'woods' },
+  { id: 'ember', name: 'Ember', hint: 'Near black with glowing orange', group: 'Nature and sea', backdrop: 'volcano' },
+  { id: 'amber', name: 'Amber', hint: 'Slate blue with golden light, after Ayu', group: 'Nature and sea', backdrop: 'sands' },
+  { id: 'blossom', name: 'Blossom', hint: 'Dusky plum and cherry pink', group: 'Nature and sea', backdrop: 'cherry' },
+  { id: 'lagoon', name: 'Lagoon', hint: 'Dark water and bright turquoise', group: 'Nature and sea', backdrop: 'shallows' },
+  { id: 'abyss', name: 'Deep sea', hint: 'A whale where the light ends', group: 'Nature and sea', backdrop: 'whale' },
+  { id: 'reef', name: 'Coral reef', hint: 'Warm coral in turquoise water', group: 'Nature and sea', backdrop: 'reef' },
+  { id: 'egypt', name: 'Egypt', hint: 'Sand, gold and Egyptian blue', group: 'Places', backdrop: 'giza' },
+  { id: 'ireland', name: 'Ireland', hint: 'Wet grass, slate sky and grey sea', group: 'Places', backdrop: 'coast' },
+  { id: 'iceland', name: 'Iceland', hint: 'Black ash, yellow grass and ice', group: 'Places', backdrop: 'ash' },
+  { id: 'kyoto', name: 'Kyoto', hint: 'Ink blue and vermilion in the mist', group: 'Places', backdrop: 'torii' },
+  { id: 'library', name: 'Library', hint: 'Dark wood and a green lamp', group: 'Places', backdrop: 'library' },
+  { id: 'hearth', name: 'Hearth', hint: 'Earthy and warm, after Gruvbox', group: 'Places', backdrop: 'coals' },
+  { id: 'onyx', name: 'Onyx', hint: 'Cool slate grey, after One Dark', group: 'Materials', backdrop: 'onyx' },
+  { id: 'lapis', name: 'Lapis', hint: 'Royal blue with touches of gold', group: 'Materials', backdrop: 'lapis' },
+  { id: 'copper', name: 'Copper', hint: 'Warm brown, copper and patina', group: 'Materials', backdrop: 'patina' },
+  { id: 'garnet', name: 'Garnet', hint: 'Dark wine and ruby red', group: 'Materials', backdrop: 'peak' },
+  { id: 'monolith', name: 'Monolith', hint: 'Olive grey and hot pink, after Monokai', group: 'Materials', backdrop: 'slab' },
+  { id: 'deco', name: 'Art deco', hint: 'Black, brass and emerald', group: 'Materials', backdrop: 'spire' },
+  { id: 'stained', name: 'Stained glass', hint: 'Coloured light in a dark church', group: 'Materials', backdrop: 'stained' },
   // The look until 0.4. Its id stays, as theme files are based on it, and people may have picked it.
-  { id: 'alcova', name: 'Petrol and lilac', hint: 'Deep petrol with soft lilac', cards: 'over', backdrop: 'pavilion' },
-  { id: 'midnight', name: 'Midnight', hint: 'True black, made for OLED screens', cards: 'over', backdrop: 'crescent' },
-  { id: 'nightfall', name: 'Nightfall', hint: 'Dusky blue-grey, after Tokyo Night', cards: 'over', backdrop: 'cloudsea' },
-  { id: 'onyx', name: 'Onyx', hint: 'Cool slate grey, after One Dark', cards: 'list', backdrop: 'onyx' },
-  { id: 'lapis', name: 'Lapis', hint: 'Royal blue with touches of gold', cards: 'over', backdrop: 'lapis' },
-  { id: 'lagoon', name: 'Lagoon', hint: 'Dark water and bright turquoise', cards: 'glass', backdrop: 'shallows' },
-  { id: 'sprout', name: 'Sprout', hint: 'Slate with fresh green', cards: 'below', backdrop: 'thicket' },
-  { id: 'forest', name: 'Forest', hint: 'Deep woodland green and moss', cards: 'below', backdrop: 'woods' },
-  { id: 'copper', name: 'Copper', hint: 'Warm brown, copper and patina', cards: 'below', backdrop: 'patina' },
-  { id: 'ember', name: 'Ember', hint: 'Near black with glowing orange', cards: 'below', backdrop: 'volcano' },
-  { id: 'hearth', name: 'Hearth', hint: 'Earthy and warm, after Gruvbox', cards: 'below', backdrop: 'coals' },
-  { id: 'amber', name: 'Amber', hint: 'Slate blue with golden light, after Ayu', cards: 'below', backdrop: 'sands' },
-  { id: 'egypt', name: 'Egypt', hint: 'Sand, gold and Egyptian blue', cards: 'over', backdrop: 'giza' },
-  { id: 'nucleus', name: 'Nucleus', hint: 'Blue glow around a warm core', cards: 'glass', backdrop: 'nucleus' },
-  { id: 'ireland', name: 'Ireland', hint: 'Wet grass, slate sky and grey sea', cards: 'below', backdrop: 'coast' },
-  { id: 'iceland', name: 'Iceland', hint: 'Black ash, yellow grass and ice', cards: 'below', backdrop: 'ash' },
-  { id: 'abyss', name: 'Deep sea', hint: 'A whale where the light ends', cards: 'glass', backdrop: 'whale' },
-  { id: 'reef', name: 'Coral reef', hint: 'Warm coral in turquoise water', cards: 'glass', backdrop: 'reef' },
-  { id: 'kyoto', name: 'Kyoto', hint: 'Ink blue and vermilion in the mist', cards: 'over', backdrop: 'torii' },
-  { id: 'deco', name: 'Art deco', hint: 'Black, brass and emerald', cards: 'over', backdrop: 'spire' },
-  { id: 'stained', name: 'Stained glass', hint: 'Coloured light in a dark church', cards: 'glass', backdrop: 'stained' },
-  { id: 'library', name: 'Library', hint: 'Dark wood and a green lamp', cards: 'list', backdrop: 'library' },
-  { id: 'garnet', name: 'Garnet', hint: 'Dark wine and ruby red', cards: 'over', backdrop: 'peak' },
-  { id: 'blossom', name: 'Blossom', hint: 'Dusky plum and cherry pink', cards: 'glass', backdrop: 'cherry' },
-  { id: 'sorbet', name: 'Sorbet', hint: 'Peach, mint and lilac pastels', cards: 'glass', backdrop: 'cloudbanks' },
-  { id: 'neon', name: 'Night drive', hint: 'City lights in pink and cyan', cards: 'glass', backdrop: 'city' },
-  { id: 'outrun', name: 'Outrun', hint: 'A purple sunset from the 80s', cards: 'glass', backdrop: 'synthwave' },
-  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Rich purple and bright yellow', cards: 'glass', backdrop: 'ringed' },
-  { id: 'monolith', name: 'Monolith', hint: 'Olive grey and hot pink, after Monokai', cards: 'list', backdrop: 'slab' },
-  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and a hint of paper', cards: 'list', backdrop: 'ink' },
-  { id: 'contrast', name: 'High contrast', hint: 'The strongest colours, easiest to read', cards: 'below' },
+  { id: 'alcova', name: 'Petrol and lilac', hint: 'Deep petrol with soft lilac', group: 'Simple', backdrop: 'pavilion' },
+  { id: 'sorbet', name: 'Sorbet', hint: 'Peach, mint and lilac pastels', group: 'Simple', backdrop: 'cloudbanks' },
+  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and a hint of paper', group: 'Simple', backdrop: 'ink' },
+  { id: 'contrast', name: 'High contrast', hint: 'The strongest colours, easiest to read', group: 'Simple' },
 ] as const
 
 export type Theme = (typeof THEMES)[number]['id']
+/** The headings they are listed under, in this order. */
+export const GROUPS = [...new Set(THEMES.map(t => t.group))]
 
-/** How scene cards are laid out: a choice of its own, apart from colours. "theme" follows the theme's suggestion. */
+/** How scene cards are laid out: a choice of its own, that no theme changes. The first is used until another is picked. */
 export const CARDS = [
-  { id: 'theme', name: "Theme's choice" }, { id: 'below', name: 'Text below' }, { id: 'over', name: 'On the picture' },
-  { id: 'glass', name: 'Glass label' }, { id: 'big', name: 'Big first' }, { id: 'list', name: 'List' },
+  { id: 'over', name: 'On the picture' }, { id: 'below', name: 'Text below' }, { id: 'glass', name: 'Glass label' }, { id: 'big', name: 'Big first' }, { id: 'list', name: 'List' },
 ] as const
 export type Cards = (typeof CARDS)[number]['id']
-/** The layout in use: the one chosen, or the one the theme suggests. Your own theme may name one (own); else its base's. */
-export function cards(stored: string | null | undefined, theme: Theme, own?: Exclude<Cards, 'theme'>): Exclude<Cards, 'theme'> {
-  const c = CARDS.find(x => x.id === stored)?.id ?? 'theme'
-  return c === 'theme' ? own ?? THEMES.find(x => x.id === theme)!.cards : c
-}
+/** The layout in use. Up to 0.4 a theme could decide it: who left it to that keeps the one they had (before). */
+export const cards = (stored?: string | null, before?: string | null): Cards => [stored, before].flatMap(c => CARDS.find(x => x.id === c)?.id ?? [])[0] ?? CARDS[0].id
 /** What is drawn behind the page, also a choice of its own. "theme" is what the theme has: one it names, or its own glow, grid or grain. */
 export const BACKDROPS = [
   { id: 'theme', name: "Theme's choice" }, { id: 'plain', name: 'Plain' },

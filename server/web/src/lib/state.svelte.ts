@@ -23,8 +23,8 @@ class Device {
   customId = $state<string | null>(null)
   /** Working a file out asks the page for its base's colours, so it is done once for each. */
   #worked = new Map<string, ReturnType<typeof check>>()
-  /** How scene cards are laid out; "theme" is the theme's suggestion. */
-  cards = $state<Cards>('theme')
+  /** How scene cards are laid out. */
+  cards = $state<Cards>('over')
   /** How big cards are in lists, apart from how they are laid out. */
   /** What is drawn behind the page; "theme" is what the theme has. */
   backdrop = $state<Backdrop>('theme')
@@ -57,11 +57,11 @@ class Device {
     this.portraits = ['always', 'hover', 'never'].includes(s.portraits) ? s.portraits : less ? 'never' : 'hover'
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
     root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.theme = this.theme
-    this.cards = (s.cards ?? 'theme') as Cards
+    // first.js can't tell which are known, so what it reads is always one that is.
+    this.cards = cards(s.cards, s.cardsNow); if (s.cards !== this.cards) s.cards = this.cards
+    s.removeItem('cardsNow'); root.dataset.cards = this.cards
     // Until one is chosen, phones get large cards and bigger screens medium ones.
     this.size = ['small', 'medium', 'large'].includes(s.size) ? s.size : matchMedia('(max-width:760px)').matches ? 'large' : 'medium'; root.dataset.size = this.size
-    // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
-    const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now
     this.backdrop = backdrop(s.backdrop, 'alcova') === s.backdrop ? s.backdrop : 'theme'
     const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop, !this.dark); this.behind = behind; this.tune = this.backdrop === 'theme' ? own?.tune ?? {} : unpackTunes(s.tunes)[behind] ?? {}; root.dataset.bg = this.trying?.behind ?? behind; if (s.bgNow !== behind) s.bgNow = behind
     root.dataset.pics = this.sfwPics
