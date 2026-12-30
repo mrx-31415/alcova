@@ -27,7 +27,7 @@ const MOST: usize = 40;
 const MOST_FILE: u64 = 256 << 10;
 const MOST_BYTES: usize = 1 << 20;
 /// How deep a description of a value goes.
-const DEEPEST: usize = 8;
+const DEEPEST: usize = 12;
 /// Questions a program gets at once. The rest wait.
 const AT_ONCE: usize = 8;
 /// An answer that takes longer is no use to a page.

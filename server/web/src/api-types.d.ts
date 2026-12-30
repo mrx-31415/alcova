@@ -6725,6 +6725,11 @@ export interface components {
              */
             new?: string | null;
             /**
+             * @description Where each has a few words about it, to show beside its name
+             * @example note
+             */
+            note?: string | null;
+            /**
              * @description Where each says what it is under, by id
              * @example parents
              */
@@ -7495,6 +7500,11 @@ export interface components {
             /** @description Goes with `next` only. Another value means other pictures */
             next_with: Record<string, never>;
             start?: components["schemas"]["ReviewStart"] | null;
+            /**
+             * @description Where `choices`, `save`, `skip` and `undo` say how far it is
+             * @example tally
+             */
+            tally?: string | null;
             /** @description Something has to be chosen above first */
             waits: boolean;
             /** @description Goes with every request but `undo` */

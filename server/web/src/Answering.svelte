@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api } from './lib/api'
-  import { time } from './lib/format'
-  import { again, fresh, groupsOf, inputOf, left, lit, picture, pressed, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type View } from './lib/answering'
+  import { num, time } from './lib/format'
+  import { again, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type Tally, type View } from './lib/answering'
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import { byId, load } from './lib/tags.svelte'
@@ -23,8 +23,15 @@
   const start = $derived(block.start), first = (m: string) => !!start?.first.includes(m), soon = (m: string) => !!start?.soon?.includes(m)
   let how = $state(''), hints = $state.raw<number[]>([]), own = $state.raw<number[] | undefined>(), picking = $state(false), better = $state(false)
   const item = $derived(queue[0]), now = $derived(item?.views[view]), src = $derived(now ? picture(now) : ''), ready = $derived(!!now && seen === src)
-  // They come with the picture, so they stay where they are while it is looked at.
-  const likely = $derived(now?.likely ?? []), on1 = $derived(lit(likely, says))
+  // They come with the picture, so they stay where they are while it is looked at. One that is likely in the next too keeps its place there.
+  let places: string[] = []
+  const likely = $derived.by(() => { const l = placed(places, now?.likely ?? []); if (l.length) places = l.map(keyOf); return l }), shown = $derived(likely.some(p => p.pictures?.length))
+  // Their pictures come after the one to judge.
+  let begun = $state(false)
+  $effect(() => { if (ready) begun = true })
+  let tally = $state.raw<Tally | undefined>()
+  const told = (r: Record<string, unknown>) => { const t = block.tally ? (r[block.tally] as Tally | undefined) : undefined; if (t) tally = t }
+  const on1 = $derived(lit(likely, says))
   // A long list stays folded where the likely ones are, and is searched by name. It stays open for the next picture.
   const LONG = 24, count = $derived(groups.reduce((n, g) => n + g.choices.length, 0)), long = $derived(count > LONG)
   let unfolded = $state(false), typed = $state('')
@@ -43,10 +50,10 @@
   async function begin() {
     const was = about; run++
     how = ''; hints = []; own = undefined; picking = better = false
-    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined
+    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; places = []; tally = undefined; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined
     if (block.waits) return
     fill()
-    try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (was === about) { groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (was === about) wrong = (e as Error).message }
+    try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (was === about) { told(c); groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (was === about) wrong = (e as Error).message }
   }
   /** Looks under these tags instead. What waited came from other ones. */
   function look(tags: number[]) { run++; own = tags; picking = loading = ended = better = false; queue = []; says = {}; view = 0; wrong = ''; checking = undefined; fill() }
@@ -92,7 +99,7 @@
     sending = true; stuck = ''
     while (jobs.length) {
       const j = jobs[0]
-      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); if (j.about === about) done = [...done.slice(-49), { receipt: r.receipt, job: j }]; jobs = jobs.slice(1); remember(); if (j.about === about && first(how) && Object.values(j.says).includes('yes')) { better = true; ended = false; fill() } }
+      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); if (j.about === about) { told(r); done = [...done.slice(-49), { receipt: r.receipt, job: j }] } jobs = jobs.slice(1); remember(); if (j.about === about && first(how) && Object.values(j.says).includes('yes')) { better = true; ended = false; fill() } }
       catch (e) {
         if (again(e)) { stuck = (e as Error).message; break }
         jobs = jobs.slice(1); remember(); wrong = `Not saved: ${(e as Error).message}`; if (j.about === about) back(j)
@@ -106,7 +113,7 @@
     const last = done.at(-1)
     if (!block.ask.undo || !last?.receipt || jobs.length || undoing) return
     undoing = true; wrong = ''; const was = about
-    try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); if (was === about) { done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } } catch (e) { if (was === about) wrong = (e as Error).message } finally { undoing = false }
+    try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); if (was === about) { told(r); done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } } catch (e) { if (was === about) wrong = (e as Error).message } finally { undoing = false }
   }
   const skip = () => { if (block.ask.skip) give(block.ask.skip); else on() }
   /** With something chosen already, a set is added to it. Else it is the whole answer. */
@@ -141,9 +148,10 @@
       {#if had.length}<p class="had">You said before: {had.map(([k, v]) => `${nameOf(k)}: ${spoken(v).toLowerCase()}`).join(', ')}</p>{/if}
     </section>
     <section class="say" aria-label="Your answer">
+      {#if tally}<div class="tally1" role="group" aria-label="How far it is">{#each tally.counts as c (c.name)}<span><small>{c.name}</small> <b>{num(c.n)}{#if c.of}{' '}<small>of {num(c.of)}</small>{/if}</b>{#if c.of}<i class="meter" aria-hidden="true"><i style:width="{Math.min(100, (c.n / c.of) * 100)}%"></i></i>{/if}</span>{/each}{#if tally.say}<p>{tally.say}</p>{/if}</div>{/if}
       {#if packs.length}<div class="packs" role="group" aria-label={said.length ? 'Add to your answer' : 'Answer with one tap'}>{#each packs as p, i (i)}<button class="do" disabled={!ready} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{p.name}{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}</button>{/each}</div>{/if}
       {#if likely.length}<h3 id="likely1">Probably in this picture</h3>
-        <div class="choices" role="group" aria-labelledby="likely1">{#each likely as p, i (i)}<button aria-pressed={on1[i]} onclick={() => (says = pressed(likely, says, i))}>{p.name}{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
+        <div class="choices" class:cards1={shown} role="group" aria-labelledby="likely1">{#each likely as p, i (keyOf(p))}{@const f = p.pictures?.[0]}<button aria-pressed={on1[i]} onclick={() => (says = pressed(likely, says, i))}>{#if shown}<span class="pic">{#if f && begun}<img src="/api/v1/scenes/{f.scene}/frame?at={f.at}&exact=true" alt="" />{/if}</span>{/if}<span class="nm">{p.name}</span>{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
         {#if long}<button class="fold1" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>All {count} choices<Icon name="down" /></button>{:else if groups.length}<h3>Everything else</h3>{/if}{/if}
       {#if groups.length && (unfolded || !long || !likely.length)}
         {#if long}<input class="seek1" type="text" bind:value={typed} aria-label="Find a choice" placeholder="Find by name" autocomplete="off" maxlength="100" />{/if}
@@ -174,6 +182,9 @@
   .had { color: var(--dim); font-size: 14px; } .so { margin-top: 14px; }
   .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; } .packs .do { min-height: 48px; white-space: normal; } kbd { display: none; margin-left: 8px; color: var(--dim); font: inherit; font-size: 13px; }
   .say h3 { margin-top: 4px; color: var(--dim); font-weight: 600; font-size: 14px; } .choices [aria-pressed=true] kbd { color: inherit; }
+  .tally1 { display: flex; flex-wrap: wrap; gap: 6px 14px; } .tally1 > span { display: grid; flex: 1 1 64px; gap: 2px; align-content: start; } .tally1 small { color: var(--dim); font-weight: 400; font-size: 13px; } .tally1 b { font-variant-numeric: tabular-nums; white-space: nowrap; } .tally1 .meter { height: 4px; } .tally1 p { flex: 1 0 100%; margin: 0; color: var(--dim); font-size: 14px; }
+  .choices.cards1 { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); } .choices.cards1 button { position: relative; display: grid; grid-template-rows: auto 1fr; gap: 0; padding: 0; overflow: hidden; font-size: 14px; line-height: 1.25; text-align: left; } .choices.cards1 .pic { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--line); } .choices.cards1 img { display: block; width: 100%; height: 100%; object-fit: cover; } .choices.cards1 .nm { align-self: center; padding: 6px 8px; overflow-wrap: anywhere; }
+  .choices.cards1 [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); } .choices.cards1 kbd { position: absolute; top: 4px; right: 4px; min-width: 20px; margin: 0; padding: 1px 5px; border-radius: 6px; background: rgb(0 0 0 / .6); color: #fff !important; text-align: center; }
   .fold1 { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; } .fold1 :global(svg) { width: 18px; height: 18px; } .fold1[aria-expanded=true] :global(svg) { rotate: 180deg; }
   .seek1 { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--dim); font-weight: 600; } .tabs [aria-pressed=true] { background: var(--up); color: var(--ink); } .tabs b { margin-left: 6px; color: var(--accent); }

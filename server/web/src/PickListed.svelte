@@ -16,6 +16,7 @@
   load().catch(failed)
   $effect(() => { if (!open) return; box?.showModal(); if (matchMedia('(pointer: fine)').matches) field?.focus() })
   const tags = $derived(byId()), all = $derived(named(items ?? [], tags)), linked = $derived(byTag(all)), mine = $derived(leaves(all, tags)), same = $derived(link ? pairs(all.filter(i => !i.alone), store.all?.tags ?? []) : [])
+  const notes = $derived(new Map((items ?? []).map(i => [i.id, i.note ?? ''])))
   const one = $derived(all.find(i => i.id === now)), its = $derived(one?.tag == null ? undefined : tags.get(one.tag))
   const q = $derived(typed.trim().toLowerCase()), byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name), full = (t: Tag) => [pathOf(t.id, tags), t.name].filter(Boolean).join(' › ')
   const how = $derived({ narrowed: !!q, open: opened, order: byName })
@@ -99,7 +100,7 @@
           <div class="seg" role="group" aria-label="Choose from">{#each [['yours', `In the list ${num(all.length)}`], ['tags', 'All tags']] as const as [k, n] (k)}<button type="button" aria-pressed={view === k} onclick={() => (view = k)}>{n}</button>{/each}</div>
         {/if}
         {#if q || view === 'yours'}{#if q && yours.length}<h3>In the list</h3>{/if}
-          <div class="tree" role="tree" aria-label="In the list">{#each yours as r (r.key)}{@render row(r, '', r.t!.id === now, () => run(() => choose(r.t!.id)))}{/each}</div>
+          <div class="tree" role="tree" aria-label="In the list">{#each yours as r (r.key)}{@render row(r, notes.get(String(r.t!.id)) ?? '', r.t!.id === now, () => run(() => choose(r.t!.id)))}{/each}</div>
           {#if !q && !all.length}<p class="hint2">Nothing yet. Choose one of your tags, or type a name of your own.</p>{/if}{/if}
         {#if q && add && !known}<div class="acts">{#if !taken(typed)}<button type="button" class="do main new" disabled={busy} onclick={() => makeBoth(typed.trim())}><Icon name="plus" />Add “{typed.trim()}” as a new tag</button>{/if}<button type="button" class="do new" disabled={busy} onclick={() => make(typed.trim())}>Add only here, without a tag</button></div>{/if}
         {#if q || view === 'tags'}{#if q}<h3>Tags</h3>{/if}{@render tagRows()}{/if}

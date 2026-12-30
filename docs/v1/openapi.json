@@ -19691,6 +19691,14 @@
             "description": "The request that adds one, with `request` and what it is called under `name`",
             "example": "save-class"
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has a few words about it, to show beside its name",
+            "example": "note"
+          },
           "parents": {
             "type": [
               "string",
@@ -21862,6 +21870,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "tally": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where `choices`, `save`, `skip` and `undo` say how far it is",
+                "example": "tally"
               },
               "waits": {
                 "type": "boolean",
