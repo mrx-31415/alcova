@@ -28,7 +28,7 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = DoubleWhy)]
-enum Alike { /** Tied to the same entry at a database */ Entry, /** A name they share, and the same day of birth */ Birthday, /** The same full name, and of one the day of birth isn't known */ Name }
+enum Alike { /** Tied to the same entry at a database */ Entry, /** The same name, or the full name of one as another name of the other, and the same day of birth */ Birthday, /** The same full name, and of one the day of birth isn't known */ Name }
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct Which { #[serde(default)] offset: usize, /** At most 100 */ #[serde(default = "twenty")] #[param(default = 20)] limit: usize }
@@ -68,29 +68,39 @@ fn everyone(a: &App, c: &Connection, who: &Who) -> Result<HashMap<i64, Someone>>
 /// Every likely pair, the lower number first, with what speaks for it.
 fn pairs(c: &Connection, all: &HashMap<i64, Someone>) -> Result<BTreeMap<(i64, i64), Alike>> {
     let mut out: BTreeMap<(i64, i64), Alike> = BTreeMap::new();
-    let mut add = |ids: &BTreeSet<i64>, why: Alike| for x in ids { for y in ids.range(x + 1..) { out.entry((*x, *y)).and_modify(|w| *w = why.min(*w)).or_insert(why); } };
+    let mut add = |x: i64, y: i64, why: Alike| { out.entry((x.min(y), x.max(y))).and_modify(|w| *w = why.min(*w)).or_insert(why); };
     let mut entries: HashMap<(String, String), BTreeSet<i64>> = HashMap::new();
-    let mut tied: HashMap<i64, HashSet<String>> = HashMap::new();
-    for r in c.prepare_cached("SELECT item,service,id FROM external_ids WHERE kind='performer'")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?)))? {
+    let mut tied: HashMap<i64, HashMap<String, HashSet<String>>> = HashMap::new();
+    for r in c.prepare_cached("SELECT item,service,id FROM external_ids WHERE kind='performer'")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))? {
         let (i, s, id) = r?;
         if !all.contains_key(&i) { continue; }
-        tied.entry(i).or_default().insert(s.clone());
+        tied.entry(i).or_default().entry(s.clone()).or_default().insert(id.clone());
         entries.entry((s, id)).or_default().insert(i);
     }
-    for ids in entries.values() { add(ids, Alike::Entry); }
-    // One born on the very same day whose name is another name of the other is them as well.
-    let mut born: HashMap<(String, &str), BTreeSet<i64>> = HashMap::new();
-    let other = c.prepare_cached("SELECT item,alias FROM aliases WHERE kind='performer'")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    for (i, n) in all.iter().map(|(i, p)| (*i, &p.name)).chain(other.iter().map(|(i, n)| (*i, n))) {
-        if let Some(b) = all.get(&i).and_then(|p| p.born.as_deref()).filter(|b| b.len() == 10) { born.entry((n.to_lowercase(), b)).or_default().insert(i); }
-    }
-    for ids in born.values() { add(ids, Alike::Birthday); }
-    // Many share a first name. And a database that has both under a page of their own says they are two.
+    // A database that has both, and each under a page of their own, says they are two.
+    let two = |x: &i64, y: &i64| tied.get(x).zip(tied.get(y)).is_some_and(|(x, y)| x.iter().any(|(s, ids)| y.get(s).is_some_and(|o| ids.is_disjoint(o))));
+    let born = |i: &i64| all[i].born.as_deref().filter(|b| b.len() == 10);
+    let each = |ids: &BTreeSet<i64>| -> Vec<(i64, i64)> { ids.iter().flat_map(|x| ids.range(x + 1..).map(|y| (*x, *y))).collect() };
+    for ids in entries.values() { for (x, y) in each(ids) {
+        // One of the two is tied to the wrong entry, when everything else says they are two.
+        if !(two(&x, &y) && born(&x).zip(born(&y)).is_some_and(|(x, y)| x != y)) { add(x, y, Alike::Entry); }
+    } }
     let mut named: HashMap<String, BTreeSet<i64>> = HashMap::new();
-    for (i, p) in all { if p.name.trim().contains(' ') { named.entry(p.name.to_lowercase()).or_default().insert(*i); } }
-    for ids in named.values() { for x in ids { for y in ids.range(x + 1..) {
-        if (all[x].born.is_none() || all[y].born.is_none()) && !tied.get(x).zip(tied.get(y)).is_some_and(|(x, y)| !x.is_disjoint(y)) { add(&BTreeSet::from([*x, *y]), Alike::Name); }
-    } } }
+    for (i, p) in all { named.entry(p.name.trim().to_lowercase()).or_default().insert(*i); }
+    for (name, ids) in &named { for (x, y) in each(ids) {
+        // A database can have one person twice, so the very same name and day are enough.
+        if let Some((a, b)) = born(&x).zip(born(&y)) { if a == b { add(x, y, Alike::Birthday); } }
+        // Many share a first name.
+        else if name.contains(' ') && (all[&x].born.is_none() || all[&y].born.is_none()) && !two(&x, &y) { add(x, y, Alike::Name); }
+    } }
+    // The full name of one is another name of the other. What is another name of both says nothing: a first name, or one
+    // that sisters go by as two.
+    for r in c.prepare_cached("SELECT item,alias FROM aliases WHERE kind='performer'")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+        let (x, name) = r?;
+        let name = name.trim().to_lowercase();
+        if !name.contains(' ') || !all.contains_key(&x) { continue; }
+        for y in named.get(&name).into_iter().flatten().filter(|y| **y != x) { if born(&x).is_some() && born(&x) == born(y) && !two(&x, y) { add(x, *y, Alike::Birthday); } }
+    }
     Ok(out)
 }
 fn pair(all: &HashMap<i64, Someone>, x: i64, y: i64) -> (One, One) { let (x, y) = (x.min(y), x.max(y)); ((x, all[&x].made), (y, all[&y].made)) }
@@ -105,7 +115,7 @@ fn person(c: &Connection, id: i64, scenes: u64) -> Result<DoublePerson> {
 
 /// Performers who are probably here twice
 ///
-/// By an entry at a database both are tied to, or by a name and the day of birth. Nothing is changed.
+/// By an entry at a database both are tied to, or by the full name and the day of birth. Nothing is changed.
 #[utoipa::path(get, path = "/performers/doubles", tag = "Performers", params(Which), responses((status = 200, body = Doubles)))]
 async fn doubles(State(a): S, who: Who, Query(w): Query<Which>) -> R<Json<Doubles>> {
     who.must_edit()?;

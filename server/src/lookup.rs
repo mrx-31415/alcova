@@ -128,10 +128,11 @@ pub fn whom(c: &Connection, service: &str, p: &PersonFound, leave: &[Gender]) ->
         _ => Whom::Unclear(like.into_iter().map(|x| x.0).collect()),
     })
 }
-/// Those here with this name, or it as another name, who were born on the very same day.
+/// Those here with this very name who were born on the very same day. Another name isn't enough: sisters born together
+/// can have each other's, or one they go by as two.
 fn twins(c: &Connection, p: &PersonFound) -> Result<Vec<i64>> {
     let Some(born) = p.birthdate.as_deref().filter(|b| b.len() == 10) else { return Ok(vec![]) };
-    Ok(c.prepare_cached("SELECT id FROM performers WHERE birthdate=?2 AND (name=?1 OR id IN (SELECT item FROM aliases WHERE kind='performer' AND alias=?1)) ORDER BY id LIMIT 6")?.query_map([&p.name, born], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(c.prepare_cached("SELECT id FROM performers WHERE birthdate=?2 AND name=?1 ORDER BY id LIMIT 6")?.query_map([&p.name, born], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 /// The studio or tag here that a service means.
 pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Option<i64>> {

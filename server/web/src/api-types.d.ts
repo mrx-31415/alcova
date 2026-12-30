@@ -1357,7 +1357,7 @@ export interface paths {
         };
         /**
          * Performers who are probably here twice
-         * @description By an entry at a database both are tied to, or by a name and the day of birth. Nothing is changed.
+         * @description By an entry at a database both are tied to, or by the full name and the day of birth. Nothing is changed.
          */
         get: operations["doubles"];
         put?: never;

@@ -2273,6 +2273,17 @@ async fn likely_doubles_are_found_and_can_be_left_alone() {
     // Two people a database has under a page of their own aren't one for having the same name.
     set("INSERT INTO external_ids(kind,item,service,id) VALUES('performer',3,'https://box.example/graphql','n'),('performer',4,'https://box.example/graphql','m')");
     assert_eq!(pairs(&one, "").await.1, 4);
+    // Nor are those who only share another name, as sisters who go by one, or who have each other's name but a page each.
+    set("INSERT INTO performers(id,name,birthdate,created_at,updated_at) VALUES(101,'Una Twin','1990-01-01',0,0),(102,'Ida Twin','1990-01-01',0,0),(103,'Oda','1980-01-01',0,0),(104,'Eva Rowe','1981-01-01',0,0); INSERT INTO scene_performers VALUES(6,101),(6,102),(7,103),(7,104);
+        INSERT INTO aliases VALUES('performer',101,'The Twins'),('performer',102,'The Twins'),('performer',101,'Ida Twin');
+        INSERT INTO external_ids(kind,item,service,id) VALUES('performer',101,'https://box.example/graphql','t1'),('performer',102,'https://box.example/graphql','t2')");
+    assert_eq!(pairs(&one, "").await.1, 4);
+    // An entry both are tied to is a slip, when another database has a page for each and they were born on other days.
+    set("INSERT INTO external_ids(kind,item,service,id) VALUES('performer',103,'https://box.example/graphql','same'),('performer',104,'https://box.example/graphql','same'),('performer',103,'https://other.example/graphql','a'),('performer',104,'https://other.example/graphql','b')");
+    assert_eq!(pairs(&one, "").await.1, 4);
+    set("UPDATE performers SET birthdate=NULL WHERE id=104");
+    assert_eq!(pairs(&one, "").await.1, 5);
+    set("DELETE FROM performers WHERE id>100");
     let leave = async |who: &Client<'_>, b: Value| who.ask("POST", "/performers/doubles/leave", Some(b)).await.status;
     for p in [[2, 1], [1, 11]] { assert_eq!(leave(&one, json!({"performers": p, "leave": true})).await, StatusCode::NO_CONTENT); }
     let (got, total, left) = pairs(&one, "").await;

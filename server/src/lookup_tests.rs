@@ -229,6 +229,9 @@ async fn a_person_decides_what_is_unclear() {
     let born = |id: &str, name: &str, day: &str| crate::services::PersonFound { birthdate: Some(day.into()), ..found(id, name, "FEMALE") };
     t.sql("UPDATE performers SET birthdate='1990-05-10' WHERE id=2");
     assert_eq!((whom(&born("p9", "Cleo", "1990-05-10"), &[]), whom(&born("p9", "Cleo", "1990"), &[]), whom(&born("p9", "Cleo", "1991-05-10"), &[]), whom(&born("p9", "Cleo Fern", "1990-05-10"), &[])), (Unclear(vec![2]), New, New, New));
+    t.sql("INSERT INTO aliases VALUES('performer',2,'Cleo Fern')");
+    assert_eq!(whom(&born("p9", "Cleo Fern", "1990-05-10"), &[]), New, "a sister whose name is another name of someone here");
+    t.sql("DELETE FROM aliases WHERE item=2 AND alias='Cleo Fern'");
     let men = [Gender::Male, Gender::NonBinary];
     assert_eq!((whom(&found("m", "Some Man", "MALE"), &men), whom(&found("m", "Some One", "NON_BINARY"), &men), whom(&found("m", "Some Man", "MALE"), &[]), whom(&found("a", "Ada Birch", "FEMALE"), &[Gender::Female]), whom(&found("p4", "Someone", "FEMALE"), &[Gender::Female])), (Left, Left, New, Left, Left), "also someone who is here already");
 
