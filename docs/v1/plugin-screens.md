@@ -301,6 +301,52 @@ With `compare` in `ask`, someone can also tell apart two things that look alike,
 
 The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
 
+With `pair` in `ask`, someone can say which of two things that get mixed up is in a few pictures, for the plugin to learn from: `"pair": {"list": "pairs", "start": "pair", "next": "pair-next",
+"answer": "pair-answer", "undo": "pair-undo", "result": "pair-result"}`. It belongs to what `with` says, not to a run.
+
+| Request | Takes | Gives |
+|---|---|---|
+| `list` | `with` | `round`: the newest or null, `peers`: the others it can be about, with `class` and `name`, and `more`: whether another round with the same one makes sense |
+| `start` | `with`, `request`, `peer` | A round: `round`, `peer`, `done`, `total` and `state`: `open` or `done`. One that isn't done is given again |
+| `next` | `round` | `items`, as in an exam |
+| `answer` | `request`, `round`, `item` and `answer`: `target`, `peer`, `both`, `neither` or `unsure` | The round |
+| `undo` | `request`, `round`, `done` | The round. The last answer can be taken back too |
+| `result` | `round` | How often each was said, by those five words |
+
+An answer is one about each of the two: `target` is yes to the first and no to the other. Only pictures the plugin may learn from belong here, none of an exam.
+
+`list` of the exam can give `unchanged`: an exam was about just what the plugin would learn from now. The page then says that new answers help more than another exam, and still allows it.
+
+### Scenes for a tag
+
+`suggest` is for a plugin that finds scenes for a tag, for someone to say about each whether it gets it. It is alone on a page of the shape `review`:
+
+```json
+{"block": "suggest", "key": "kind", "with": {"kind": "$kind"},
+  "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo", "added": "find-added", "more": "find-more"}}
+```
+
+| Request | Takes | Gives |
+|---|---|---|
+| `list` | `with` | `tag`: the tag's id, `find`: the newest one or nothing, and `why` nothing can begin: `ok`, `tag`, `exam`, `definition`, `index` or `model` |
+| `start` | `with`, `request` | A find |
+| `step` | `request`, `find` | The find, a little further. Alcova asks for the next step until it is `ready`, `blocked` or `cancelled`, also when the page is closed |
+| `stop` | `request`, `find` | The find |
+| `next` | `find`, `later`, `limit`, and `after` from the time before | `items`, each with `item`, `revision`, `scene` and `at`, `after` when there are more, and `counts` |
+| `decide` | `request`, `find`, `item`, `revision`, `answer`: `added`, `rejected` or `later` | `item`, its new `revision`, and `counts` |
+| `undo` | `request`, `find`, `item`, `revision` | The same. It can be suggested again |
+| `added` | `find`, `limit`, and `after` | Optional. `items` that got the tag, for a second look, and `after` |
+| `more` | `request`, `find` | Optional. A find that looks for more. What was said stays |
+
+- A find has `find`, `tag`, `state`, `done`, `total`, `note` and `counts`: `open`, `later`, `added`, `rejected` and `gone`. The states before it ends are `rank` and `check`. The page shows what there is while it goes on.
+- **The plugin only suggests.** The page puts the tag on with `PATCH /scenes/{id}` and `add_tags`, as the change of whoever pressed the button, so the plugin needs no permission for it and it can be undone. It tells
+  the plugin after that. Undo is the other way round. A scene whose tags were changed since keeps them, and the page says so.
+- The page leaves out scenes that have the tag by now, and says nothing of how sure the plugin is.
+- Each tag right below the one it is for has a button as well, at most four and the most used first: whoever sees a red kite needn't settle for a kite. A press adds only the tag on the button. For the plugin all are `added`.
+- With `added`, someone can look again at what got the tag and say which kind it is. The first tag stays, and the plugin isn't told.
+- With `more`, a find says in `more` whether it can go on after all were looked at. When that makes sense is for the plugin to say.
+- A rejection is about the suggestion. One picture can't show that something is nowhere in a video.
+
 ## How it works
 
 1. The page's description is a file beside the manifest. It is checked when the plugin is found.

@@ -2203,7 +2203,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open
+         * Go on with what a plugin learns, with choosing the pictures of its exam, or with looking for scenes, also when nobody has the page open
          * @description It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or
          *     when the plugin is asked to stop.
          */
@@ -3878,7 +3878,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, `suggestions` when it looks for scenes, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -4567,6 +4567,7 @@ export interface components {
             list: string;
             /** @description The next pictures of it */
             next: string;
+            pair?: components["schemas"]["PairRequests"] | null;
             result: string;
             /** @description Begins to learn */
             start: string;
@@ -5446,7 +5447,7 @@ export interface components {
             draw?: boolean;
             /**
              * Format: int64
-             * @description As the plugin gave it when it began
+             * @description As the plugin gave it when it began: a run, or what looks for scenes
              */
             run: number;
         };
@@ -6297,6 +6298,17 @@ export interface components {
          * @enum {string}
          */
         PageUnit: "count" | "share" | "date";
+        /** @description The requests for a short round of pictures about two things that get mixed up, whose answers count as those of the person for both. */
+        PairRequests: {
+            answer: string;
+            /** @description The newest round, which others it can be about, and whether there can be one more */
+            list: string;
+            next: string;
+            result: string;
+            /** @description Chooses the pictures, or gives the round that was begun */
+            start: string;
+            undo: string;
+        };
         Part: {
             name: string;
             note?: string | null;
@@ -7482,6 +7494,8 @@ export interface components {
          *     }
          */
         SceneEdit: {
+            /** @description Tags to put on it beside those it has, whatever someone else changed meanwhile */
+            add_tags?: number[];
             code?: string | null;
             /** @description Use the match's picture as the cover */
             cover_from_match?: boolean;
@@ -7697,6 +7711,22 @@ export interface components {
             ask: components["schemas"]["ExamRequests"];
             /** @enum {string} */
             block: "exam";
+            id: string;
+            /**
+             * @description How a choice's id is called
+             * @example class
+             */
+            key: string;
+            /** @description Nothing was chosen yet */
+            waits: boolean;
+            /** @description Goes with `list` and `start` */
+            with: {
+                [key: string]: string;
+            };
+        } | {
+            ask: components["schemas"]["SuggestRequests"];
+            /** @enum {string} */
+            block: "suggest";
             id: string;
             /**
              * @description How a choice's id is called
@@ -8507,6 +8537,28 @@ export interface components {
              * @description With those below it
              */
             scenes: number;
+        };
+        /**
+         * @description The requests of a plugin that finds scenes for a tag, for someone to say about each whether it gets the tag. The plugin only suggests: Alcova
+         *     puts the tag on as the change of whoever said so. docs/v1/plugin-screens.md says what each takes and gives.
+         */
+        SuggestRequests: {
+            /** @description Those that got the tag, for a second look at which of the tags below it fits */
+            added?: string | null;
+            /** @description Told after the tag was put on, or when it won't be */
+            decide: string;
+            /** @description How far it is, and which tag it is for */
+            list: string;
+            /** @description Looks for more after all were looked at. A find says in `more` whether it can */
+            more?: string | null;
+            /** @description The next scenes */
+            next: string;
+            /** @description Begins to look */
+            start: string;
+            /** @description Goes on for a moment */
+            step: string;
+            stop: string;
+            undo: string;
         };
         /**
          * @description Why a scene is in the list. Clients write the sentence, so it is in their language and links to the item.
@@ -14503,7 +14555,7 @@ export interface operations {
                     "application/json": components["schemas"]["GoesOn"];
                 };
             };
-            /** @description There is no such page with an exam, or its plugin is off */
+            /** @description There is no such page with an exam or suggestions, or its plugin is off */
             404: {
                 headers: {
                     [name: string]: unknown;

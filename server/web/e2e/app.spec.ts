@@ -4017,7 +4017,7 @@ test('a plugin’s review page: it says where it begins, looks under other tags,
   })
   await page.goto('/#/screen/sorter/sort'); await page.reload()
   const from = page.getByRole('group', { name: 'Look under these tags first' }), pack = (name: string) => page.getByRole('button', { name })
-  await whole(page.getByAltText(/^The scene at/));
+  await whole(page, false);
   await expect(page.getByText('Find one clear example')).toBeVisible(); await expect(page.getByText('Tagged scenes')).toBeVisible(); expect(next[0].tags).toBeUndefined()
   await press(from.getByRole('button', { name: 'Another tag' })); await page.getByLabel('A tag to look under').fill('windy'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/first-${info.project.name}.png` })
   await press(page.getByRole('button', { name: /^Windy days/ })); await expect.poll(() => next.at(-1)?.tags).toEqual([9001, 9002]); expect(next.at(-1)!.waiting).toEqual([])
@@ -4270,9 +4270,19 @@ async function listed(page: Page, project: string, tag: number | null = null) {
   const given = page.getByRole('region', { name: 'What was answered' }), shots = given.locator('.shot2'), undo = given.getByRole('button', { name: /^Undo/ }), one = page.getByRole('region', { name: 'Kites', exact: true }), about = one.getByLabel('What counts, and what doesn’t'), list = page.getByRole('region', { name: 'Things' }), rows = list.getByRole('link')
   return { press, sent, shot, given, shots, undo, one, about, list, rows, failing: () => (fail = true) }
 }
-/** Nothing of a picture is cut off: what someone is asked about may be at its edge. */
-const whole = (img: Locator) => expect.poll(() => img.evaluate(i => { const a = i.getBoundingClientRect(), b = i.parentElement!.getBoundingClientRect(); return a.height > 20 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1 && a.left >= b.left - 1 && a.right <= b.right + 1 })).toBe(true)
+/** Nothing of a picture is cut off or covered, also in a low window: what someone is asked about may be at its edge. Goes by the box the picture is in,
+ * so its shape there has to be its own as well. */
+async function whole(page: Page, low = true) {
+  const img = page.getByAltText(/^The scene at/), was = page.viewportSize()!, fits = () => expect.poll(() => img.evaluate((i: HTMLImageElement) => {
+    const a = i.getBoundingClientRect(), b = i.parentElement!.getBoundingClientRect()
+    return i.naturalWidth > 0 && getComputedStyle(i).objectFit === 'contain' && a.height > 20 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1 && a.left >= b.left - 1 && a.right <= b.right + 1
+      // Nor covered, by the buttons below or the menu above.
+      && [a.top + 4, a.bottom - 4].every(y => i.parentElement!.contains(document.elementFromPoint(a.left + a.width / 2, y)))
+  })).toBe(true)
+  await fits(); if (low) { await page.setViewportSize({ width: was.width, height: 520 }); await fits(); await page.setViewportSize(was); await fits() }
+}
 test('a plugin learns, and people say what is in pictures it never saw', async ({ page }, info) => {
+  test.slow() // Many steps: on a busy machine WebKit needs more than the usual time for all of them.
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
   const TOTAL = 4, STATES = ['sample', 'measure', 'label', 'fit', 'check', 'ready'], ask = { list: 'learned', start: 'learn', step: 'on', stop: 'halt', draw: 'draw', next: 'next', answer: 'answer', undo: 'undo', result: 'result' }
@@ -4312,12 +4322,73 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
   paused = false; await page.reload(); await expect(learning.getByRole('status')).toContainText('busy with other work', { timeout: 15000 }); await expect(learning.locator('[aria-current=step]')).toContainText('more pictures'); await shot('exam-learns')
   // Left and come back to: it goes on from there.
   wait = false; await page.reload(); await expect(page.getByRole('heading', { name: 'Ready for the exam' })).toBeVisible({ timeout: 20000 }); await shot('exam-ready')
-  await press(page.getByRole('button', { name: 'Start the exam' })); await expect(where).toHaveText('1 of 4', { timeout: 10000 }); expect(goes.at(-1)).toEqual({ run: 2, draw: true }); await expect(page.getByRole('heading', { name: 'Kites?' })).toBeVisible(); await expect(yes).toBeEnabled(); await expect(undo).toBeDisabled(); await whole(page.getByAltText(/^The scene at/)); await shot('exam-asks')
+  await press(page.getByRole('button', { name: 'Start the exam' })); await expect(where).toHaveText('1 of 4', { timeout: 10000 }); expect(goes.at(-1)).toEqual({ run: 2, draw: true }); await expect(page.getByRole('heading', { name: 'Kites?' })).toBeVisible(); await expect(yes).toBeEnabled(); await expect(undo).toBeDisabled(); await whole(page); await shot('exam-asks')
   await press(yes); await expect(where).toHaveText('2 of 4'); await expect(undo).toBeEnabled(); await press(undo); await expect(where).toHaveText('1 of 4'); await expect(yes).toBeEnabled()
   // An answer whose reply was lost is sent again, and counts once.
   lost = true; await page.waitForTimeout(400); await press(says.getByRole('button', { name: 'No' })); await expect(page.getByRole('alert')).toContainText('Trying again'); await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 })
   for (const n of [2, 3, 4]) { await expect(where).toHaveText(`${n} of 4`); await expect(yes).toBeEnabled(); await page.waitForTimeout(400); if (n === 3) await page.keyboard.press('u'); else await press(yes) }
   const result = page.getByRole('region', { name: 'Result' }); await expect(result.getByRole('heading')).toHaveText('Passed'); await expect(result).toContainText('right in 21 of 24 pictures'); await expect(result).toContainText('between 70% and 95%'); await expect(result).toContainText('sure about 312 of the videos'); expect(sent).toEqual(['yes', 'no', 'yes', 'unsure', 'yes']); await shot('exam-result')
+})
+
+test('a plugin suggests scenes for a tag, and only who looks at them puts it on', async ({ page }, info) => {
+  test.slow() // Many steps: on a busy machine WebKit needs more than the usual time for all of them.
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
+  const ask = { list: 'finds', start: 'find', step: 'on', stop: 'halt', next: 'next', decide: 'decide', undo: 'undo', added: 'added', more: 'more' }, headers = { origin: new URL(page.url()).origin }
+  // Real scenes, so the tag really goes on and comes off again.
+  const q = async (body: object) => (await (await page.request.post('/api/v1/scenes/query', { headers, data: body })).json()).items as { id: number; title: string }[]
+  // The clients share a library and run side by side, so each has a tag and scenes of its own.
+  const mine = ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(info.project.name), all = (await (await page.request.get('/api/v1/tags')).json()).tags as { id: number; name: string }[], tag = all[mine], kid = all[mine + 6]
+  // One of the others is right below it, as this page sees them.
+  await page.route('**/api/v1/tags', async route => { const r = await route.fetch(), d = await r.json(); await route.fulfill({ response: r, json: { ...d, tags: d.tags.map((t: { id: number }) => ({ ...t, parents: t.id === kid.id ? [tag.id] : [] })) } }) })
+  const ids = (await q({ filter: { not: { field: 'tags', op: 'any', value: [tag.id, kid.id] } }, sort: 'title', limit: 200 })).map(s => s.id).filter(i => i % 6 === mine).slice(0, 4); expect(ids).toHaveLength(4)
+  const has = async (id: number, t = tag) => ((await (await page.request.get(`/api/v1/scenes/${id}`)).json()).tags as { id: number }[]).some(x => x.id === t.id)
+  let state = '', why = 'exam', looked = 0, lost = false, more = false; const said = new Map<number, string>(), sent: string[] = [], words = new Set<string>(), goes: object[] = []
+  const counts = () => { const n = (w: string) => [...said.values()].filter(x => x === w).length; return { open: (state === 'rank' ? 0 : 4) - n('later') - n('added') - n('rejected'), later: n('later'), added: n('added'), rejected: n('rejected'), gone: 0 } }
+  const find = () => ({ find: 7, run: 4, tag: tag.id, state, done: 3, total: 9, note: 'ok', counts: counts(), more })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'find', name: 'Find scenes', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/find/learn', route => { goes.push(route.request().postDataJSON()); return route.fulfill({ json: { paused: false } }) })
+  await page.route('**/api/v1/screens/sorter/find/query', route => route.fulfill({ json: { id: 'find', name: 'Find scenes', about: '', by: 'Sorter', shape: 'review', values: { thing: 'kite' }, controls: [{ block: 'pick', id: 'controls.0', title: 'About', value: 'thing', from: { ask: 'things', list: 'things', id: 'thing', name: 'name' }, now: 'kite' }], main: [{ block: 'suggest', id: 'main.0', ask, key: 'thing', with: { thing: 'kite' }, waits: false }] } }))
+  await page.route('**/api/v1/scenes/*/frame?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#668"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), give = (json: object) => route.fulfill({ json })
+    if (name === 'things') return give({ things: [{ thing: 'kite', name: 'Kites' }] })
+    if (name === 'finds') { if (state === 'rank' && ++looked > 1) state = 'check'; else if (state === 'check') state = 'ready'; return give({ why, tag: tag.id, find: state ? find() : null }) }
+    if (name === 'find') { state = 'rank'; looked = 0; said.clear(); return give(find()) }
+    if (name === 'next') { const all = state === 'rank' ? [] : [1, 2, 3, 4].filter(i => i > (b.after ?? 0) && said.get(i) === (b.later ? 'later' : undefined)), some = all.slice(0, 2); return give({ items: some.map(item => ({ item, revision: 0, scene: ids[item - 1], at: 10 })), after: all.length > 2 ? some.at(-1) : null, counts: counts() }) }
+    if (name === 'added') return give({ items: [...said].filter(([, a]) => a === 'added').map(([item]) => ({ item, revision: 1, scene: ids[item - 1], at: 10 })) })
+    if (name === 'more') { more = false; state = 'rank'; looked = 0; said.clear(); return give(find()) }
+    if (name === 'undo') { said.delete(b.item); sent.push('undo'); return give({ item: b.item, revision: 0, counts: counts() }) }
+    if (!words.has(b.request)) { words.add(b.request); said.set(b.item, b.answer); sent.push(b.answer) }
+    if (lost) { lost = false; return route.fulfill({ status: 502, json: { error: { code: 'plugin_failed', message: 'The plugin didn’t answer' } } }) }
+    return give({ item: b.item, revision: 1, counts: counts() })
+  })
+  const main = page.getByRole('main'), one = page.getByRole('region', { name: 'Suggestion' }), says = page.getByRole('group', { name: 'Answer' }), button = (n: string) => says.getByRole('button', { name: n }), left = one.getByRole('status'), add = button(`Add ${tag.name}`), addKid = button(`Add ${kid.name}`)
+  await page.goto(`/#/screen/sorter/find/${encodeURIComponent('{"thing":"kite"}')}`); await page.reload()
+  // Before its exam it suggests nothing.
+  await expect(main.getByText('It has to pass an exam first')).toBeVisible(); await expect(main.getByRole('button', { name: 'Find scenes' })).toHaveCount(0)
+  why = 'ok'; await page.reload(); await expect(main.getByText('No scene gets the tag until you say so')).toBeVisible(); await shot('find-start')
+  await press(main.getByRole('button', { name: 'Find scenes' })); await expect(page.getByRole('region', { name: 'Looking' })).toBeVisible(); expect(goes[0]).toEqual({ run: 7 }); await shot('find-looks')
+  await expect(one.getByRole('heading')).toHaveText(`${tag.name}?`, { timeout: 15000 }); await expect(left).toHaveText('4 to look at'); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`); await expect(add).toBeEnabled(); await expect(button('Undo')).toBeDisabled(); await whole(page); await shot('find-asks')
+  // The tag goes on, and off again.
+  await press(add); await expect(left).toHaveText('3 to look at'); await expect.poll(() => has(ids[0])).toBe(true)
+  await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect(left).toHaveText('4 to look at'); expect(await has(ids[0])).toBe(false); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`)
+  // An answer whose reply was lost is sent again, and counts once. Rejected, the scene stays as it is.
+  await page.waitForTimeout(400); lost = true; await press(button('Reject')); await expect(page.getByRole('alert')).toContainText('Trying again'); await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 }); expect(await has(ids[0])).toBe(false)
+  await expect(left).toHaveText('3 to look at'); await expect(button('Later')).toBeEnabled(); await page.waitForTimeout(400); await press(button('Later')); await expect(left).toHaveText('2 to look at'); await page.waitForTimeout(400); await page.keyboard.press('n'); await expect(left).toHaveText('1 to look at'); await page.waitForTimeout(400); await press(button('Reject'))
+  const over = page.getByRole('region', { name: 'Find scenes' }); await expect(over).toContainText('You looked at all of them'); await expect(over).toContainText('3 rejected, 1 for later'); await shot('find-done')
+  await press(main.getByRole('button', { name: /^Look at those for later/ })); await expect(left).toHaveText('1 for later'); await expect(button('Later')).toBeDisabled(); await expect(add).toBeEnabled(); await press(add); await expect(over).toContainText('Nothing is left for later'); await expect.poll(() => has(ids[1])).toBe(true)
+  expect(sent).toEqual(['added', 'undo', 'rejected', 'later', 'rejected', 'rejected', 'added'])
+  await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect.poll(() => has(ids[1])).toBe(false); await expect(left).toHaveText('1 to look at')
+  // The more exact tag is as near as the wide one, and goes on by itself.
+  await page.waitForTimeout(400); await press(addKid); await expect.poll(() => has(ids[1], kid)).toBe(true); expect(await has(ids[1])).toBe(false)
+  await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect.poll(() => has(ids[1], kid)).toBe(false); await page.waitForTimeout(400); await expect(add).toBeEnabled(); await press(add); await expect.poll(() => has(ids[1])).toBe(true)
+  // A second look says which kind the added ones are. The wide tag stays, and the plugin isn't told.
+  const kind = main.getByRole('button', { name: 'Say which kind the added ones are' }); await expect(kind).toBeEnabled(); const n = sent.length; await press(kind); await expect(one.getByRole('heading')).toHaveText(`Which kind of ${tag.name}?`); await expect(add).toHaveCount(0); await expect(addKid).toBeEnabled(); await shot('find-kind')
+  await page.waitForTimeout(400); await page.keyboard.press('1'); await expect(over).toContainText('That was the second look'); await expect.poll(() => has(ids[1], kid)).toBe(true); expect(await has(ids[1])).toBe(true)
+  await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect.poll(() => has(ids[1], kid)).toBe(false); expect(await has(ids[1])).toBe(true); await page.waitForTimeout(400); await press(button('Leave it')); await expect(over).toContainText('That was the second look'); expect(sent).toHaveLength(n)
+  // It looks for more only when the plugin says there is reason to.
+  await expect(over).toContainText('nothing more to suggest'); more = true; await page.reload(); await press(main.getByRole('button', { name: 'Find more' })); await expect(page.getByRole('region', { name: 'Looking' })).toBeVisible()
 })
 
 test('someone tells two things apart that look alike, without hearing why a picture is there', async ({ page }, info) => {
@@ -4343,7 +4414,7 @@ test('someone tells two things apart that look alike, without hearing why a pict
   const main = page.getByRole('region', { name: 'Compare' }), what = main.getByRole('group', { name: 'What is in this picture?' }), where = main.getByRole('status'), undo = main.getByRole('button', { name: /^Undo/ })
   // A second tap on the same spot right after the first doesn't count, so the test goes at a person's pace.
   const say = async (a: string) => { await expect(what.getByRole('button', { name: a })).toBeEnabled(); await page.waitForTimeout(400); await press(what.getByRole('button', { name: a })) }
-  await expect(where).toHaveText('1 of 3'); await expect(undo).toBeDisabled(); await whole(page.getByAltText(/^The scene at/)); await expect(what.getByRole('button', { name: 'Kites' })).toContainText('A string'); await expect(what.getByRole('button', { name: 'Balls' })).toContainText('It is round'); await shot('compare'); await say('Kites')
+  await expect(where).toHaveText('1 of 3'); await expect(undo).toBeDisabled(); await whole(page); await expect(what.getByRole('button', { name: 'Kites' })).toContainText('A string'); await expect(what.getByRole('button', { name: 'Balls' })).toContainText('It is round'); await shot('compare'); await say('Kites')
   await expect(where).toHaveText('2 of 3'); await press(undo); await expect(where).toHaveText('1 of 3')
   // By keys, and with a reply that got lost: it still counts once.
   await expect(what.getByRole('button', { name: 'Balls' })).toBeEnabled(); lost = true; await page.waitForTimeout(400); await page.keyboard.press('2'); await expect(main.getByRole('alert')).toContainText('Trying again'); await expect(where).toHaveText('2 of 3', { timeout: 10000 })
@@ -4351,6 +4422,43 @@ test('someone tells two things apart that look alike, without hearing why a pict
   await press(page.getByRole('button', { name: 'Go on later' })); await expect(card).toContainText('1 of 3 pictures'); await press(card.getByRole('button', { name: 'Go on' })); await expect(where).toHaveText('2 of 3')
   for (const n of [2, 3]) { await expect(where).toHaveText(`${n} of 3`); await say('Both') }
   await expect(main).toContainText('Taken at random from its shortlist: 1 Kites, 1 Balls.'); await expect(main).toContainText('It learns nothing from these answers'); expect(said).toEqual(['peer', 'both', 'both']); await shot('compare-done')
+})
+
+test('a short round about two things that get mixed up teaches both, and an exam about nothing new is warned about', async ({ page }, info) => {
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
+  let round: { round: number; peer: string; done: number; total: number; state: string } | null = null, more = false, unchanged = true; let said: string[] = []; const words = new Set<string>(), all: string[][] = []
+  const pair = { list: 'pairs', start: 'pair', next: 'p-next', answer: 'p-answer', undo: 'p-undo', result: 'p-result' }, ask = { list: 'learned', start: 'learn', step: 'on', stop: 'halt', draw: 'draw', next: 'next', answer: 'answer', undo: 'undo', result: 'result', pair }
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'exam', name: 'Learn and exam', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/exam/query', route => route.fulfill({ json: { id: 'exam', name: 'Learn and exam', about: '', by: 'Sorter', shape: 'review', values: { thing: 'kite' }, controls: [{ block: 'pick', id: 'controls.0', title: 'About', value: 'thing', from: { ask: 'things', list: 'things', id: 'thing', name: 'name', about: 'about' }, now: 'kite' }], main: [{ block: 'exam', id: 'main.0', ask, key: 'thing', with: { thing: 'kite' }, waits: false }] } }))
+  await page.route('**/api/v1/scenes/*/frame?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#668"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), give = (json: object) => route.fulfill({ json }), now = () => (round = { ...round!, done: said.length, state: said.length === 3 ? 'done' : 'open' })
+    if (name === 'things') return give({ things: [{ thing: 'kite', name: 'Kites', about: 'Flies on a string. A paper plane alone does not count.' }, { thing: 'ball', name: 'Balls', about: 'Round, and has no string.' }] })
+    if (name === 'learned') return give({ runs: [{ run: 3, state: 'ready', done: 1, total: 1, note: 'ok' }], rounds: [{ round: 1, run: 3, state: 'done', done: 50, total: 50 }], unchanged })
+    if (name === 'result') return give({ verdict: 'fail', judged: 25, precision: 0.5, recall: 0.4, low: 0.3, high: 0.7, bands: [{ band: 'sure', yes: 12, no: 13, unsure: 0 }] })
+    if (name === 'pairs') { expect(b).toEqual({ thing: 'kite' }); return give({ round, peers: [{ class: 'ball', name: 'Balls' }], more }) }
+    if (name === 'pair') { expect(b).toMatchObject({ thing: 'kite', peer: 'ball' }); if (round?.state !== 'open') { said = []; round = { round: (round?.round ?? 0) + 1, peer: 'ball', done: 0, total: 3, state: 'open' } } return give(round!) }
+    expect(b.round).toBe(round!.round)
+    if (name === 'p-next') return give({ items: [1, 2, 3].slice(said.length).map(item => ({ item, scene: 900 + item, at: 10 })) })
+    if (name === 'p-answer') { if (!words.has(b.request)) { expect(b.item).toBe(said.length + 1); words.add(b.request); said.push(b.answer); all.push([...said]) } unchanged = false; more = said.length === 3; return give(now()) }
+    if (name === 'p-undo') { expect(b.done).toBe(said.length); said.pop(); return give(now()) }
+    return give(Object.fromEntries(['target', 'peer', 'both', 'neither', 'unsure'].map(w => [w, said.filter(s => s === w).length])))
+  })
+  await page.goto(`/#/screen/sorter/exam/${encodeURIComponent('{"thing":"kite"}')}`); await page.reload()
+  const result = page.getByRole('region', { name: 'Result' }), card = page.getByRole('region', { name: 'Mixed up' }), main = page.getByRole('region', { name: 'Compare' }), what = main.getByRole('group', { name: 'What is in this picture?' }), where = main.getByRole('status'), undo = main.getByRole('button', { name: /^Undo/ })
+  const say = async (a: string) => { await expect(what.getByRole('button', { name: a })).toBeEnabled(); await page.waitForTimeout(400); await press(what.getByRole('button', { name: a })) }
+  await expect(result).toContainText('Nothing it learns from has changed since an exam'); await expect(result.getByRole('button', { name: 'Another exam' })).toBeEnabled(); await expect(card.getByRole('heading')).toHaveText('Kites or Balls?'); await shot('pair-begin')
+  await press(card.getByRole('button', { name: 'Look at some' })); await expect(where).toHaveText('1 of 3'); await expect(undo).toBeDisabled(); await expect(main).toContainText('A paper plane alone does not count'); await expect(main).toContainText('Round, and has no string'); await whole(page); await shot('pair')
+  await say('Neither'); await expect(where).toHaveText('2 of 3'); await press(undo); await expect(where).toHaveText('1 of 3'); await say('Balls'); await expect(where).toHaveText('2 of 3')
+  // Left and come back to, it goes on.
+  await press(page.getByRole('button', { name: 'Go on later' })); await expect(card).toContainText('1 of 3 pictures'); await press(card.getByRole('button', { name: 'Go on' })); await expect(where).toHaveText('2 of 3')
+  await say('Neither'); await expect(where).toHaveText('3 of 3'); await say('Both')
+  // The last one can be taken back too.
+  await expect(main).toContainText('Both: 1'); await page.waitForTimeout(400); await press(undo); await expect(where).toHaveText('3 of 3'); await say('Neither'); await expect(main).toContainText('Neither: 2'); await expect(main).toContainText('Balls: 1'); await expect(main).toContainText('answers like any other'); await shot('pair-done')
+  // What was said is new to learn from, so nothing is warned about any more.
+  await press(page.getByRole('button', { name: 'Close' })); await expect(card.getByRole('button', { name: 'Some more' })).toBeEnabled(); await expect(result).not.toContainText('Nothing it learns from'); expect(all.at(-1)).toEqual(['peer', 'neither', 'neither'])
+  await press(card.getByRole('button', { name: 'Some more' })); await expect(where).toHaveText('1 of 3'); expect(round!.round).toBe(2)
 })
 
 test('a plugin’s list: look through it, and change one', async ({ page }, info) => {

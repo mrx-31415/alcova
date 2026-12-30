@@ -23,6 +23,7 @@
     'portrait-clip': { doing: 'is making moving portraits', did: 'made a moving portrait', failed: "couldn't make a moving portrait", unit: ['performer', 'performers'], waits: 'to make a moving portrait for' },
     learning: { doing: 'is learning from answers', did: 'learned from answers', failed: "couldn't go on learning", unit: ['thing', 'things'], waits: 'to learn' },
     'exam-pictures': { doing: 'is choosing pictures for an exam', did: 'chose pictures for an exam', failed: "couldn't choose pictures for an exam", unit: ['exam', 'exams'], waits: 'to choose pictures for' },
+    suggestions: { doing: 'is looking for scenes to suggest', did: 'looked for scenes to suggest', failed: "couldn't go on looking for scenes", unit: ['search', 'searches'], waits: 'to go on with' },
     'better-picture': { doing: 'is making pictures sharper', did: 'made a picture sharper', failed: "couldn't make a picture sharper", unit: ['picture', 'pictures'], waits: 'to make sharper' },
     trial: { doing: 'is trying how fast it is', did: 'tried how fast it is', failed: "couldn't try how fast it is", unit: ['try', 'tries'], waits: 'to do' },
     recommendations: { doing: 'is finding recommendations', did: 'found recommendations', failed: "couldn't find recommendations", unit: ['person', 'people'], waits: 'to find recommendations for' },

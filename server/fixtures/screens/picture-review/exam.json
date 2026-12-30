@@ -5,5 +5,6 @@
   "controls": [{"block": "pick", "title": "About", "of": "$kind"}],
   "main": [{"block": "exam", "key": "kind", "with": {"kind": "$kind"},
     "ask": {"list": "learned", "start": "learn", "step": "learn-on", "stop": "learn-stop", "draw": "exam", "next": "exam-next", "answer": "exam-answer", "undo": "exam-undo", "result": "exam-result",
-      "compare": {"start": "compare", "next": "compare-next", "answer": "compare-answer", "undo": "compare-undo", "result": "compare-result"}}}]
+      "compare": {"start": "compare", "next": "compare-next", "answer": "compare-answer", "undo": "compare-undo", "result": "compare-result"},
+      "pair": {"list": "pairs", "start": "pair", "next": "pair-next", "answer": "pair-answer", "undo": "pair-undo", "result": "pair-result"}}}]
 }

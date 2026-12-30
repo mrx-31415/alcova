@@ -172,7 +172,7 @@ fn requests_that_make_no_sense_are_refused_with_a_reason() {
     let read = |v: Value| { std::fs::write(t.path().join("a.json"), v.to_string()).unwrap(); plugin_api::read(t.path(), &m) };
     let with = |s: Value| json!({"x": {"summary": "X", "for": "everyone", "in": {"type": "object", "properties": {"v": s}}}});
     assert!(plugin_api::read(t.path(), &m).unwrap_err().contains("isn't there"));
-    for (v, why) in [(json!({}), "1 to 40"), (json!({"Not This": {"summary": "X", "for": "everyone"}}), "lowercase"), (json!({"x": {"summary": "", "for": "everyone"}}), "one line"), (json!({"x": {"summary": "X", "for": "everyone", "out": {"type": "string"}}}), "out must be of type object"),
+    for (v, why) in [(json!({}), "1 to 64"), (json!({"Not This": {"summary": "X", "for": "everyone"}}), "lowercase"), (json!({"x": {"summary": "", "for": "everyone"}}), "one line"), (json!({"x": {"summary": "X", "for": "everyone", "out": {"type": "string"}}}), "out must be of type object"),
         (with(json!({})), "in.v needs a type"), (with(json!({"type": "date"})), "needs a type"), (with(json!({"type": "string", "pattern": "a"})), "pattern, which Alcova doesn't know"), (with(json!({"type": "string", "minimum": 1})), "minimum doesn't make sense"),
         (with(json!({"type": "array"})), "doesn't say of what"), (with(json!({"type": "integer", "format": "performer"})), "format doesn't make sense"), (with(json!({"type": "object", "required": ["a"]})), "required doesn't make sense"), (with(json!(5)), "must be an object")] {
         let e = read(v.clone()).unwrap_err(); assert!(e.contains(why), "{v}: {e}");

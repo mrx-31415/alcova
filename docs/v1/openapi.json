@@ -6966,7 +6966,7 @@
         "tags": [
           "Plugins"
         ],
-        "summary": "Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open",
+        "summary": "Go on with what a plugin learns, with choosing the pictures of its exam, or with looking for scenes, also when nobody has the page open",
         "description": "It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or\nwhen the plugin is asked to stop.",
         "operationId": "learn",
         "parameters": [
@@ -7008,7 +7008,7 @@
             }
           },
           "404": {
-            "description": "There is no such page with an exam, or its plugin is off"
+            "description": "There is no such page with an exam or suggestions, or its plugin is off"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -11785,7 +11785,7 @@
           },
           "task": {
             "type": "string",
-            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is"
+            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, `suggestions` when it looks for scenes, or `trial` when it tries how fast it is"
           }
         }
       },
@@ -13584,6 +13584,17 @@
           "next": {
             "type": "string",
             "description": "The next pictures of it"
+          },
+          "pair": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PairRequests",
+                "description": "A short round about two things that get mixed up. It learns from these answers"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "result": {
             "type": "string"
@@ -15894,7 +15905,7 @@
           "run": {
             "type": "integer",
             "format": "int64",
-            "description": "As the plugin gave it when it began"
+            "description": "As the plugin gave it when it began: a run, or what looks for scenes"
           }
         },
         "additionalProperties": false
@@ -18270,6 +18281,41 @@
           "share",
           "date"
         ]
+      },
+      "PairRequests": {
+        "type": "object",
+        "description": "The requests for a short round of pictures about two things that get mixed up, whose answers count as those of the person for both.",
+        "required": [
+          "list",
+          "start",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "list": {
+            "type": "string",
+            "description": "The newest round, which others it can be about, and whether there can be one more"
+          },
+          "next": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Chooses the pictures, or gives the round that was begun"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Part": {
         "type": "object",
@@ -21607,6 +21653,14 @@
       "SceneEdit": {
         "type": "object",
         "properties": {
+          "add_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tags to put on it beside those it has, whatever someone else changed meanwhile"
+          },
           "code": {
             "type": [
               "string",
@@ -22336,6 +22390,51 @@
                 "type": "string",
                 "enum": [
                   "exam"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called",
+                "example": "class"
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Nothing was chosen yet"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with `list` and `start`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Scenes a plugin found for a tag. The client asks the plugin itself, and puts the tag on with `PATCH /scenes/{id}` and `add_tags`",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/SuggestRequests"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "suggest"
                 ]
               },
               "id": {
@@ -24440,6 +24539,62 @@
             "minimum": 0
           }
         }
+      },
+      "SuggestRequests": {
+        "type": "object",
+        "description": "The requests of a plugin that finds scenes for a tag, for someone to say about each whether it gets the tag. The plugin only suggests: Alcova\nputs the tag on as the change of whoever said so. docs/v1/plugin-screens.md says what each takes and gives.",
+        "required": [
+          "list",
+          "start",
+          "step",
+          "stop",
+          "next",
+          "decide",
+          "undo"
+        ],
+        "properties": {
+          "added": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Those that got the tag, for a second look at which of the tags below it fits"
+          },
+          "decide": {
+            "type": "string",
+            "description": "Told after the tag was put on, or when it won't be"
+          },
+          "list": {
+            "type": "string",
+            "description": "How far it is, and which tag it is for"
+          },
+          "more": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Looks for more after all were looked at. A find says in `more` whether it can"
+          },
+          "next": {
+            "type": "string",
+            "description": "The next scenes"
+          },
+          "start": {
+            "type": "string",
+            "description": "Begins to look"
+          },
+          "step": {
+            "type": "string",
+            "description": "Goes on for a moment"
+          },
+          "stop": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "SuggestedFor": {
         "type": "string",

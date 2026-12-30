@@ -192,7 +192,7 @@ it is.
 
 | Limit | |
 |---|---|
-| Requests of a plugin | 40 |
+| Requests of a plugin | 64 |
 | In and out | 1 MB of JSON each. No pages, scripts or files: pictures are Alcova's own, by frame |
 | At once | 8 for a plugin, the rest wait up to ten seconds |
 
