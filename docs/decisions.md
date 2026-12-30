@@ -16,6 +16,8 @@ What the tests and discussions settled, and why. Change them when there's a reas
   go, because their scene has the same or a better one, are moved to `.alcova-trash` in the folder of the library, on the same disk. They
   come back with one press, and are deleted only when someone empties the trash. Before moving and before deleting, the server checks on
   the disk that the file to keep is there and has its size, so a scene never loses its last file. Mounted read-only, nothing can be moved.
+  Files that can't be read may go too, also a scene's only one, as it plays nothing. Each is tried again just before, and stays if it reads,
+  or if it can't be reached or opened, since then nothing is known about what is in it.
 - **Everything else only reads the media library.**
 
 ## Work in the background
@@ -109,7 +111,7 @@ What the tests and discussions settled, and why. Change them when there's a reas
 
 ## Look
 Three directions were tried with a real library; this is what was chosen from them.
-- **Dark by default, with a light version.** Deep petrol with one lilac accent. Covers bring the other colours.
+- **Dark by default, with a light version.** The main theme is Aurora: night blue, with the green and violet of northern lights as small accents. Covers bring the other colours. The first look, deep petrol with lilac, stays as a theme. Its id is still `alcova`, as theme files are based on it, and what a theme leaves out comes from it.
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
 - **Collections** are scenes that belong together, such as a series, in an order of their own. They are everyone's, and
   whoever may edit changes them, like studios and tags. One isn't put inside another. Groups in Stash stay there for now.
@@ -125,12 +127,12 @@ Three directions were tried with a real library; this is what was chosen from th
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
   bar's glass, heading width and glow, a backdrop glow or grid, and the font, but never where things are: card layouts
   are a setting of their own. Status colours are named by meaning (`--good`, `--warn`, `--bad`, `--info`).
-- **Touches** live in `touches.css`, follow the theme and stop when the device asks for less motion. A scene or performer page takes a blurred wash from its own picture, never in SFW mode or High contrast. A card rises a little under the mouse or keyboard focus, gets an accent ring and says what it holds. The page colour is painted by `html` only, so backdrops behind the content (`z-index:-1`) show. While background work runs, the logo breathes and leads to the jobs, in place of a separate icon in the bar. A list's first load shows shimmering placeholders after a third of a second; empty lists draw the arch in line above what to do next, and only once the list has answered. People without a photo get their initials on a tile in one of the theme's colours, always the same one, with the arches faint behind. Film grain is a backdrop a theme can set (`--grain`): Hearth and Monolith do.
+- **Touches** live in `touches.css`, follow the theme and stop when the device asks for less motion. A scene or performer page takes a blurred wash from its own picture, never in SFW mode or High contrast. A card rises a little under the mouse or keyboard focus, gets an accent ring and says what it holds. The page colour is painted by `html` only, so backdrops behind the content (`z-index:-1`) show. While background work runs, the logo breathes and leads to the jobs, in place of a separate icon in the bar. A list's first load shows shimmering placeholders after a third of a second; empty lists draw the arch in line above what to do next, and only once the list has answered. People without a photo get their initials on a tile in one of the theme's colours, always the same one, with the arches faint behind. Film grain is a backdrop a theme can set (`--grain`). It has one faint speck for each pixel of the screen, made in `lib/grain.ts`: the first one, a filter with larger and stronger specks, looked crude. Hearth, Monolith and Ink wash have soft light instead: wide faint glows in their own colours, with a hint of that grain.
 - **Corners** come from the theme: `--r` for cards and panels, and `--rs`, its ratio to 12 px, multiplies every other fixed rounding (buttons, fields, menus, the top bar). A new rounding is written `calc(Npx * var(--rs))`.
 - **Your own theme** is a small file on the device, made with pickers or by hand. It is checked whole before it is used: plain colours, numbers in a range, words from a list, and a warning, not a refusal, when text is hard to read on its background. A broken file changes nothing. ([Findings](findings.md#19-your-own-theme)) A device keeps several. What a newer version added to the file is left out and said, not refused, so shared themes keep opening in older versions.
 - **Shared themes** (Look, More themes) come from one public list, [alcova-themes](https://github.com/mrx-31415/alcova-themes), where a bot checks each with this app's own code. The server asks for the list, only when someone opens it and at most every ten minutes; the browser never goes there, and every file is checked again before it is used. Share opens a filled-in form there: Alcova sends nothing itself.
 - **Card layouts** are their own choice under Look, apart from colours: text below, on the picture, a glass label, big first, or a list. Each theme suggests one, used until another is picked. They change only scene grids, by `data-cards` on the page; strips of cards keep the text below. Alcova itself suggests the text on the picture. Performer and studio lists follow the layout where it fits them (on the picture, glass, list). **Size** (small, medium, large) is a choice of its own: it scales the width of a column in scene, performer and studio lists. Phones start at large, bigger screens at medium.
-- **Backdrop** is one more choice under Look: plain, film grain, or large shapes: a gradient, facets, layers, rings, beams, silk, bokeh, halftone, a constellation. A theme can name one (`backdrop` in its file); otherwise it shows its own glow, grid or grain. The shapes are large, drawn by the app from a fixed seed in the theme's colours, and stay close to the page's own colour so text on them is readable. Small repeating patterns (dots, lines, waves) were tried and looked dated.
+- **Backdrop** is one more choice under Look: plain, film grain, scenes with depth (aurora, sunrise, window, arches, ridgelines, swell, prism, spiral, contours, and those below), or large flat shapes: soft light, a gradient, facets, layers, rings, beams, silk, bokeh, halftone, a constellation. A theme can name one (`backdrop` in its file); otherwise it shows its own glow, grid or grain. The shapes are large, drawn by the app from a fixed seed in the theme's colours, and stay close to the page's own colour so text on them is readable. Small repeating patterns (dots, lines, waves) were tried and looked dated. The scenes are planes (`lib/planes.ts`) that shift a little as the page scrolls, not on a TV or when the device asks for less motion. Aurora is Alcova's own: northern lights over the whole sky with nothing in front, as an arch cut them off (`lib/lights.ts`). They wave, fold and curl slowly, in a small canvas that is stretched, about 24 times a second, and stand still on a TV, when the device asks for less motion and while a video plays. Sliding finished pictures past each other was cheaper, but too subtle to see. A narrow screen gets all of them, closer together. Text right on them gets an edge in the page's own colour. Over any backdrop, panels are glass (`--pane`): translucent and a little blurred, as sharp stars between the letters were hard to read past. Tiles are not blurred, as there can be hundreds, and nothing is on a device that turns out slow with it. In light mode the theme has a sunrise instead, as a night sky looks odd on white: long clouds lit from below that drift as slowly, with colours of its own rather than the accents, which turn grey in a pale sky. Window is the view from inside an alcove, through its arch, at the stars. Arches is the alcove from outside. A shape has one of the accents, as opposite ones turn grey where they mix, and a narrow screen shows the part that matters. Most themes show what they are named after (`lib/scenes.ts`): an old forest with tall stems, after John Bauer, for Forest, marble for Onyx, slabs for Monolith, the phases of the moon for Midnight, dunes for Amber, and so on. Such a pair is what makes a theme feel whole, so a new theme gets a scene of its own rather than sharing one; patterns that fill the page, such as fish scales, were tried and distracted. Drawn objects, such as a fireplace, palms or coral, looked neither simple nor finished, so a drawing here is light, depth and one large shape (`lib/lands.ts`), and what needs more is a painting (`lib/paintings.ts`, `src/backdrops`). Every theme but Night drive and High contrast has one by default; the drawings stay in the list. The paintings are made with an image model, each in a dark and a light version. They are flat and soft on purpose: glossy, textured or three-dimensional ones looked cheap, and detail draws the eye from the page. Each has a composition of its own, as hills in front and something small to the right in all of them became a pattern. They are in layers so that they still have depth: cut below a ridge, where a layer only moves up over what is behind it, or painted on their own, as leaves, trunks and branches are. Between them lie the live lights of Aurora, its clouds at sunrise, constellations, sparks and the glow of a fire. All of that stands still on a TV, when asked for less motion and while a video plays. A veil in the page's own colour lies over the top and the left, where text is right on them. It is a tint and not transparency, which took a quarter longer to draw. A painting keeps its own colours in every theme, and has only strength, movement and mirrored to adjust. In light mode the accents are dark, to be read as text, and turn grey in a pale picture, so there the backdrops have brighter colours of their own (`.behind` in `touches.css`), as they have for lamps, moonlight and mist. Each can be adjusted: another drawing, how many, one trait of its own, strength, movement, which accent leads, mirrored. These are whole numbers (`lib/tune.ts`), kept on the device for each backdrop, or in a theme file under `[backdrop]`, so a shared theme can carry them without carrying a drawing. Adjusting makes the backdrop the person's own pick, so a theme changes nothing they set.
 - **Photos are plain rounded rectangles.** Arches were a nice idea and looked worse. The arch stays in the logo.
 - **The logo is the arch drawn as an A**, with a crossbar across its opening and a soft sheen at the top. It takes the
   accent of the theme, so it changes with it. Chosen over portals, bands and monograms because it reads at 16 px.
@@ -310,5 +312,98 @@ a full disk, or a Stash folder that can't be read, leaves the connection as it w
 Alcova can make its own. Stash's ids and the values both last agreed on stay, so connecting the same Stash again carries on instead of
 copying everything twice. Syncing is off then, because Stash may have changed a lot. What still differs is shown before, not refused:
 someone who is done with Stash may not care. Clips of moments are the exception to copying: Alcova makes its own unless told to copy, so
-the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready. Moving in one step during setup, from Stash's database file, is still done from the
-command line.
+the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready.
+
+## Moving from Stash's database file is the same copy, without an address (2026-12-29)
+For someone whose Stash is gone, the setup was going to run the command line's move as a job of its own. The copy already reads the
+same file through the same mapping and comparison, can be stopped and undone, and keeps Stash's ids. So the setup only got a way to
+choose the file, and there is one kind of copy. The file is looked for where Stash and containers keep it, for a few seconds, and only
+read. Stash's kind of database can't be opened in a folder shared read-only, so there it is read as it stands, unless changes still wait
+in a file beside it: then it says to stop Stash first. The command line stays for moving without a browser.
+
+## Stash's covers and photos stay where they are until Alcova moves for good (2026-12-27)
+The copy used to ask Stash for a backup with every picture in it. Stash says nothing until such a file is ready, which takes a large
+library very long, and nothing could be used before. Now the copy asks for the database alone, and is done in the time that takes.
+Stash names a picture after what is in it, as Alcova does, so while the two are connected Alcova shows it from Stash's `blobs` folder.
+Only small versions are kept. The folder is looked for in likely places and told from an old copy by Stash's newest pictures. Where
+it can't be read, pictures are fetched one by one after the copy. The price is that a picture is gone here when Stash deletes it, or
+its disk is off, so copies can be chosen from the start, and moving for good always makes them before the connection ends. A picture
+Stash answers it doesn't have is cleared on both sides of the comparison, so it is never sent back as a change; a refusal or a lost
+answer clears nothing. A connection from before this keeps its copies. Sending both ways can be chosen before the copy only for an
+empty library: everything in it then came from Stash, so there is nothing for a dry run to show.
+
+## What Stash skips is skipped here too, as names where that says the same (2026-12-28)
+A library copied from Stash was looked through right away, and every file Stash had been told to skip showed up as new, such as the
+originals kept beside converted videos. The copy now takes Stash's patterns along before the folders are here. Most only look at the
+end of a name, so they become names in Alcova's own list, which people can read and change. A pattern is turned into names only if
+they leave out the same files: what looks at the whole path stays a regular expression, in a setting of its own shown below the
+list. Those are tried on the path as Stash knows it, because a pattern may start with a folder that is called something else here.
+Names also fit folders, where a pattern for the end of a file's name doesn't; a folder named like that holds the same kind of files.
+Stash's database file doesn't have the patterns, so that way asks to name them by hand.
+
+## What Stash made is found and used from the start (2026-12-27)
+Stash's `generated` folder could only be named in `config.toml`, so a library set up in the browser queued every scene to be made
+again, though Stash had nearly all of it. The folder is now looked for beside Stash's pictures and under the name Stash gives it,
+and told by a few scenes' files being in it: one is enough, as Stash doesn't make them for each. After the copy it is listed once,
+many files at a time, and only the scenes that lack something are queued. That, and asking for the size of each cover, can take
+minutes on a network disk that has other things to do, so both are work of their own while the library is in use; the copy itself
+tries a few covers. Stash names what it makes of a moment by the whole second. For a moment from Stash that starts in between,
+those files count too, if it is the only one in that second. Any other gets its own, so two moments never show the same picture.
+`config.toml` still goes first. The folder keeps being used after moving for good without copying, as the one in `config.toml`
+was.
+
+## Stash is read while its owner still looks at what was found (2026-12-28)
+Reading and checking a large library takes most of the time of a copy, and depends only on which folders come along and what they
+are called here. So that starts as soon as every folder is known. Nothing of it is in the library before **Copy my library** is
+pressed. Another choice throws it away, and so do five minutes without one, as Stash goes on meanwhile. What happens after the copy
+doesn't change the copy, so it is asked while that runs, and arranged whenever both are there. Moving for good chosen afterwards
+first syncs once more, so what changed in Stash in between isn't left behind.
+
+## A Stash nearby is found by asking, not by scanning everything (2026-12-28)
+Stash doesn't announce itself, but it answers one harmless question on its usual port, or refuses it in a way of its own. The setup
+asks this computer, the names Stash has where containers run, and the addresses this computer talked to already. Looking further
+waits for a press, because trying a whole network can set off alarms. Even then only the 254 addresses around each known one are
+tried, at most eight times: a computer remembers about a thousand neighbours, and trying a large network at once would push out
+those it needs. Only private addresses are tried, and none can be given from outside.
+
+## Keys for databases come over from Stash, but only when asked (2026-12-28)
+Stash gives its keys for StashDB and others to whoever may administer it, so Alcova can use the same ones. They go from Stash to
+this server and to the database they are for, never to the browser, and one that doesn't work isn't kept. A key Alcova has already
+stays. Stash's database file doesn't hold them, so without a connection they are typed in. Before the setup asked what happens
+with new videos, no database is asked about any. What was found by then goes by that choice.
+
+## Tags a library lacks come with the scenes that have them, if one wants that (2026-12-28)
+Tags are a library's own words, so by default a lookup only uses those it has. In a library without any, no scene would ever get
+one, so there the setup turns on adding them. They come one by one with the scenes that have them, each tied to its database.
+A database's whole list would put thousands of tags in the filters that no scene has. If two tags here go by the same other name,
+nothing is added, as nobody knows which is meant. Undoing the details takes tags away again that nothing else uses. A library from
+Stash has its tags, so there it stays off.
+
+## The setup offers one plugin, and asks before anything is fetched (2026-12-28)
+Auto Seek is what most libraries gain from at once, so the setup shows it, turned off. Turning the switch only shows what the plugin
+may do. It is fetched and turned on by one press that says both, as in Settings. Where it runs comes next, because on a processor
+an hour of video can take longer than an hour. The speed test goes on while the setup does, and what it suggests is taken when it
+ends, as nobody chose anything else yet. A server without internet says that the list can't be shown, and goes on. Previews are
+made as soon as it was chosen which, so they no longer wait for the steps after that.
+
+## The tour points at the real page (2026-12-28)
+It lights up the controls themselves instead of showing pictures of them, so it can't go out of date without a test noticing. What
+is lit can be tried where that is harmless, and SFW mode is put back afterwards. It is offered once, when the setup is done.
+
+## The code for a phone holds only the address (2026-12-28)
+It is made in the page, so no other site learns the address. A picture of it lets nobody in: a phone signs in as any other device.
+Opened as `localhost`, the page has no address a phone could use, so it says that instead of showing a code that can't work.
+
+## The tree of folders is counted beside the scan, and only in memory (2026-12-28)
+
+Scans that go through everything draw the folders, so one sees where the videos are and which folder is empty or can't be
+read. Listing every path would be a flicker at thousands a second, and too much for a page. So the server counts per folder,
+five levels deep, and gives the page the largest twelve with seven in each. Quick scans only see what changed, so they leave
+the tree as it is. It is gone after a restart, and the setup then shows its wall of covers instead.
+
+## Pages explain themselves when there is something to show (2026-12-28)
+
+The setup had a practice for uncertain matches, with made-up films. It felt like a lesson in the middle of choices, and came
+long before anyone needed it. Help with a page is now offered on that page, the first time it has something to show, and
+points at one's own things. It never starts by itself, is offered once per person on whichever device, and a **?** starts it
+again.

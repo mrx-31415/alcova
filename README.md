@@ -47,7 +47,7 @@ Several people can use it, each with their own ratings, favourites and history, 
 
 ## Make it yours
 
-![The same page in eight different themes](docs/images/themes.webp)
+![The same page in eight different themes, each with its own backdrop](docs/images/themes.webp)
 
 Over twenty themes, five card layouts and a choice of backdrops. Make your own theme with colour pickers, share it, or pick one
 [others have made](https://github.com/mrx-31415/alcova-themes).
@@ -99,6 +99,7 @@ What you filled in yourself is never replaced, and everything can be undone.
 - **Plugins.** Install, update and remove them under Settings → Plugins, each with only the access you allow. A plugin can find moments,
   suggest what to watch, make portraits move, and add pages of its own, drawn with Alcova's own building blocks.
   [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) goes through your videos and shows what happens when.
+  [Sharper pictures](https://github.com/mrx-31415/alcova-sharper-pictures) makes small photos and covers larger and sharper.
 - **Worker machines.** Let another computer with a graphics card take the plugins' heavy jobs. It joins with one line. Workers run on
   **Linux**, or **Windows** and **Mac** (Apple chips), which are in beta. Alcova itself runs on all three.
 
@@ -160,13 +161,16 @@ Leave out `--listen` to reach it only from the same computer.
 
 ### Then
 
-Choose your name and password, and bring your videos: pick folders in **Settings → Folders and files** (`/videos` with Docker), or go to
-**Settings → Connect to Stash**.
+The first page asks for a name and password, and takes you through the rest: where your videos are (`/videos` with Docker, or in Stash), how
+often to look for new ones, and which previews to make. You can skip it, and change all of it later in Settings.
+
+If your Stash doesn't run any more, the setup can take the library from its database file: choose **In Stash**, then
+**My Stash doesn't run any more**. With Docker, first add a line for Stash's folder: `- /path/to/stash:/stash:ro`.
 
 <details>
-<summary><b>Move from Stash's database file instead</b></summary>
+<summary><b>Move from Stash's database file on the command line</b></summary>
 
-For moving in one go, without connecting to a running Stash. You need Stash's database and its `blobs` folder. Both are only read. Do this
+The same move without a browser, for example in a script. You need Stash's database and its `blobs` folder. Both are only read. Do this
 before the first start:
 
 ```sh
@@ -189,10 +193,14 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
+timings = true                           # keeps how long requests take, to find what is slow; see below
 
 [folders]                                 # where the files Alcova makes are kept, if not in its own folder
 all = '/path/to/another/disk'             # or one for each: previews, small, pictures, vectors, archive
 ```
+
+With `timings`, Settings, System, Log has **Save timings**: a file with how long each kind of request and page took. It has no
+names, titles, search words or addresses in it, so it can go with a report that something is slow.
 
 Everything else is in the app, under Settings. On Windows, write folders in single quotes: `'D:\Videos'`.
 </details>

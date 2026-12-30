@@ -1,10 +1,12 @@
 <script lang="ts">
   import { api, Problem, type Schemas } from './lib/api'
   import { GENDERS, ONE } from './lib/people'
+  import { lookPerson, personFields } from './lib/find-details'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import Improve from './Improve.svelte'
   /** One performer's details, changed by hand. Saving is one change that can be undone; a new photo is another. */
-  let { p, done, close }: { p: Schemas['Performer']; done: (runs: number[], p: Schemas['Performer']) => void; close: () => void } = $props()
+  let { p, better = $bindable(null), changed, done, close }: { p: Schemas['Performer']; /** How its photo's sharper version stands, where a plugin makes one */ better?: Schemas['BetterOne'] | null; changed: () => Promise<unknown>; done: (runs: number[], p: Schemas['Performer']) => void; close: () => void } = $props()
   type Texts = 'name' | 'disambiguation' | 'birthdate' | 'death_date' | 'career_start' | 'career_end' | 'country' | 'ethnicity' | 'hair_color' | 'eye_color' | 'height_cm' | 'weight_kg' | 'measurements' | 'tattoos' | 'piercings' | 'details'
   const ROWS: [string, [Texts, string, string?][]][] = [
     ['', [['name', 'Name'], ['disambiguation', 'To tell apart', 'Only if someone else has the name']]],
@@ -23,15 +25,14 @@
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   // Finding details: what a database says fills what is empty, and is offered beside the rest.
   let found = $state<Schemas['PersonMatch'][] | null>(null), words = $state(''), looking = $state(false), offer = $state<Schemas['PersonMatch'] | null>(null), fromMatch = $state(false), got = $state<Partial<Record<string, string>>>({})
-  const TAKE = ['disambiguation', 'gender', 'birthdate', 'death_date', 'country', 'ethnicity', 'career_start', 'career_end', 'hair_color', 'eye_color', 'height_cm', 'measurements', 'breast_type', 'tattoos', 'piercings'] as const
   const theirs = (k: string) => { const x = offer?.found[k as keyof Schemas['PersonFound']]; return x == null || Array.isArray(x) ? '' : String(x) }
   async function look() {
     looking = true; wrong = ''
-    try { found = await api.post<Schemas['PersonMatch'][]>(`/performers/${p.id}/look-up`, words.trim() ? { words: words.trim() } : {}) } catch (e) { wrong = (e as Error).message } finally { looking = false }
+    try { found = await lookPerson(p.id, words.trim()) } catch (e) { wrong = (e as Error).message } finally { looking = false }
   }
   function take(m: Schemas['PersonMatch']) {
     offer = m; got = {}
-    for (const k of TAKE) { const t = theirs(k); if (t && !(v[k] as string).trim()) { (v as Record<string, unknown>)[k] = t; got[k] = m.service_name } }
+    for (const k of Object.keys(personFields) as (keyof typeof personFields)[]) { const t = theirs(k); if (t && !(v[k] as string).trim()) { (v as Record<string, unknown>)[k] = t; got[k] = m.service_name } }
     for (const a of [m.found.name, ...m.found.aliases]) if (a.toLowerCase() !== v.name.trim().toLowerCase() && !v.aliases.some(x => x.toLowerCase() === a.toLowerCase())) v.aliases.push(a)
     for (const l of m.found.links) if (!v.links.includes(l)) v.links.push(l)
     fromMatch = m.has_picture && !p.picture && !photo
@@ -87,7 +88,7 @@
       <button class="do" type="button" onclick={() => take(m)}>Use this</button></div>{:else}<p class="mock">Nothing found. Try other words, or paste a link to their page.</p>{/each}</div>{/if}
     {#if offer}<p class="mock got1"><Icon name="check" />Filled in what was empty from {offer.service_name}. Check it, then save.</p>{/if}
     <div class="epic"><span class="photo">{#if shown}<img src={shown} alt="" />{:else if fromMatch && offer}<img src="/api/v1/matches/{offer.id}/picture" alt="" />{:else}<Photo name={v.name || p.name} hash={p.picture} sizes="104px" />{/if}</span>
-      <div>{#if fromMatch && offer && !photo}<small>From {offer.service_name}</small><button class="lnk" type="button" onclick={() => (fromMatch = false)}>Keep my own</button>{:else if offer?.has_picture && !photo}<button class="lnk" type="button" onclick={() => (fromMatch = true)}>Use the photo from {offer.service_name}</button>{/if}<label class="do"><input type="file" accept="image/*" hidden onchange={e => (photo = e.currentTarget.files?.[0] ?? null)} />{p.picture || photo ? 'Another photo' : 'Add a photo'}</label>{#if photo}<small>{photo.name}</small><button class="lnk" type="button" onclick={() => (photo = null)}>Keep the old one</button>{/if}</div></div>
+      <div>{#if fromMatch && offer && !photo}<small>From {offer.service_name}</small><button class="lnk" type="button" onclick={() => (fromMatch = false)}>Keep my own</button>{:else if offer?.has_picture && !photo}<button class="lnk" type="button" onclick={() => (fromMatch = true)}>Use the photo from {offer.service_name}</button>{/if}<label class="do"><input type="file" accept="image/*" hidden onchange={e => (photo = e.currentTarget.files?.[0] ?? null)} />{p.picture || photo ? 'Another photo' : 'Add a photo'}</label>{#if photo}<small>{photo.name}</small><button class="lnk" type="button" onclick={() => (photo = null)}>Keep the old one</button>{:else if better && p.picture && !fromMatch}<Improve bind:one={better} id={p.id} place="edit" {changed} began={() => { if (JSON.stringify(v) === JSON.stringify(was)) close() }} />{/if}</div></div>
     {#each ROWS as [group, rows] (group)}{#if group}<h3 class="egroup">{group}</h3>{/if}
       {#each rows as [k, name, hint] (k)}{@render field(k, name, hint)}{/each}
       {#if group === ''}
@@ -102,7 +103,7 @@
     <div class="ef" class:wrong1={bad === 'tags'}><label for="p-tags">Tags</label><div><div class="cf">{#each v.tags as t, i (t.id)}<span class="ec"><span>{t.name}</span><button type="button" aria-label="Remove {t.name}" onclick={() => v.tags.splice(i, 1)}><Icon name="close" /></button></span>{/each}
       <input id="p-tags" type="text" placeholder="Add" autocomplete="off" bind:value={typed} oninput={suggest} onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); if (hits[0]) addTag(hits[0]) } }} /></div>
       {#if typed.trim()}<div class="sug">{#each hits as h (h.id)}<button type="button" onclick={() => addTag(h)}>{h.name}{#if h.also}<i>{h.also}</i>{/if}</button>{:else}<small class="hint2">No tag has that name</small>{/each}</div>{/if}</div></div>
-    <div class="ef" class:wrong1={bad === 'links'}><label for="p-links">Links</label><div><div class="cf">{#each v.links as l, i (l)}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
+    <div class="ef" class:wrong1={bad === 'links'}><label for="p-links">Links</label><div><div class="cf">{#each v.links as l, i}<span class="ec"><span>{l.replace(/^https?:\/\/(www\.)?/, '')}</span><button type="button" aria-label="Remove {l}" onclick={() => v.links.splice(i, 1)}><Icon name="close" /></button></span>{/each}
       <input id="p-links" type="url" placeholder="Paste a link" autocomplete="off" bind:value={link} onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); addLink() } }} onblur={addLink} /></div></div></div>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>
