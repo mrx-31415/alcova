@@ -9,13 +9,13 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
-struct Told { questions: Vec<Value>, pictures_with_key: usize, pictures: usize, broken: bool, /** Knows the same scenes under other ids, a little differently */ other: bool }
-type Box1 = Arc<Mutex<Told>>;
+pub(crate) struct Told { questions: Vec<Value>, pictures_with_key: usize, pictures: usize, broken: bool, no_categories: bool, /** Knows the same scenes under other ids, a little differently */ other: bool }
+pub(crate) type Box1 = Arc<Mutex<Told>>;
 struct T { _t: tempfile::TempDir, a: Arc<App>, told: Box1, at: String, host: String }
 
 fn person(id: &str, name: &str, gender: &str) -> Value {
     json!({"as": null, "performer": {"id": id, "name": name, "gender": gender, "birth_date": "1990-05-10", "height": 170, "measurements": {"band_size": 34, "cup_size": "C", "waist": 25, "hip": 36}, "breast_type": "NATURAL", "country": "SE",
-        "aliases": [format!("{name} Other")], "urls": [{"url": "https://people.example/1"}], "images": [{"url": "HOST/picture", "width": 30, "height": 40}], "merged_ids": ["old-".to_string() + id]}})
+        "aliases": [format!("{name} Other")], "urls": [{"url": "https://people.example/1"}], "images": if id == "p2" { json!([{"url": "HOST/picture?90", "width": 90, "height": 60}, {"url": "HOST/picture?70", "width": 70, "height": 100}, {"url": "HOST/picture?90", "width": 90, "height": 60}]) } else { json!([{"url": "HOST/picture", "width": 30, "height": 40}]) }, "merged_ids": ["old-".to_string() + id]}})
 }
 fn scenes() -> Vec<Value> {
     let s = |id: &str, title: &str, prints: Value, duration: i64, people: Vec<Value>| json!({"id": id, "title": title, "date": "2024-03-02", "details": "A day out", "duration": duration, "fingerprints": prints, "performers": people,
@@ -53,10 +53,11 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
         else if text.contains("findScenesBySceneFingerprints") { json!({"findScenesBySceneFingerprints": v["f"].as_array().unwrap().iter().map(|f| give(scenes().into_iter().filter(|s| f.as_array().unwrap().iter().any(|p| s["fingerprints"].as_array().unwrap().iter().any(|x| x["algorithm"] == p["algorithm"] && (x["hash"] == p["hash"] || p["algorithm"] == "PHASH" && near(x["hash"].as_str().unwrap(), p["hash"].as_str().unwrap()))))).collect())).collect::<Vec<_>>()}) }
         else if text.contains("queryTags") {
             // A hundred and fifty tags, so it takes two pages; the one with a category is on the second.
-            let all: Vec<Value> = (0..150).map(|i| match i {
-                120 => json!({"id": "t1", "name": "Beach", "aliases": ["Seaside"], "category": {"id": "c1", "name": "Place", "group": "SCENE", "description": null}}),
+            let mut all: Vec<Value> = (0..150).map(|i| match i {
+                120 => json!({"id": "t1", "name": "Beach", "aliases": ["Seaside", "Shore"], "description": "Where the sand meets the water.", "category": {"id": "c1", "name": "Place", "group": "SCENE", "description": null}}),
                 7 => json!({"id": "x7", "name": "Goth", "aliases": ["Gothic"], "category": {"id": "c2", "name": "Style", "group": "PEOPLE", "description": null}}),
                 _ => json!({"id": format!("x{i}"), "name": format!("Made-up {i}"), "aliases": [], "category": null}) }).collect();
+            if told.no_categories { for tag in &mut all { tag["category"] = Value::Null; } }
             let p = v["p"].as_u64().unwrap() as usize;
             json!({"queryTags": {"count": 150, "tags": all.iter().skip((p - 1) * 100).take(100).collect::<Vec<_>>()}})
         }
@@ -76,11 +77,11 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
         else { json!({"findScene": scenes().into_iter().find(|s| s["id"] == v["i"].as_str().unwrap().trim_start_matches("b-")).map(|s| give(vec![s])[0].clone())}) };
     axum::Json(json!({"data": data})).into_response()
 }
-async fn picture(State(b): State<Box1>, h: HeaderMap) -> Vec<u8> {
+async fn picture(State(b): State<Box1>, axum::extract::RawQuery(wide): axum::extract::RawQuery, h: HeaderMap) -> Vec<u8> {
     let mut t = b.lock().unwrap();
     t.pictures += 1; t.pictures_with_key += h.contains_key("apikey") as usize;
     let mut out = std::io::Cursor::new(vec![]);
-    image::DynamicImage::new_rgb8(600, 400).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    image::DynamicImage::new_rgb8(wide.map_or(600, |w| w.parse().unwrap()), 400).write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
 }
 
@@ -109,7 +110,7 @@ async fn setup() -> T {
     let (told, host) = made_up(false).await;
     T { _t: t, a, told, at: format!("{host}/graphql"), host }
 }
-async fn made_up(other: bool) -> (Box1, String) {
+pub(crate) async fn made_up(other: bool) -> (Box1, String) {
     let told = Box1::new(Mutex::new(Told { other, ..Default::default() }));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let host = format!("http://{}", l.local_addr().unwrap());
@@ -441,7 +442,8 @@ async fn icons_of_linked_sites_only_when_allowed() {
     let r = icon(&hosts[0]).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 32);
-    assert_eq!(icon(&hosts[1]).await.status, StatusCode::NOT_FOUND);
+    let r = icon(&hosts[1]).await;
+    assert_eq!((r.status, r.headers["cache-control"].to_str().unwrap()), (StatusCode::NOT_FOUND, "private, max-age=86400"), "the browser needn't ask at every visit");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -701,6 +703,41 @@ async fn a_performer_is_found_and_filled_in_from_a_match() {
     assert_eq!((&p["picture"], &p["services"], &p["birthdate"]), (&Value::Null, &json!([]), &Value::Null), "all put back: {p}");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn one_of_several_pictures_of_a_match_can_be_chosen() {
+    let t = setup().await;
+    t.key().await;
+    let m = t.ok("POST", "/performers/2/look-up", json!({"words": "nora"})).await[0].clone();
+    let all = m["pictures"].as_array().unwrap();
+    assert_eq!(all.iter().map(|p| (&p["width"], &p["height"])).collect::<Vec<_>>(), [(&json!(70), &json!(100)), (&json!(90), &json!(60))], "the upright one first, each once: {m}");
+    assert!(m["found"].get("pictures").is_none(), "their addresses aren't given: {m}");
+    let (id, wide) = (&m["id"], &all[1]["id"]);
+    let look = async |q: &str| { let r = Client::new(&t.a).ask("GET", &format!("/matches/{id}/picture{q}"), None).await; (r.status, r.body) };
+    let (best, other) = (look("").await, look(&format!("?image={}", wide.as_str().unwrap())).await);
+    assert_eq!((best.0, other.0, look("?image=nothing").await.0), (StatusCode::OK, StatusCode::OK, StatusCode::NOT_FOUND));
+    assert!(best.1 != other.1);
+    assert_eq!(t.ask("PATCH", "/performers/2", json!({"match": id, "photo_from_match": true, "match_picture": "nothing"})).await.0, StatusCode::BAD_REQUEST);
+    let width = |of: &str| t.n(&format!("SELECT width FROM pictures WHERE hash=({of})"));
+    t.ok("PATCH", "/performers/2", json!({"match": id, "photo_from_match": true, "match_picture": wide})).await;
+    assert_eq!(width("SELECT picture FROM performers WHERE id=2"), 90);
+    t.ok("PATCH", "/performers/2", json!({"match": id, "photo_from_match": true})).await;
+    assert_eq!(width("SELECT picture FROM performers WHERE id=2"), 70, "the best one, when none is named");
+
+    // The same for the cover of a scene.
+    t.look(json!([2])).await;
+    let (m, data): (i64, String) = t.a.db.read(|c| Ok(c.query_row("SELECT id,data FROM matches WHERE kind='scene' AND item=2 ORDER BY id LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+    let mut data: Value = serde_json::from_str(&data).unwrap();
+    let another = data["cover"].as_str().unwrap().to_string() + "?50";
+    data["pictures"].as_array_mut().unwrap().push(json!({"url": another, "width": 50, "height": 40}));
+    t.a.db.write(|c| Ok(c.execute("UPDATE matches SET data=?2 WHERE id=?1", rusqlite::params![m, data.to_string()])?)).unwrap();
+    let v = t.ok("GET", "/new-scenes", json!(null)).await;
+    let shown = of(&v, 2)["matches"].as_array().unwrap().iter().find(|x| x["id"] == m).unwrap()["pictures"].clone();
+    assert_eq!((shown.as_array().unwrap().len(), &shown[1]["width"]), (2, &json!(50)));
+    assert_eq!(t.ask("PATCH", "/scenes/2", json!({"match": m, "cover_from_match": true, "match_picture": "nothing"})).await.0, StatusCode::BAD_REQUEST);
+    t.ok("PATCH", "/scenes/2", json!({"match": m, "cover_from_match": true, "match_picture": shown[1]["id"]})).await;
+    assert_eq!(width("SELECT cover FROM scenes WHERE id=2"), 50);
+}
+
 #[tokio::test]
 async fn many_performers_are_filled_in_and_undone_one_by_one() {
     let t = setup().await;
@@ -806,6 +843,71 @@ async fn tags_are_matched_with_a_services_own_and_linked() {
     assert!(!t.ok("GET", "/tags/tidy", json!(null)).await["found"].as_array().unwrap().iter().any(|x| x["tags"] == json!([5]) && x["kind"] == "also"), "linked once");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn tag_details_use_links_or_other_names_and_undo_selected_changes() {
+    let t = setup().await;
+    t.sql("INSERT INTO tags(id,name,created_at,updated_at) VALUES(2,'Waterfront',0,0),(3,'Outdoors',0,0);
+        INSERT INTO aliases VALUES('tag',2,'Seaside'),('tag',2,'Gothic');
+        INSERT INTO tag_parents VALUES(3,2); INSERT INTO scene_tags VALUES(1,2)");
+    t.a.names_changed().unwrap();
+    let look = "/tags/2/look-up";
+    assert_eq!(t.ask("POST", look, json!({})).await.1["error"]["code"], "no_service");
+    t.key().await;
+    t.finish().await;
+    let before = t.ok("GET", "/tags/2", Value::Null).await;
+    let questions = t.told.lock().unwrap().questions.len();
+    let matches = t.ok("POST", look, json!({})).await;
+    assert_eq!(matches.as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Beach", "Goth"]);
+    assert_eq!(t.told.lock().unwrap().questions.len(), questions, "used the cached list");
+
+    let hit = &matches[0];
+    let changed = t.ok("PATCH", "/tags/2", json!({"details": hit["description"], "aliases": ["Seaside", "Gothic", hit["aliases"][1]]})).await;
+    let after = t.ok("GET", "/tags/2", Value::Null).await;
+    for field in ["name", "category", "parents", "children"] { assert_eq!(after[field], before[field], "{field}"); }
+    assert_eq!(after["details"], hit["description"]);
+    assert_eq!(after["aliases"], json!(["Gothic", "Seaside", "Shore"]));
+    t.ok("POST", &format!("/runs/{}/undo", changed["run"]), json!({})).await;
+    assert_eq!(t.ok("GET", "/tags/2", Value::Null).await, before);
+
+    let hit = &matches[1];
+    let renamed = t.ok("PATCH", "/tags/2", json!({"name": hit["name"], "keep_old_name": true})).await;
+    let after = t.ok("GET", "/tags/2", Value::Null).await;
+    assert_eq!(after["name"], "Goth");
+    assert_eq!(after["aliases"], json!(["Gothic", "Seaside", "Waterfront"]));
+    assert_eq!(after["parents"], before["parents"]);
+    t.ok("POST", &format!("/runs/{}/undo", renamed["run"]), json!({})).await;
+    assert_eq!(t.ok("GET", "/tags/2", Value::Null).await, before);
+
+    assert_eq!(t.ask("PATCH", "/tags/2", json!({"name": "Beach", "merge_into": 3})).await.0, StatusCode::BAD_REQUEST);
+    let beach = t.ok("GET", "/tags/1", Value::Null).await;
+    let merged = t.ok("PATCH", "/tags/2", json!({"name": "Beach", "merge_into": 1, "aliases": ["Shore"], "details": matches[0]["description"], "category": matches[0]["category"]})).await;
+    let after = t.ok("GET", "/tags/1", Value::Null).await;
+    assert_eq!(after["aliases"], json!(["Gothic", "Seaside", "Shore", "Waterfront"]));
+    assert_eq!(after["category"], "Place");
+    assert_eq!(after["details"], matches[0]["description"]);
+    assert_eq!(after["parents"], before["parents"]);
+    assert_eq!(t.ask("GET", "/tags/2", Value::Null).await.0, StatusCode::NOT_FOUND);
+    t.ok("POST", &format!("/runs/{}/undo", merged["run"]), json!({})).await;
+    assert_eq!(t.ok("GET", "/tags/1", Value::Null).await, beach);
+    assert_eq!(t.ok("GET", "/tags/2", Value::Null).await, before);
+
+    t.ok("POST", "/tags/link", json!({"links": [{"tag": 2, "endpoint": t.at, "id": "t1"}]})).await;
+    t.told.lock().unwrap().no_categories = true;
+    t.sql("DELETE FROM service_tags; DELETE FROM service_lists");
+    let linked = t.ok("POST", look, json!({})).await;
+    assert_eq!(linked.as_array().unwrap().len(), 1);
+    assert_eq!(linked[0]["id"], "t1");
+    assert_eq!(linked[0]["category"], Value::Null);
+    assert_eq!(linked[0]["description"], matches[0]["description"]);
+    assert_eq!(t.ok("POST", look, json!({"words": "gothic"})).await[0]["name"], "Goth");
+    let many = t.ok("POST", look, json!({"words": "a"})).await;
+    assert!((2..=50).contains(&many.as_array().unwrap().len()), "{}", many.as_array().unwrap().len());
+    assert_eq!(t.ok("POST", look, json!({"words": "SHORE"})).await[0]["name"], "Beach");
+    t.sql("INSERT INTO external_ids(kind,item,service,id) SELECT kind,item,service,'x4' FROM external_ids WHERE kind='tag' AND item=2");
+    let linked = t.ok("POST", look, json!({})).await;
+    assert_eq!(linked.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["t1", "x4"]);
+}
+
 /// How far looking up got can be filtered on, per service, without asking anyone, and only by those who may edit.
 #[tokio::test(flavor = "multi_thread")]
 async fn how_far_looking_up_got_can_be_filtered_on() {
@@ -873,4 +975,27 @@ async fn linking_remembers_what_was_not_found() {
     let v = t.ok("POST", "/scenes/query", q("unknown")).await;
     assert!(v["items"].as_array().unwrap().iter().any(|i| i["id"] == linked));
     assert_eq!(t.ok("POST", "/scenes/query", q("nothing")).await["total"], nothing);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_that_are_missing_are_added_if_that_was_chosen_and_go_again_with_an_undo() {
+    let t = setup().await;
+    t.key().await;
+    t.ok("PATCH", "/settings", json!({"new_tags": true})).await;
+    let v = t.look(json!([2])).await;
+    let m = &of(&v, 2)["matches"][0];
+    assert_eq!(m["new_tags"].as_array().map(Vec::len), m["other_tags"].as_u64().map(|n| n as usize), "what will be added is told before: {m}");
+    assert!(m["other_tags"].as_u64().unwrap() > 0, "{m}");
+    let v = t.look(json!([1])).await;
+    let (tags, on) = (t.n("SELECT count(*) FROM tags"), t.n("SELECT count(*) FROM scene_tags WHERE scene_id=1"));
+    assert!(tags > 1 && on > 1, "{tags} {on}");
+    assert_eq!(t.n("SELECT count(*) FROM tags g WHERE g.id>1 AND NOT EXISTS(SELECT 1 FROM external_ids WHERE kind='tag' AND item=g.id)"), 0, "each is tied to the service, so it is known again");
+    let name = t.a.db.read(|c| Ok(c.query_row("SELECT name FROM tags WHERE id>1 LIMIT 1", [], |r| r.get::<_, String>(0))?)).unwrap();
+    t.ok("POST", &format!("/runs/{}/undo", v["last"]["run"]), json!({})).await;
+    assert_eq!((t.n("SELECT count(*) FROM tags"), t.n("SELECT count(*) FROM scene_tags")), (1, 0), "the library is as it was");
+    // Two tags here go by that name: nobody knows which it is, so neither is used and none is made.
+    let q = name.replace('\'', "''");
+    t.sql(&format!("INSERT INTO tags(id,name,created_at,updated_at) VALUES(50,'One',0,0),(51,'Other',0,0); INSERT INTO aliases(kind,item,alias) VALUES('tag',50,'{q}'),('tag',51,'{q}')"));
+    t.look(json!([1])).await;
+    assert_eq!(t.n(&format!("SELECT count(*) FROM tags WHERE name='{q}'")) + t.n("SELECT count(*) FROM scene_tags WHERE tag_id IN (50,51)"), 0);
 }

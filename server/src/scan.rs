@@ -9,6 +9,7 @@
 //! Files are only ever read. One that is gone is marked, and keeps everything that is known about it.
 use crate::db::{Db, now};
 use crate::media::{VIDEO, oshash};
+use crate::tree::{self, Spot, Trees};
 use crate::{captions, scenes, system, work};
 use anyhow::{Context, Result, bail, ensure};
 use rayon::prelude::*;
@@ -32,6 +33,7 @@ pub struct Options {
     /// For `Mode::Path`: the folder as it is on this computer.
     pub path: Option<PathBuf>,
     pub skip: Vec<Regex>,
+    pub patterns: Patterns,
     /// Accept that a large part of the library is gone.
     pub force: bool,
     /// Files changed more recently than this may still be being written.
@@ -52,6 +54,55 @@ pub struct Found {
 /// Names to leave out, separated by commas. `*` stands for anything; capitals don't matter.
 pub fn skips(text: &str) -> Vec<Regex> {
     text.split([',', '\n']).map(str::trim).filter(|p| !p.is_empty()).filter_map(|p| Regex::new(&format!("(?i)^{}$", p.split('*').map(regex::escape).collect::<Vec<_>>().join(".*"))).ok()).collect()
+}
+
+/// One pattern for whole paths, as Stash reads it: capitals don't matter.
+pub fn pattern(p: &str) -> Option<Regex> { if p.trim().is_empty() { return None; } regex::RegexBuilder::new(p).case_insensitive(true).build().ok() }
+/// The same as names for `skips`, if a pattern for whole paths can be written that way: `-sample\.(mp4|mkv)$` is
+/// `*-sample.mp4` and `*-sample.mkv`. None if it says more than names can, such as which folder something is in.
+pub fn as_names(p: &str) -> Option<Vec<String>> {
+    let (p, ends) = match p.strip_suffix('$') { Some(x) if !x.ends_with('\\') => (x, true), _ => (p, false) };
+    let p = p.strip_prefix("^.*").or_else(|| p.strip_prefix(".*")).unwrap_or(p);
+    let (p, ends) = match p.strip_suffix(".*") { Some(x) if !x.ends_with('\\') => (x, false), _ => (p, ends) };
+    let plain = |c: char| !r"\.*+?()[]{}|^$,".contains(c) && !c.is_control();
+    let mut all = vec![String::new()];
+    let mut rest = p.chars();
+    while let Some(c) = rest.next() {
+        let one = match c {
+            '\\' => vec![rest.next().filter(|c| c.is_ascii_punctuation() && !"*,".contains(*c))?.to_string()],
+            // A dot stands for any character. Before the ending of a file's name only a dot is meant.
+            '.' if ends && !rest.as_str().is_empty() && rest.as_str().chars().all(|c| c.is_ascii_alphanumeric() || "(?:|)".contains(c)) => vec![".".into()],
+            '(' => {
+                let (inside, after) = rest.as_str().split_once(')')?;
+                let of: Vec<String> = inside.strip_prefix("?:").unwrap_or(inside).split('|').map(String::from).collect();
+                if of.iter().any(|x| !x.chars().all(plain)) { return None; }
+                rest = after.chars();
+                of
+            }
+            c if plain(c) => vec![c.to_string()],
+            _ => return None,
+        };
+        if matches!(rest.as_str().chars().next(), Some('*' | '+' | '?' | '{')) || all.len() * one.len() > 20 { return None; }
+        all = all.iter().flat_map(|a| one.iter().map(move |o| format!("{a}{o}"))).collect();
+    }
+    all.into_iter().map(|n| {
+        let (n, front) = match n.strip_prefix('/') { Some(x) => (x, ""), None => (n.as_str(), "*") };
+        let (n, back) = match n.strip_suffix('/') { Some(x) if !ends => (x, ""), _ => (n, if ends { "" } else { "*" }) };
+        let name = format!("{front}{n}{back}");
+        (!n.is_empty() && !n.contains('/') && name.trim() == name).then_some(name)
+    }).collect()
+}
+/// Whole paths to leave out.
+#[derive(Default, Clone)]
+pub struct Patterns { pub all: Vec<Regex>, /** Folders here, and what they are called where the patterns come from */ pub named: Vec<(String, String)> }
+impl Patterns {
+    /// A folder is tried with a slash behind it, as Stash does: a pattern for files that fits its name doesn't leave it out.
+    fn fits(&self, path: &Path, folder: bool) -> bool {
+        if self.all.is_empty() { return false; }
+        let mut p = crate::stash::here(&self.named, &path.to_string_lossy());
+        if folder { p.push('/'); }
+        self.all.iter().any(|r| r.is_match(&p))
+    }
 }
 
 struct Root { id: i64, path: PathBuf }
@@ -84,7 +135,8 @@ impl Walk<'_> {
         tracing::warn!("can't read the folder {}: {e}", at(&self.root.path, rel).display());
         self.out.lock().unwrap().bad.push(rel.into());
     }
-    fn visit<'s>(&'s self, s: &rayon::Scope<'s>, rel: String, recurse: bool) {
+    fn visit<'s>(&'s self, s: &rayon::Scope<'s>, rel: String, recurse: bool, spot: Option<Spot>) {
+        if let Some(x) = &spot { x.begin(); }
         (self.tick)(self.checked.fetch_add(1, Relaxed) + 1, self.files_checked.load(Relaxed));
         let abs = at(&self.root.path, &rel);
         // The folder's time is taken before listing it, so a change made meanwhile is seen next time.
@@ -92,12 +144,12 @@ impl Walk<'_> {
             Ok(m) if m.is_dir() => system::changed_at(&m),
             Ok(_) => { self.out.lock().unwrap().gone.insert(rel); return; }
             Err(e) if e.kind() == ErrorKind::NotFound => { self.out.lock().unwrap().gone.insert(rel); return; }
-            Err(e) => return self.bad(&rel, &e),
+            Err(e) => { if let Some(x) = &spot { x.unreadable(); } return self.bad(&rel, &e) }
         };
         let known = self.folders.get(&rel);
         // A folder that was last listed before captions were looked for is listed once more.
         if self.o.mode == Mode::Quick && known.is_some_and(|k| k.1 == time && !self.files.get(&k.0).is_some_and(|f| f.values().any(|f| !f.missing && f.captions.is_none()))) { return; }
-        let entries = match fs::read_dir(&abs).and_then(|d| d.collect::<std::io::Result<Vec<_>>>()) { Ok(e) => e, Err(e) => return self.bad(&rel, &e) };
+        let entries = match fs::read_dir(&abs).and_then(|d| d.collect::<std::io::Result<Vec<_>>>()) { Ok(e) => e, Err(e) => { if let Some(x) = &spot { x.unreadable(); } return self.bad(&rel, &e) } };
         let captioned = captions::captioned(entries.iter().filter_map(|e| e.file_name().into_string().ok()).collect::<Vec<_>>().iter().map(String::as_str));
         let files = known.and_then(|k| self.files.get(&k.0));
         let (mut found, mut seen, mut waiting) = (vec![], vec![], 0);
@@ -112,17 +164,18 @@ impl Walk<'_> {
             let target = if kind.is_symlink() { fs::metadata(e.path()).ok() } else { None };
             let folder = kind.is_dir() || target.as_ref().is_some_and(|t| t.is_dir()) && fs::canonicalize(e.path()).is_ok_and(|t| !fs::canonicalize(&abs).is_ok_and(|a| a.starts_with(t)));
             if !folder && !(video && (kind.is_file() || target.as_ref().is_some_and(|t| t.is_file()))) { continue; }
-            if self.o.skip.iter().any(|r| r.is_match(&name)) {
+            if self.o.skip.iter().any(|r| r.is_match(&name)) || self.o.patterns.fits(&e.path(), folder) {
                 // What is in the library already stays, also if it is skipped from now on.
                 if !folder { seen.extend(old.map(|o| o.id)); continue; }
                 if !self.folders.contains_key(&join(&rel, &name)) { continue; }
             }
             if folder {
                 let child = join(&rel, &name);
-                if recurse || !self.folders.contains_key(&child) { s.spawn(move |s| self.visit(s, child, recurse)); }
+                if recurse || !self.folders.contains_key(&child) { let next = spot.as_ref().map(|x| x.enter(&name)); s.spawn(move |s| self.visit(s, child, recurse, next)); }
                 continue;
             }
             self.files_checked.fetch_add(1, Relaxed);
+            if let Some(x) = &spot { x.video(); }
             seen.extend(old.map(|o| o.id));
             // Gone or unreadable since the folder was listed: decide next time, and don't call it missing.
             let Some(m) = target.or_else(|| e.metadata().ok()) else { waiting += 1; continue };
@@ -146,10 +199,49 @@ impl Walk<'_> {
     }
 }
 
+/// Whether this is a file, by asking its disk. The system otherwise remembers what a network disk said a moment ago.
+#[cfg(target_os = "linux")]
+fn asked(p: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+    let mut s: libc::statx = unsafe { std::mem::zeroed() };
+    unsafe { libc::statx(libc::AT_FDCWD, path.as_ptr(), libc::AT_STATX_FORCE_SYNC, libc::STATX_BASIC_STATS, &mut s) == 0 && u32::from(s.stx_mode) & libc::S_IFMT == libc::S_IFREG }
+}
+#[cfg(not(target_os = "linux"))]
+fn asked(p: &Path) -> bool { p.is_file() }
+/// What a trial look has seen so far.
+#[derive(Default)]
+pub struct Seen { pub videos: AtomicUsize, pub folders: AtomicUsize }
+/// Goes through these folders as a full look does, and changes nothing. Whether it got to the end in the time it may take.
+pub fn try_out(folders: &[PathBuf], skip: &[Regex], most: std::time::Duration, seen: &Seen, trees: &Trees) -> Result<bool> {
+    let until = std::time::Instant::now() + most;
+    fn visit<'s>(s: &rayon::Scope<'s>, dir: PathBuf, spot: Spot, skip: &'s [Regex], seen: &'s Seen, until: std::time::Instant) {
+        if std::time::Instant::now() > until { return; }
+        spot.begin();
+        seen.folders.fetch_add(1, Relaxed);
+        let entries = fs::read_dir(&dir);
+        if entries.is_err() { spot.unreadable(); }
+        for e in entries.into_iter().flatten().flatten() {
+            let Ok(name) = e.file_name().into_string() else { continue };
+            if name.starts_with(['.', '@', '#', '$']) || skip.iter().any(|r| r.is_match(&name)) { continue; }
+            // Links to folders aren't followed: one could lead back to where it is.
+            if e.file_type().is_ok_and(|k| k.is_dir()) { let next = spot.enter(&name); s.spawn(move |s| visit(s, e.path(), next, skip, seen, until)); continue; }
+            if name.rsplit_once('.').is_some_and(|x| VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) && asked(&e.path()) { seen.videos.fetch_add(1, Relaxed); spot.video(); }
+        }
+    }
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(32).build()?;
+    let all: Vec<_> = folders.iter().map(|f| (f, tree::plant(trees, f))).collect();
+    pool.scope(|s| for (f, t) in &all { let spot = t.top(); s.spawn(move |s| visit(s, f.to_path_buf(), spot, skip, seen, until)); });
+    for (_, t) in &all { t.finish(); }
+    Ok(std::time::Instant::now() <= until)
+}
+
 fn has_captions(some: &HashSet<String>, name: &str) -> bool { !some.is_empty() && name.rsplit_once('.').is_some_and(|n| some.contains(&n.0.to_lowercase())) }
 
-/// What was found, and the scenes that look different because of it.
-pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result<(Found, Vec<i64>)> {
+#[cfg(test)]
+pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result<(Found, Vec<i64>)> { run_shown(db, o, tick, None) }
+/// What was found, and the scenes that look different because of it. The folders that are looked through as a whole are drawn in `trees`.
+pub fn run_shown(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync), trees: Option<&Trees>) -> Result<(Found, Vec<i64>)> {
     let (roots, mut folders, files) = db.read(|c| {
         let roots: Vec<Root> = c.prepare("SELECT id,path FROM roots ORDER BY id")?.query_map([], |r| Ok(Root { id: r.get(0)?, path: r.get::<_, String>(1)?.into() }))?.collect::<rusqlite::Result<_>>()?;
         let mut folders: HashMap<i64, HashMap<String, (i64, i64)>> = HashMap::new();
@@ -186,7 +278,11 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result
         };
         let recurse = o.mode != Mode::Quick || folders.is_empty();
         let w = Walk { o, root, folders, files: &files, out: Mutex::default(), checked: &checked, files_checked: &files_checked, tick };
-        pool.scope(|s| for f in start { let w = &w; s.spawn(move |s| w.visit(s, f, recurse)); });
+        // A look at all of it: every folder is reached from the top, also when no videos are known yet.
+        let whole = start.len() == 1 && start[0].is_empty() && (recurse || total == 0);
+        let tree = trees.filter(|_| whole).map(|t| tree::plant(t, &root.path));
+        pool.scope(|s| for f in start { let w = &w; let spot = tree.as_ref().map(|t| t.top()); s.spawn(move |s| w.visit(s, f, recurse, spot)); });
+        if let Some(t) = &tree { t.finish(); }
         let mut out = w.out.into_inner().unwrap();
         if out.bad.iter().any(|b| b.is_empty()) { f.offline += 1; continue; }
         // Known folders that looking everywhere never reached no longer exist, unless something above them can't be read.

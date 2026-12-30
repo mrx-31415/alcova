@@ -63,7 +63,7 @@
   const lanes = $derived(all), shown = $derived(lanes ? [...seen, ...details] : [])
   const spread = () => { all = !all; localStorage.lanes = all ? 'on' : 'off' }
   const parts = $derived(mostly(every, t?.spacing ?? 0, t?.upto ?? length))
-  $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: every[p.row]?.color ?? '#cdb8ff' }))) })
+  $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: every[p.row]?.color ?? '#82b1ff' }))) })
   $effect(() => { const v = player?.video; if (!v || !seen.length) return; const go = () => (at = v.currentTime); go(); v.addEventListener('timeupdate', go); v.addEventListener('seeking', go); return () => { v.removeEventListener('timeupdate', go); v.removeEventListener('seeking', go) } })
   const name = (r: Row) => r.tag?.name ?? r.label
   const pct = (x: number) => 100 * Math.max(0, Math.min(1, x / (length || 1)))

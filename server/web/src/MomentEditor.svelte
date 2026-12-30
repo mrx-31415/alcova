@@ -2,6 +2,9 @@
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { byId, load, store } from './lib/tags.svelte'
+  import { demo } from './lib/demo.svelte'
+  import { tried } from './lib/tour.svelte'
+  import { show } from './lib/way'
   import Icon from './Icon.svelte'
   import MomentTimes from './MomentTimes.svelte'
   import TagPick from './TagPick.svelte'
@@ -13,7 +16,8 @@
   } = $props()
   let start = $state(untrack(() => draft?.seconds ?? Math.max(0, at))), end = $state<number | null>(untrack(() => draft?.end ?? null)), title = $state(untrack(() => draft?.title ?? '')), tags = $state<number[]>(untrack(() => [...(draft?.tags ?? first)]))
   let wrong = $state(''), busy = $state(false), ready = $state(untrack(() => !id)), box = $state<HTMLDialogElement>()
-  $effect(() => { box?.showModal() })
+  $effect(() => { if (box) show(box, untrack(() => !!demo.adding)) })
+  $effect(() => { const t = demo.adding?.tag; if (t) untrack(() => { if (!tags.length) tags = [t] }) })
   $effect(() => untrack(() => {
     load().catch(() => {})
     if (id) api.get<Schemas['MomentSaved']>(`/moments/${id}`).then(m => { start = m.saved.seconds; end = m.saved.end ?? null; title = m.saved.title ?? ''; tags = m.saved.tags ?? []; ready = true }).catch(e => (wrong = (e as Error).message))
@@ -21,6 +25,7 @@
   const m = $derived(store.all ? byId() : new Map())
   async function save() {
     const b = { seconds: start, end, title: title.trim() || null, tags }
+    if (demo.adding) return tried()
     if (keep) return keep(b)
     busy = true; wrong = ''
     try { done(id ? await api.put<Schemas['MomentSaved']>(`/moments/${id}`, b) : await api.post<Schemas['MomentSaved']>('/moments', { ...b, scene })) }
