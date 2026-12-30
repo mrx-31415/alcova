@@ -58,6 +58,8 @@ export function placed(before: string[], next: Pack[]): Pack[] {
   for (const p of next) { const i = before.indexOf(keyOf(p)); if (i >= 0 && i < out.length) out[i] = p; else rest.push(p) }
   return out.map(p => p ?? rest.shift()!)
 }
+/** Without the small picture of one of the likely ones. */
+export const undressed = (i: Item, key: string): Item => ({ ...i, views: i.views.map(v => (v.likely ? { ...v, likely: v.likely.map(p => (keyOf(p) === key ? { ...p, pictures: undefined } : p)) } : v)) })
 /** The small picture on a button. */
 export const face = (p: NonNullable<Pack['pictures']>[number]) => `/api/v1/scenes/${p.scene}/frame?at=${p.at}&exact=true${p.part?.length === 4 ? `&part=${p.part.join(',')}` : ''}`
 /** The part of a picture around a point, left, top, right and bottom from 0 to 1, as wide against its height as the buttons are.

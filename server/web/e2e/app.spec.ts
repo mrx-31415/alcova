@@ -4020,11 +4020,11 @@ test('a plugin’s review page: it says where it begins, looks under other tags,
   for (const t of ['Paper kites', 'Windy days']) await press(from.getByRole('button', { name: `Don’t look under ${t}` }))
   await expect(page.getByText('All scenes')).toBeVisible(); expect(next.at(-1)!.tags).toEqual([]); await expect(from.getByRole('button', { name: 'Start from a tag' })).toBeVisible()
   // A no teaches it little. After a yes the one on the screen stays, and those behind it are other ones.
-  await expect(pack('No kite')).toBeEnabled(); await press(pack('No kite')); await expect(pack('A kite')).toBeEnabled(); await press(pack('A kite'))
+  await expect(pack('No kite')).toBeEnabled(); await page.waitForTimeout(400); await press(pack('No kite')); await expect(pack('A kite')).toBeEnabled(); await page.waitForTimeout(400); await press(pack('A kite'))
   const link = page.getByRole('link', { name: /Open the scene at/ }), was = await link.getAttribute('href')
   await expect.poll(() => yes, { timeout: 12000 }).toBeGreaterThan(3); await page.waitForTimeout(300)
   await expect(link).toHaveAttribute('href', was!); await expect(page.getByText('All scenes')).toBeVisible()
-  await expect(pack('No kite')).toBeEnabled(); await press(pack('No kite'))
+  await expect(pack('No kite')).toBeEnabled(); await page.waitForTimeout(400); await press(pack('No kite'))
   await expect(page.getByText('Similar pictures')).toBeVisible(); await expect(link).toHaveAttribute('href', /\/20$/); await expect(from).toHaveCount(0); await expect(page.getByText('Find one clear example')).toHaveCount(0)
   await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/alike-${info.project.name}.png` })
 })
@@ -4064,19 +4064,28 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/button-${info.project.name}.png` })
   await press(dialog.getByRole('button', { name: 'Use this part' })); await expect(dialog).toHaveCount(0); expect(dressed).toMatchObject([{ button: ['ball'], picture: { scene: 901, at: 10 } }]); expect(dressed[0].picture!.part).toHaveLength(4)
   await expect(c.locator('img')).toHaveAttribute('src', new RegExp(`scenes/901/frame\\?at=10&exact=true&part=${dressed[0].picture!.part.join(',')}`))
-  await press(dress); await press(dialog.getByRole('button', { name: 'Blue ball' })); await press(dialog.getByRole('button', { name: 'Automatic' })); await expect(c.locator('img')).toHaveCount(0); expect(dressed[1]).toMatchObject({ button: ['ball'], picture: null })
+  // What a button has is cut anew from its own picture, starting where it was cut.
+  const own = dialog.getByRole('button', { name: 'The one it has' })
+  await press(dress); await expect(own).toHaveCount(0); await press(dialog.getByRole('button', { name: 'Red kite + Tail', exact: true })); await press(own); await expect(dialog.locator('.frame1 img')).toHaveAttribute('src', /scenes\/911\/frame/); await expect(framed).toBeVisible()
+  const whole = (await dialog.locator('.frame1').boundingBox())!, cut = (await framed.boundingBox())!; expect((cut.x + cut.width / 2 - whole.x) / whole.width).toBeCloseTo(.5, 1); expect(cut.width / whole.width).toBeCloseTo(.5, 1); expect(cut.y).toBeCloseTo(whole.y, 0)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/recrop-${info.project.name}.png` })
+  await press(dialog.getByRole('button', { name: 'Right' })); await press(dialog.getByRole('button', { name: 'Use this part' })); await expect(dialog).toHaveCount(0); expect(dressed[1]).toMatchObject({ picture: { scene: 911, at: 5 } }); expect(dressed[1].picture!.part![0]).toBeGreaterThan(.25)
+  // Automatic takes away one from an earlier visit too, and there is nothing left to cut.
+  await press(dress); await press(dialog.getByRole('button', { name: 'Red kite', exact: true })); await expect(own).toBeVisible(); await press(dialog.getByRole('button', { name: 'Automatic' })); await expect(b.locator('img')).toHaveCount(0)
+  await press(dress); await press(dialog.getByRole('button', { name: 'Red kite', exact: true })); await expect(own).toHaveCount(0); await press(dialog.getByRole('button', { name: 'Close' })); dressed.splice(2, 1)
+  await press(dress); await press(dialog.getByRole('button', { name: 'Blue ball' })); await press(dialog.getByRole('button', { name: 'Automatic' })); await expect(c.locator('img')).toHaveCount(0); expect(dressed[2]).toMatchObject({ button: ['ball'], picture: null })
   // Two things in one picture. A button with details says all of them, and nothing moves.
   const was = await b.boundingBox(); await press(a); await press(c); await expect(a).toHaveAttribute('aria-pressed', 'true'); await expect(b).toHaveAttribute('aria-pressed', 'false'); await expect(mine.getByRole('listitem')).toHaveCount(3); expect((await b.boundingBox())!.width).toBeCloseTo(was!.width, 0)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/likely-${info.project.name}.png` })
   await press(b); await expect(a).toHaveAttribute('aria-pressed', 'false'); await expect(mine.getByRole('listitem')).toHaveCount(2); await press(a); await press(save)
   await expect.poll(() => saved[0]).toMatchObject({ scene: 901, says: { kite: 'yes', tail: 'yes', ball: 'yes' } })
   // The next picture has its own, where the first keeps its place though another is likelier, and one that nothing is known about has none.
-  await at(902); await expect(far).toContainText('1,201'); await expect(likely.getByRole('button')).toHaveText([/^Red kite \+ Tail/, /^Blue ball/]); await press(page.getByRole('button', { name: /^No toy/ })); await at(903); await expect(likely).toHaveCount(0)
+  await at(902); await expect(far).toContainText('1,201'); await expect(likely.getByRole('button')).toHaveText([/^Red kite \+ Tail/, /^Blue ball/]); await page.waitForTimeout(400); await press(page.getByRole('button', { name: /^No toy/ })); await at(903); await expect(likely).toHaveCount(0)
   // A long list is folded below what is likely, and searched by name.
   many = 40; saved.length = 0; await page.reload(); await at(901); const fold = page.getByRole('button', { name: 'All 43 choices' }), one = page.getByRole('group', { name: 'Choices', exact: true })
   await expect(one).toHaveCount(0); await press(fold); await expect(one.getByRole('button')).toHaveCount(43); await page.getByLabel('Find a choice').fill('thing 7'); await press(one.getByRole('button', { name: 'Thing 7' })); await expect(mine).toContainText('Thing 7'); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/likely2-${info.project.name}.png` })
-  await press(save); await at(902); await expect(one).toHaveCount(1); await press(page.getByRole('button', { name: /^No toy/ })); await at(903)
+  await press(save); await at(902); await expect(one).toHaveCount(1); await page.waitForTimeout(400); await press(page.getByRole('button', { name: /^No toy/ })); await at(903)
   const box = page.getByRole('checkbox', { name: 'Only a part of something else' }); await expect(box).not.toBeChecked(); if (info.project.name === 'tv') { await box.focus(); await page.keyboard.press('Space') } else await box.click()
   await expect(box).toBeChecked(); expect(marks).toEqual([{ id: 'toys', part: true }]); await noSideScroll(page)
   await press(page.getByRole('button', { name: 'Sort by: Toys' })); await expect(page.getByRole('dialog').getByRole('treeitem')).toContainText('12 yes')
@@ -4126,7 +4135,10 @@ test('a plugin’s review page: the answers to one question are under the thumb,
   const like = page.getByRole('dialog', { name: /Red kite$/ }), kites = page.getByRole('group', { name: 'Probably in this picture' }).getByRole('button', { name: /^Red kite/ })
   // Nothing to scroll to: they are in sight from the start, and one tap goes on.
   await at(901); await expect(yes).toBeInViewport({ ratio: 1 }); await expect(no).toBeInViewport({ ratio: 1 }); await expect(save).toHaveCount(0); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/bar-${info.project.name}.png` })
+  // A second tap right after isn't an answer to the next picture. The clock stands still, so that a slow computer is no later.
+  await page.evaluate(() => { const t = performance.now(); performance.now = () => t })
   await press(no); await at(902); await expect.poll(() => saved[0]).toMatchObject({ scene: 901, says: { rk: 'no' } })
+  await press(yes); await page.waitForTimeout(300); await at(902); expect(saved).toHaveLength(1); await page.evaluate(() => { delete (performance as { now?: unknown }).now }); await page.waitForTimeout(400)
   // What is nearly certain stands out in its place.
   await expect(yes).toHaveClass(/main/); await expect(save).toHaveCount(0); await press(yes); await at(903); await expect(yes).not.toHaveClass(/main/)
   // With something chosen it is added to that, and all is saved together.
@@ -4316,7 +4328,7 @@ test('a plugin’s review page: answer with one tap or a few choices, undo, and 
   // Another order drops what waited, and going back brings the first again.
   await page.getByLabel('Order').selectOption('Last to first'); await at(908); await page.getByLabel('Order').selectOption('First to last'); await at(901)
   // One tap answers and goes on.
-  await press(page.getByRole('button', { name: /^No kite/ })); await at(902); await expect.poll(() => [...saved.values()].map(s => [s.scene, s.at, s.says])).toEqual([[901, 10, { kite: 'no' }]])
+  await page.waitForTimeout(400); await press(page.getByRole('button', { name: /^No kite/ })); await at(902); await expect.poll(() => [...saved.values()].map(s => [s.scene, s.at, s.says])).toEqual([[901, 10, { kite: 'no' }]])
   // Choices of two groups go together, and changing the group keeps the first. Another picture of the scene is what is judged.
   await press(page.getByRole('button', { name: 'Red kite', exact: true })); await press(page.getByRole('group', { name: 'Kinds of choices' }).getByRole('button', { name: /^Blue/ })); await press(page.getByRole('button', { name: 'Blue ball', exact: true })); await press(page.getByRole('button', { name: 'Blue hat', exact: true }))
   const mine = page.getByRole('list', { name: 'Your answer so far' }); await expect(mine.getByRole('listitem')).toHaveCount(3)
@@ -4333,7 +4345,7 @@ test('a plugin’s review page: answer with one tap or a few choices, undo, and 
   await press(undo); await at(902); await expect(mine.getByRole('listitem')).toHaveCount(2); expect([...saved.values()].map(s => s.scene)).toEqual([901]); await press(save); await expect.poll(() => saved.size).toBe(2)
   await press(answer.getByRole('button', { name: 'Skip' })); await at(904); expect(got.at(-1)!.name).toMatch(/skip|next/)
   // While saving fails one can go on. After a reload it is sent again, once.
-  await expect.poll(() => saved.size).toBe(3); down = true; await press(page.getByRole('button', { name: /^A kite/ })); await at(905); await expect(page.getByText('One answer isn’t saved yet.', { exact: false })).toBeVisible(); await expect(undo).toBeDisabled()
+  await expect.poll(() => saved.size).toBe(3); down = true; await page.waitForTimeout(400); await press(page.getByRole('button', { name: /^A kite/ })); await at(905); await expect(page.getByText('One answer isn’t saved yet.', { exact: false })).toBeVisible(); await expect(undo).toBeDisabled()
   const word = got.filter(g => g.name === 'save').at(-1)!.b.request; await page.reload(); await at(905); down = false; await press(page.getByRole('button', { name: 'Try again' }))
   await expect.poll(() => saved.get(word)?.scene).toBe(904); await expect(page.getByText('saved yet', { exact: false })).toHaveCount(0)
   // Kept choices are there for the next picture.
