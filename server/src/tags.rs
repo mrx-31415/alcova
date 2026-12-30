@@ -331,7 +331,7 @@ fn take(r: &Run, id: i64, into: Option<i64>) -> Result<String> {
     g.markers = ids(c, "SELECT id FROM markers WHERE tag_id=?1", id)?;
     g.external = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='tag' AND item=?1")?.query_map([id], |x| Ok((x.get(0)?, x.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     g.examples = crate::merge::rows(c, "SELECT * FROM tag_examples WHERE tag_id=?1", id)?;
-    g.picks = crate::picks::tag_goes(c, id, into)?;
+    g.picks = crate::picks::goes(c, "tag", id, into)?;
     if let Some(t) = into {
         g.into = Some(t);
         // A picture both have stays as the one that stays has it.
@@ -397,7 +397,7 @@ pub fn restore(c: &Connection, run: i64, id: i64, before: &str) -> Result<()> {
         c.execute("DELETE FROM tag_examples WHERE id=?1 AND tag_id IS ?2", params![e["id"].as_i64(), g.into])?;
         crate::merge::insert(c, "tag_examples", e)?;
     }
-    crate::picks::tag_back(c, id, g.into, &g.picks)?;
+    crate::picks::back(c, "tag", id, g.into, &g.picks)?;
     for s in &g.scenes { crate::scenes::words_changed(c, *s)?; }
     Ok(())
 }

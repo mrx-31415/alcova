@@ -122,33 +122,33 @@ async fn clear(State(a): S, who: Who, Query(k): Query<OfKind>) -> R<StatusCode> 
     blocking(move || { a.db.write(|c| Ok(c.execute("DELETE FROM picks WHERE person_id=?1 AND kind=?2", params![who.id, k.kind.word()])?))?; Ok(StatusCode::NO_CONTENT) }).await
 }
 
-// When a tag goes, alone or into another one ------------------------------------------------------
+// When a tag or performer goes, alone or into another one ------------------------------------------------------
 
-/// A pick about a tag that is taken away, as it was.
+/// A pick about something that is taken away, as it was.
 #[derive(Serialize, Deserialize)]
 pub struct Was { id: i64, person: i64, left: i64, right: i64, says: String, scene: Option<i64>, at: i64, request: String }
-/// What was picked about this tag. Merged into another one the picks are about that one, and one between the two goes.
-/// Without one they go with the tag.
-pub fn tag_goes(c: &Connection, id: i64, into: Option<i64>) -> Result<Vec<Was>> {
-    let all = c.prepare_cached("SELECT id,person_id,left_id,right_id,says,scene_id,at,request FROM picks WHERE kind='tag' AND left_id=?1 UNION SELECT id,person_id,left_id,right_id,says,scene_id,at,request FROM picks WHERE kind='tag' AND right_id=?1")?
+/// What was picked about this one. Merged into another one the picks are about that one, and one between the two goes.
+/// Without one they go with it.
+pub fn goes(c: &Connection, kind: &str, id: i64, into: Option<i64>) -> Result<Vec<Was>> {
+    let all = c.prepare_cached(&format!("SELECT id,person_id,left_id,right_id,says,scene_id,at,request FROM picks WHERE kind='{kind}' AND left_id=?1 UNION SELECT id,person_id,left_id,right_id,says,scene_id,at,request FROM picks WHERE kind='{kind}' AND right_id=?1"))?
         .query_map([id], |r| Ok(Was { id: r.get(0)?, person: r.get(1)?, left: r.get(2)?, right: r.get(3)?, says: r.get(4)?, scene: r.get(5)?, at: r.get(6)?, request: r.get(7)? }))?.collect::<rusqlite::Result<_>>()?;
     if let Some(t) = into {
-        c.execute("DELETE FROM picks WHERE kind='tag' AND left_id IN (?1,?2) AND right_id IN (?1,?2)", [id, t])?;
-        c.execute("UPDATE picks SET left_id=?2 WHERE kind='tag' AND left_id=?1", [id, t])?;
-        c.execute("UPDATE picks SET right_id=?2 WHERE kind='tag' AND right_id=?1", [id, t])?;
+        c.execute(&format!("DELETE FROM picks WHERE kind='{kind}' AND left_id IN (?1,?2) AND right_id IN (?1,?2)"), [id, t])?;
+        c.execute(&format!("UPDATE picks SET left_id=?2 WHERE kind='{kind}' AND left_id=?1"), [id, t])?;
+        c.execute(&format!("UPDATE picks SET right_id=?2 WHERE kind='{kind}' AND right_id=?1"), [id, t])?;
     }
     Ok(all)
 }
-/// The tag is back, and the picks about it too. One that was taken back since stays so, and one about something that went
+/// It is back, and the picks about it too. One that was taken back since stays so, and one about something that went
 /// elsewhere since stays with that.
-pub fn tag_back(c: &Connection, id: i64, into: Option<i64>, all: &[Was]) -> Result<()> {
+pub fn back(c: &Connection, kind: &str, id: i64, into: Option<i64>, all: &[Was]) -> Result<()> {
     for p in all {
         if let Some(t) = into.filter(|t| ![p.left, p.right].contains(t)) {
             c.execute(&format!("UPDATE picks SET {0}_id=?1 WHERE id=?2 AND {0}_id=?3", if p.left == id { "left" } else { "right" }), [id, p.id, t])?;
             continue;
         }
-        c.execute("INSERT OR IGNORE INTO picks(id,person_id,kind,left_id,right_id,says,scene_id,at,request) SELECT ?1,?2,'tag',?3,?4,?5,(SELECT id FROM scenes WHERE id=?6),?7,?8
-            WHERE EXISTS(SELECT 1 FROM people WHERE id=?2) AND (SELECT count(*) FROM tags WHERE id IN (?3,?4))=2", params![p.id, p.person, p.left, p.right, p.says, p.scene, p.at, p.request])?;
+        c.execute(&format!("INSERT OR IGNORE INTO picks(id,person_id,kind,left_id,right_id,says,scene_id,at,request) SELECT ?1,?2,'{kind}',?3,?4,?5,(SELECT id FROM scenes WHERE id=?6),?7,?8
+            WHERE EXISTS(SELECT 1 FROM people WHERE id=?2) AND (SELECT count(*) FROM {kind}s WHERE id IN (?3,?4))=2"), params![p.id, p.person, p.left, p.right, p.says, p.scene, p.at, p.request])?;
     }
     Ok(())
 }
