@@ -18,8 +18,9 @@ export function still(side: HTMLElement) {
     if (it) was = top(it)
     high = side.scrollHeight
   }
+  // With some room: Safari puts what gets the cursor a little higher than it is told.
   let covers = 0
-  const pad = () => { const h = side.querySelector<HTMLElement>(':scope > .top')?.offsetHeight ?? 0; if (h !== covers) { covers = h; side.style.scrollPaddingTop = h + 'px' } }
+  const pad = () => { const h = side.querySelector<HTMLElement>(':scope > .top')?.offsetHeight ?? 0; if (h !== covers) { covers = h; side.style.scrollPaddingTop = h + 16 + 'px' } }
   const keep = () => { pad(); if (it?.isConnected && side.scrollTop > 0) { const by = top(it) - was; if (Math.abs(by) >= 1) side.scrollTop += by } look() }
   // A panel that became too short for where it was scrolled also scrolls, without anyone doing it.
   on('scroll', () => (side.scrollHeight === high ? look() : keep())); for (const what of ['pointerdown', 'focusin']) on(what, e => look(e.target as Element))
