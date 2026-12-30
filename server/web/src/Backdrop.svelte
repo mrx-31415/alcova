@@ -3,20 +3,22 @@
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { innerHeight, innerWidth } from 'svelte/reactivity/window'
-  import { DRAWN, FIELD, stars } from './lib/backdrop'
+  import { DRAWN, FIELD, specks, stars } from './lib/backdrop'
+  import { PAINTED, file } from './lib/paintings'
   import { full, type Tune } from './lib/tune'
-  import { pace, paint, strip, } from './lib/lights'
+  import { pace, paint, strip } from './lib/lights'
   import { scene, shift, view } from './lib/planes'
   import type { Fade } from './lib/pieces'
   let { kind, tune, small = false }: { kind: string; tune?: Tune; small?: boolean } = $props()
   const id = $props.id(), less = new MediaQuery('prefers-reduced-motion:reduce')
   const shapes = $derived(DRAWN[kind]?.() ?? []), dots = $derived(kind === 'stars' ? stars() : null), deep = $derived(scene(kind, tune)), set = $derived(full(kind, tune)), far = $derived(set.movement / 100)
+  const painting = $derived(PAINTED.includes(kind)), at = (layer: string, mode: 'dark' | 'light') => `url(${file(kind, layer, mode)})`
   // Its own size: that of the window changes on a phone when the bars of the browser slide away.
   let wide = $state(0), high = $state(0)
   const seen = $derived(small || !deep ? { x: 0, y: 0, ...FIELD } : view(deep.focus, wide || (innerWidth.current ?? FIELD.w), high || (innerHeight.current ?? FIELD.h)))
   const moves = $derived(!small && !!deep && far > 0 && !less.current && !document.documentElement.classList.contains('tv'))
   let drawings = $state<(HTMLElement | SVGSVGElement)[]>([]), held = $state(false)
-  const light = $derived(deep?.planes.find(p => p.light)?.light), lit = $derived(moves && !!light)
+  const light = $derived(deep?.planes.find(p => p.light)?.light), lit = $derived(moves && !!light), alive = $derived(moves && !!deep?.planes.some(p => p.light || p.flickers || p.sparks))
   let sky = $state<HTMLCanvasElement>(), clock = 8, painted = $state(0)
   // The canvas has the colours of the theme, which can change under it.
   $effect(() => {
@@ -49,7 +51,7 @@
   })
   // A video has the attention and the graphics card. Previews loop, and don't count.
   $effect(() => {
-    if (!lit) return
+    if (!alive) return
     const on = new Set<EventTarget>(), off = (e: Event) => { on.delete(e.currentTarget!); held = on.size > 0 }
     const play = ({ target: v }: Event) => { if (!(v instanceof HTMLVideoElement) || v.loop) return; on.add(v); held = true; for (const e of ['pause', 'emptied']) v.addEventListener(e, off, { once: true }) }
     document.addEventListener('play', play, true)
@@ -76,8 +78,12 @@
   {#if f.round}<radialGradient id={name} gradientUnits="userSpaceOnUse" cx={f.round[0]} cy={f.round[1]} r={f.round[2]}>{@render stops()}</radialGradient>
   {:else if f.line}<linearGradient id={name} gradientUnits={f.own ? 'objectBoundingBox' : 'userSpaceOnUse'} x1={f.line[0]} y1={f.line[1]} x2={f.line[2]} y2={f.line[3]}>{@render stops()}</linearGradient>{/if}
 {/if}{/snippet}
-<div class="behind" class:small class:deep class:moves class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true" bind:clientWidth={wide} bind:clientHeight={high}>
-  {#if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><canvas bind:this={sky}></canvas></div>{:else}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
+<div class="behind" class:small class:deep class:moves class:painted={painting} class:held class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true" bind:clientWidth={wide} bind:clientHeight={high}>
+  {#if small && painting}<i class="whole" style:--dark={at('small', 'dark')} style:--light={at('small', 'light')}></i>
+  {:else if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><canvas bind:this={sky}></canvas></div>
+  {:else if p.picture && p.box}<div class="plane" bind:this={drawings[i]}><i class={p.flickers && `flickers ${p.flickers}`} style:--dark={at(p.picture, 'dark')} style:--light={at(p.picture, 'light')} style:left="{((p.box[0] - seen.x) / seen.w) * 100}%" style:top="{((p.box[1] - seen.y) / seen.h) * 100}%" style:width="{(p.box[2] / seen.w) * 100}%" style:height="{(p.box[3] / seen.h) * 100}%"></i></div>
+  {:else if p.sparks}<div class="plane sparks {p.sparks}" bind:this={drawings[i]}>{#each specks(p.sparks, 24) as s, j (j)}<b style:left="{((s.x - seen.x) / seen.w) * 100}%" style:top="{((s.y - seen.y) / seen.h) * 100}%" style:--size="{s.size}px" style:--dx="{s.dx}px" style:--dy="{s.dy}px" style:--see={s.see} style:animation-duration="{s.takes}s" style:animation-delay="-{s.from}s"></b>{/each}</div>
+  {:else}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
     <g style:filter={p.soft ? `blur(${p.soft}px)` : null}>{#each p.pieces as s, j (j)}{@const name = `${id}-${i}-${j}`}{@const paint = (f: string | Fade | undefined, end: string) => (!f ? 'none' : typeof f === 'string' ? f : `url(#${name}${end})`)}
       <defs>{@render fade(s.fill, name + 'f')}{@render fade(s.stroke, name + 's')}</defs>
       <path class:sunk={s.sunk} fill-rule={s.holes ? 'evenodd' : null} d={s.d} style:fill={paint(s.fill, 'f')} style:stroke={paint(s.stroke, 's')} style:stroke-width={s.width} />{/each}</g>

@@ -1491,14 +1491,14 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await open(page)
   await page.goto('/#/settings/look')
   const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
-  await expect(behind).toHaveAttribute('data-kind', 'aurora')
+  await expect(behind).toHaveAttribute('data-kind', 'fells')
   await page.getByRole('button', { name: /^Midnight/ }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'moons')
+  await expect(behind).toHaveAttribute('data-kind', 'crescent')
   await page.getByRole('button', { name: /^High contrast/ }).click()
   await expect(root).toHaveAttribute('data-bg', 'theme')
   await expect(behind).toHaveCount(0)
   await page.getByRole('button', { name: /^Lapis/ }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'facets')
+  await expect(behind).toHaveAttribute('data-kind', 'lapis')
   await group.getByRole('button', { name: 'Layers' }).click()
   await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await page.reload()
@@ -1511,7 +1511,7 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await expect(behind).toHaveCount(0)
   await expect.poll(pane).toBe('solid')
   await group.getByRole('button', { name: "Theme's choice" }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'aurora')
+  await expect(behind).toHaveAttribute('data-kind', 'fells')
 })
 
 test('a backdrop with depth shifts as the page scrolls, except on a TV or when asked for less motion', async ({ page }, info) => {
@@ -1548,7 +1548,7 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect.poll(moves).toBe(false)
   // No night sky on a light page, but a sunrise, with clouds that drift as slowly.
   await page.evaluate(() => { localStorage.mode = 'light'; dispatchEvent(new StorageEvent('storage')) })
-  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'sunrise')
+  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'daybreak')
   await expect.poll(moves).toBe(false)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect.poll(moves).toBe(true)
@@ -1560,7 +1560,7 @@ test('a backdrop is adjusted, and kept', async ({ page }) => {
   const behind = page.locator('.behind:not(.small)'), drawn = () => behind.locator('path').last().getAttribute('d'), panel = page.getByRole('group', { name: 'Adjust the backdrop' })
   // A theme picked before keeps its look.
   await page.getByRole('button', { name: /^Petrol and lilac/ }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'arcade')
+  await expect(behind).toHaveAttribute('data-kind', 'pavilion')
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Arches', exact: true }).click()
   await expect(behind).toHaveAttribute('data-kind', 'arches')
   const ours = await drawn()
@@ -1582,7 +1582,44 @@ test('a backdrop is adjusted, and kept', async ({ page }) => {
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: 'Facets' }).click()
   await expect(page.getByRole('button', { name: 'Adjust', exact: true })).toHaveCount(0)
   await page.getByRole('group', { name: 'Backdrop', exact: true }).getByRole('button', { name: "Theme's choice" }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'arcade')
+  await expect(behind).toHaveAttribute('data-kind', 'pavilion')
+})
+
+test('a painted backdrop has layers that shift, a fire that stands still when it should, and only the settings it can have', async ({ page }, info) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const behind = page.locator('.behind:not(.small)'), fire = behind.locator('.flickers'),
+    // A computer that is slow with it shows no fire that moves, which a busy one here can turn out to be.
+    burns = () => fire.evaluate(e => { document.documentElement.classList.remove('slow'); return getComputedStyle(e).animationName !== 'none' })
+  await page.getByRole('button', { name: /^Hearth/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'coals')
+  expect(await behind.locator('.plane > i').evaluateAll(all => Promise.all(all.map(e => fetch(/url\("(.+)"\)/.exec(getComputedStyle(e).backgroundImage)![1]).then(r => r.headers.get('content-type')))))).toEqual(['image/webp', 'image/webp'])
+  if (info.project.name === 'tv') expect(await burns()).toBe(false)
+  else {
+    await expect.poll(burns).toBe(true)
+    await page.evaluate(() => { const v = document.createElement('video'); v.id = 'made-up'; v.hidden = true; document.body.append(v); v.dispatchEvent(new Event('play')) })
+    await expect.poll(burns).toBe(false)
+    await page.evaluate(() => document.querySelector('#made-up')!.dispatchEvent(new Event('pause')))
+    await expect.poll(burns).toBe(true)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(burns).toBe(false)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
+  // Sparks drift among the trees, and are as still as the fire on a TV.
+  await page.getByRole('button', { name: /^Forest/ }).click()
+  await expect(behind.locator('.sparks b')).toHaveCount(24)
+  expect(await behind.locator('.sparks b').first().evaluate(e => getComputedStyle(e).animationName)).toBe(info.project.name === 'tv' ? 'none' : 'drift')
+  await page.getByRole('button', { name: /^Egypt/ }).click()
+  await expect(behind.locator('.plane')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Adjust', exact: true }).click()
+  const panel = page.getByRole('group', { name: 'Adjust the backdrop' })
+  await expect(panel.getByRole('slider')).toHaveCount(2); await expect(panel.getByRole('button', { name: 'Shuffle' })).toHaveCount(0)
+  await panel.getByRole('slider', { name: 'Strength' }).fill('50')
+  await expect(behind).toHaveCSS('opacity', '0.5')
+  await panel.getByRole('button', { name: 'Mirrored' }).click()
+  await page.reload()
+  await expect(behind).toHaveClass(/mirrored/); await expect(behind).toHaveCSS('opacity', '0.5')
+  await noSideScroll(page)
 })
 
 test('a backdrop is set in a theme of your own, and the page shows it before it is kept', async ({ page }) => {

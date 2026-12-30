@@ -22,10 +22,10 @@ describe('themes', () => {
   })
   it('draws the backdrop picked, or the one the theme names or has', () => {
     expect(backdrop('stars', 'lapis')).toBe('stars')
-    expect(backdrop('theme', 'lapis')).toBe('facets')
+    expect(backdrop('theme', 'lapis')).toBe('lapis')
     expect(backdrop(undefined, 'contrast')).toBe('theme')
     // No night sky on a white page, unless it is asked for.
-    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['aurora', 'sunrise', 'aurora', 'facets'])
+    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['fells', 'daybreak', 'aurora', 'lapis'])
     expect(backdrop('from-a-newer-version', 'neon', 'layers')).toBe('layers')
   })
   it('can be read in light mode: small text, and the name on a glass label over a black picture', () => {

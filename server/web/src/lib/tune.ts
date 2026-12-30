@@ -1,3 +1,4 @@
+import { PAINTED } from './paintings'
 /** How a backdrop with depth is set: whole numbers and a yes or no, so that a theme file can hold it. What isn't given is as we made it. */
 export type Tune = { /** Another drawing; 0 is ours. */ draw?: number; /** How many, such as ridges. */ amount?: number; /** A trait of its own, such as their height, in percent. */ shape?: number; /** Which accent leads. */ colour?: number; strength?: number; movement?: number; mirrored?: boolean }
 type Range = readonly [least: number, most: number]
@@ -29,6 +30,10 @@ export const KNOBS: Record<string, { amount: Knob; shape: Knob }> = {
   prism: { amount: { name: 'Panes', range: [2, 14], ours: 7 }, shape: { name: 'Tint', range: [0, 300], ours: 100 } },
   spiral: { amount: { name: 'Arms', range: [1, 6], ours: 2 }, shape: { name: 'Winding', range: [0, 250], ours: 100 } },
   contours: { amount: { name: 'Lines', range: [8, 46], ours: 26 }, shape: { name: 'Size of the land', range: [60, 180], ours: 100 } },
+  flame: { amount: { name: 'Flames', range: [2, 7], ours: 5 }, shape: { name: 'Height', range: [50, 130], ours: 100 } },
+  redsun: { amount: { name: 'Hills', range: [2, 5], ours: 3 }, shape: { name: 'Size of the sun', range: [50, 150], ours: 100 } },
+  fan: { amount: { name: 'Arches', range: [2, 7], ours: 4 }, shape: { name: 'Size', range: [60, 140], ours: 100 } },
+  pyramid: { amount: { name: 'Pyramids', range: [1, 3], ours: 2 }, shape: { name: 'Dust', range: [0, 160], ours: 100 } },
 }
 const within = (x: number, [least, most]: Range) => Math.min(most, Math.max(least, x))
 const ours = (kind: string): Required<Tune> => ({ draw: 0, amount: KNOBS[kind]?.amount.ours ?? 1, shape: KNOBS[kind]?.shape.ours ?? 100, colour: 1, strength: 100, movement: 100, mirrored: false })
@@ -54,7 +59,7 @@ export function unpackTunes(stored: string | null | undefined): Record<string, T
   let all: unknown = null
   try { all = JSON.parse(stored ?? 'null') } catch { /* then there are none */ }
   const out: Record<string, Tune> = {}
-  for (const kind of Object.keys(KNOBS)) {
+  for (const kind of [...Object.keys(KNOBS), ...PAINTED]) {
     const t = (all as Record<string, unknown> | null)?.[kind]
     if (t && typeof t === 'object') out[kind] = Object.assign({}, ...Object.entries(t).map(([k, x]) => { const s = setting(k, x); return s && 'ok' in s ? s.ok : {} }))
   }

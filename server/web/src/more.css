@@ -238,6 +238,9 @@ html[data-page=settings]{overflow-anchor:none}
 @media (max-width:520px){[data-cards=list] .grid:not(.mgrid)>.card .text{padding:8px 10px}[data-cards=list] .grid:not(.mgrid)>.card .text h3{font-size:15px}}
 /* The chooser draws each layout with three blocks: picture, title, line. */
 .lpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+/* There are some seventy small backdrops: only those in sight are drawn. */
+[aria-label=Backdrop]>.lay1{content-visibility:auto;contain-intrinsic-size:auto 96px}
+.lpick h4{grid-column:1/-1;margin:8px 0 0;font-size:13px;font-weight:600;color:var(--dim)}
 .lay1{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.2;padding:10px 8px 9px;border-radius:var(--r);background:var(--up);font-size:13px;font-weight:550;color:var(--dim)}
 .lay1[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 0 0 2px var(--accent)}
 .lay1 .draw{position:relative;display:grid;width:64px;height:48px;gap:3px;grid-template-rows:30px 6px 5px}

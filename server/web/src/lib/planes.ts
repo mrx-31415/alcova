@@ -1,6 +1,8 @@
 /** Backdrops with depth: planes behind each other, lit from one side, that shift a little as the page scrolls. Drawn on the field of backdrop.ts, from
  *  fixed seeds, in the theme's colours. Opposite colours turn grey where they mix, so a shape has one of them, and fades to nothing or the page's own. */
 import { dice, mix, round } from './backdrop'
+import { fan, flame, pyramid, redsun } from './lands'
+import { paintings } from './paintings'
 import { curtain } from './lights'
 import { H, TAU, W, colours, glow, path, solid, vary, type Fade, type Piece, type Plane, type Scene, type Set } from './pieces'
 import { NAMED } from './scenes'
@@ -172,7 +174,7 @@ export function contours(t: Set): Scene {
   }
   return { focus: 1250, planes: [{ up: 0, pieces: [glow(gx, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(t.draw ? W - gx : 150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
 }
-export const SCENES: Record<string, (t: Set) => Scene> = { aurora, sunrise, window, ridgelines, swell, arches, prism, spiral, contours, ...NAMED }
+export const SCENES: Record<string, (t: Set) => Scene> = { aurora, sunrise, window, ridgelines, swell, arches, prism, spiral, contours, ...NAMED, flame, pyramid, redsun, fan, ...paintings }
 const drawn = new Map<string, Scene>()
 /** The last ones drawn are kept, as the page and the chooser show the same, and a slider goes back and forth. Strength and movement don't change the drawing. */
 export function scene(kind: string, tune?: Tune): Scene | null {
