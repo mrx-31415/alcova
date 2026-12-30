@@ -102,6 +102,11 @@ minute it rests until the minute is over.
 | `visual.search` | As `POST /visual/search` | As that |
 | `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5, `filter` as for scenes | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds`. With a `filter`, `filtered` is true: an older Alcova refuses it |
 | `visual.at` | `profile`, and up to 1,000 `times` with `scene` and `at` | `frames`, in that order: `id`, `seconds` and `vector` in base64 of the frame nearest to each time, or `null` |
+| `visual.exact` | the same as `visual.at` | `offered`, `pending`, and `frames` in that order: `seconds` and `vector` of exactly that moment, `{"pending": true}` while it is made, `{"problem": …}`, or `null` for a scene this person can't see |
+
+`visual.exact` makes what isn't there yet, so ask again later: `exact` in `visual.now` is how many there are, and changes when more come. `seconds` is when the picture
+at that moment begins. Go by the time that was asked for, not by this one. It is `null` in `visual.now`, and `offered` is false, when the plugin that made the index doesn't
+[make exact moments](visual-index.md#exact-moments).
 
 With `reads = ["tags"]` it may ask `tags.tree`, with `{}`. That gives `tags`, those this person can see, each with `id`, `name` and `parents`, the ids
 of what it is right under. `mark` changes when any of it does. Tags can be in a circle.

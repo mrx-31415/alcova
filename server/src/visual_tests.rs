@@ -14,7 +14,7 @@ fn profile(weights: char) -> Profile { Profile { model: "made-up".into(), weight
 fn sha(b: &[u8]) -> String { Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 /// Where a frame is within its window, in a stream of a thousand steps a second.
 fn pts(w: u32, spacing: i64) -> i64 { w as i64 * spacing * 1000 + 40 }
-fn vector(name: &str, w: u32) -> Vec<u8> { Sha256::digest(format!("{name} {w}")).iter().take(DIMS).map(|b| b | 1).collect() }
+pub(crate) fn vector(name: &str, w: u32) -> Vec<u8> { Sha256::digest(format!("{name} {w}")).iter().take(DIMS).map(|b| b | 1).collect() }
 fn file(name: &str, windows: impl Iterator<Item = u32>, spacing: i64) -> Vec<u8> {
     windows.flat_map(|w| [w.to_le_bytes().to_vec(), pts(w, spacing).to_le_bytes().to_vec(), vector(name, w)].concat()).collect()
 }
@@ -22,6 +22,7 @@ fn said(bytes: &[u8], p: &Value) -> Value { json!({"file": "frames.bin", "count"
 
 /// The plugin's part, in a program of its own.
 pub(crate) fn plays(input: &Value, settings: &Value, out: &Path) -> Result<Value, String> {
+    if input["kind"] == "points" { return exact(input, out) }
     let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
     if keys != ["kind", "length", "out", "profile", "spacing", "store", "video"] { return Err(format!("unexpected input {keys:?}")) }
     let video = Path::new(input["video"].as_str().unwrap_or(""));
@@ -42,6 +43,23 @@ pub(crate) fn plays(input: &Value, settings: &Value, out: &Path) -> Result<Value
     }
     std::fs::write(out.join("frames.bin"), bytes).unwrap();
     Ok(json!({"frames": frames}))
+}
+
+/// The vector of a moment says which it was. Its picture begins at the whole second, and after 90 seconds there is none.
+fn exact(input: &Value, out: &Path) -> Result<Value, String> {
+    let name = Path::new(input["video"].as_str().unwrap()).file_name().unwrap().to_string_lossy().into_owned();
+    let (mut bytes, mut items) = (vec![], vec![]);
+    for t in input["times"].as_array().unwrap() {
+        let us = t["us"].as_i64().unwrap();
+        let mut i = json!({"source": "video", "id": t["id"], "us": us, "version": "1"});
+        if us > 90_000_000 { i["error"] = json!("no_frame"); } else {
+            for (k, v) in [("row", json!(bytes.len() / DIMS)), ("time_base", json!([1, 1000])), ("start_us", json!(0)), ("pts", json!(us / 1_000_000 * 1000))] { i[k] = v; }
+            bytes.extend(vector(&name, us as u32));
+        }
+        items.push(i);
+    }
+    std::fs::write(out.join("points.bin"), &bytes).unwrap();
+    Ok(json!({"points": {"file": "points.bin", "sha256": sha(&bytes), "profile": input["profile"], "count": bytes.len() / DIMS, "items": items}}))
 }
 
 /// Really looks: the first picture of each window, made four by four, is its vector.
@@ -66,7 +84,7 @@ fn sees(video: &Path, input: &Value, ffmpeg: &str, out: &Path) -> Result<Value, 
 
 pub(crate) fn manifest(id: &str, weights: char) -> String {
     let p = profile(weights);
-    format!("manifest = 1\nid = \"{id}\"\nname = \"Fake eyes\"\nversion = \"0.1.{}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"frame-embeddings\"]\nreads = [\"scene.video\"]\n[settings]\nmode = \"\"\nffmpeg = \"\"\n[profile]\nmodel = \"{}\"\nweights = \"{}\"\npreparation = \"{}\"\ndims = {}\n", weights as u32, p.model, p.weights, p.preparation, p.dims)
+    format!("manifest = 1\nid = \"{id}\"\nname = \"Fake eyes\"\nversion = \"0.1.{}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"frame-embeddings\"]\nreads = [\"scene.video\"]\npoints = true\n[settings]\nmode = \"\"\nffmpeg = \"\"\n[profile]\nmodel = \"{}\"\nweights = \"{}\"\npreparation = \"{}\"\ndims = {}\n", weights as u32, p.model, p.weights, p.preparation, p.dims)
 }
 /// Scenes 1 and 3 last 95 seconds and have a file each.
 async fn setup(t: &Path) -> Arc<App> {

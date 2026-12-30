@@ -3845,7 +3845,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
