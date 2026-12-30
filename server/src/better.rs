@@ -8,7 +8,7 @@ use crate::auth::Who;
 use crate::db::now;
 use crate::index::Viewer;
 use crate::performers::PeopleQuery;
-use crate::plugins::{self, Input, Prepared, folder, kind_plugin, plain_name, working};
+use crate::plugins::{self, Fresh, Input, Prepared, folder, kind_plugin, plain_name, working};
 use crate::problem::{Json, Path, Problem, Query, R};
 use crate::scenes::SceneQuery;
 use crate::{App, lookup, pictures, work};
@@ -51,6 +51,37 @@ impl Of {
 
 /// `by` and `at`: who asked for it and when, which makes all that was asked for at once one change.
 fn options(plugin: &str, of: Of, by: i64, at: i64, many: bool) -> Value { json!({"plugin": plugin, "kind": KIND, "of": of.name(), "by": by, "at": at, "many": many}) }
+/// What the change is called that new pictures come in with by themselves.
+const ITSELF: &str = "New pictures made sharper";
+/// Those that come in within this time are one change.
+const TOGETHER_S: i64 = 12 * 3600;
+/// After all that anyone waits for. A new cover may be followed by a better one from a service, so it waits a moment.
+const NEW: i64 = 5;
+const SETTLED_S: i64 = 120;
+/// Asks for the covers and photos that came or changed since this was turned on, and that nothing was made from yet.
+pub fn by_itself(a: &App, plugin: &str, who: &Who, s: &plugins::Selection) -> Result<usize> {
+    let mut asked = 0;
+    for (of, which, since) in [(Of::Scene, s.covers, s.covers_since), (Of::Performer, s.photos, s.photos_since)] {
+        let Some(since) = since.filter(|_| which != Fresh::No) else { continue };
+        let (table, column, _) = of.table();
+        // A picture whose size isn't known yet comes with a later pass, and so does one that is only just there.
+        let least = if which == Fresh::Small { SMALL } else { i64::MAX };
+        let ids: Vec<i64> = a.db.read(|c| {
+            let ids: HashSet<i64> = c.prepare_cached(&format!("SELECT t.id FROM sources s JOIN {table} t ON t.id=s.item JOIN pictures x ON x.hash=t.{column}
+                WHERE s.kind=?1 AND s.field='{column}' AND s.at BETWEEN ?2 AND ?3 AND x.width>0 AND max(x.width,x.height)<?4
+                AND NOT EXISTS (SELECT 1 FROM plugin_media m WHERE m.item_kind=?1 AND m.item_id=t.id AND m.kind='{KIND}' AND t.{column} IN (m.photo,m.hash))
+                AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind='plugin' AND j.item=t.id AND (j.state<>'failed' OR j.created_at>=s.at) AND json_extract(j.options,'$.kind')='{KIND}' AND json_extract(j.options,'$.of')=?1)"))?
+                .query_map(params![of.name(), since, now() - SETTLED_S, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok(of.seen(a, c, &who.viewer, &ids).into_iter().collect())
+        })?;
+        if ids.is_empty() { continue }
+        let options = json!({"plugin": plugin, "kind": KIND, "of": of.name(), "by": who.id, "itself": true});
+        a.db.write(|c| { for i in &ids { work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options.clone(), priority: NEW, delay_s: 0 })?; } Ok(()) })?;
+        asked += ids.len();
+    }
+    if asked > 0 { a.work.changed(); }
+    Ok(asked)
+}
 fn of(options: &Value) -> Result<Of> { Ok(serde_json::from_value(options["of"].clone())?) }
 
 pub fn job(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
@@ -65,7 +96,7 @@ pub fn job(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
     let bytes = std::fs::metadata(&path)?.len();
     let fields = json!({"kind": KIND, "picture_hash": photo}).as_object().cloned().unwrap_or_default();
     let files = vec![Input { name: "picture".into(), path, hash: photo.clone(), bytes }];
-    Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx: json!({"photo": photo, "base": base, "of": of.name(), "size": [size.0, size.1], "by": options["by"], "at": options["at"], "many": options["many"]}) }))
+    Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx: json!({"photo": photo, "base": base, "of": of.name(), "size": [size.0, size.1], "by": options["by"], "at": options["at"], "many": options["many"], "itself": options["itself"]}) }))
 }
 
 pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
@@ -107,7 +138,11 @@ pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &s
             if ours { c.execute(&format!("UPDATE {table} SET {column}=?2 WHERE id=?1"), params![item, photo])?; }
             Ok(true)
         })?;
-        if set { change(a, by, of, if ctx["many"] == true { "Sharper pictures" } else { "Sharper picture" }, &[(item, new.hash.clone())], ctx["at"].as_i64())?; }
+        let (what, at) = if ctx["itself"] == true {
+            let last: Option<i64> = a.db.read(|c| Ok(c.prepare_cached("SELECT at FROM runs WHERE person_id=?1 AND what=?2 AND undone_at IS NULL AND at>?3 ORDER BY id DESC LIMIT 1")?.query_row(params![by, ITSELF, now() - TOGETHER_S], |r| r.get(0)).optional()?))?;
+            (ITSELF, Some(last.unwrap_or_else(now)))
+        } else { (if ctx["many"] == true { "Sharper pictures" } else { "Sharper picture" }, ctx["at"].as_i64()) };
+        if set { change(a, by, of, what, &[(item, new.hash.clone())], at)?; }
     }
     if let Some((plugin, before, _)) = old.filter(|o| o.1 != hash) && !a.db.read(|c| Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM plugin_media WHERE plugin=?1 AND hash=?2)", [&plugin, &before], |r| r.get::<_, bool>(0))?))? { let _ = std::fs::remove_file(file_of(a, &plugin, &before)); }
     Ok(())

@@ -3542,6 +3542,20 @@ test('each plugin is a card of its own that says whether it is on, and a setting
   expect(put).toEqual([{ scans: { new_scenes: true, keep: 'ask' } }, { scans: { new_scenes: true, keep: 'sure' } }]); if (process.env.SHOT) await card('finder').screenshot({ path: `${process.env.SHOT}/settings-${test.info().project.name}.png` })
 })
 
+test('new covers and photos can be made sharper by themselves, and what that made cannot be thrown away by accident', async ({ page }) => {
+  const asks = { adds: ['better-picture'], reads: ['picture'], store: 0, sites: [], gpu: true }, put: unknown[] = []
+  let p = { id: 'sharp', name: 'Sharp', version: '1.2.0', state: 'on', asks, granted: asks, media: 12, media_bytes: 5e6, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null } as Record<string, unknown>, scans: { new_scenes: false, keep: 'ask' } }
+  await page.route('**/api/v1/plugins**', route => { if (route.request().method() === 'PUT') { const b = route.request().postDataJSON(); put.push(b); p = { ...p, selection: b.selection } } return route.fulfill({ json: route.request().method() === 'PUT' ? p : [p] }) })
+  await open(page); await page.goto('/#/settings/plugins'); const card = page.locator('[data-plugin="sharp"]') // The only one there is open already.
+  const covers = card.getByRole('combobox', { name: 'New covers' }), photos = card.getByRole('combobox', { name: 'New photos of performers' })
+  await expect(covers).toHaveValue('no'); await expect(photos).toHaveValue('no'); await noSideScroll(page)
+  await covers.selectOption('Improve all'); await expect(covers).toHaveValue('all'); await photos.selectOption('Improve small ones'); await expect(photos).toHaveValue('small')
+  expect(put).toEqual([{ selection: { query: {}, limit: null, covers: 'all' } }, { selection: { query: {}, limit: null, covers: 'all', photos: 'small' } }])
+  if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/itself-${test.info().project.name}.png` })
+  await expect(card.getByRole('button', { name: /^Free/ })).toHaveCount(0)
+  await card.getByRole('button', { name: 'Uninstall', exact: true }).click(); await expect(card.getByRole('alertdialog')).toContainText('The way back to the originals'); await expect(card.getByRole('alertdialog')).toContainText('that are in use stay')
+})
+
 test('chosen scenes, a studio and a collection can be scanned at once, after saying how many', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   let left = 0; const sent: Record<string, unknown>[] = [], counted: Record<string, unknown>[] = []
@@ -3953,7 +3967,7 @@ test('covers are made sharper on a scene and for a selection, whatever their siz
   // Those made before are passed over, but for the ones the plugin would make otherwise now.
   made = true
   const again = async () => {
-    await page.goto('/#/scenes'); await page.goto('/#/performers'); await page.getByRole('button', { name: 'Select several' }).click()
+    await page.goto('/#/scenes'); await expect(page.getByRole('heading', { name: /^Scenes/, level: 1 })).toBeVisible(); await page.goto('/#/performers'); await expect(page.getByRole('heading', { name: /^Performers/, level: 1 })).toBeVisible(); await page.getByRole('button', { name: 'Select several' }).click()
     await page.locator('.people .person').nth(0).click(); await page.locator('.people .person').nth(1).click()
     await page.locator('#bulk').getByRole('button', { name: 'Improve photos' }).click()
   }

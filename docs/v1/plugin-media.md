@@ -61,7 +61,8 @@ A plugin with `adds = ["better-picture"]` and `reads = ["picture"]` makes a smal
 It answers with `{"media": {"file": "picture.webp"}}`, or `{"media": null}` when it has nothing better.
 
 - WebP, JPEG or PNG, at most 20 MB, at least as large as the original on both sides, and of the same shape within 2%.
-- Alcova asks only when someone does: one photo or cover, some that were selected, or all whose longest side is below 700 pixels. Those asked for by hand can be any size: a large one keeps its size and only becomes sharper.
+- By itself Alcova asks for new covers or photos only, if an administrator chose that: small ones or all, of those that came or changed since. All that came in within twelve hours is one change.
+- Otherwise it asks only when someone does: one photo or cover, some that were selected, or all whose longest side is below 700 pixels. Those asked for by hand can be any size: a large one keeps its size and only becomes sharper.
 - What it makes is used right away, unless someone chose another picture meanwhile. That is an ordinary change: it shows under Changes and can be undone, all that was asked for at once together.
 - The original stays. Someone who may edit can compare the two, and go back and forth between them at any time.
 - One that was made isn't made again with the others, unless the plugin's version or settings changed and someone asks for it. It is always made from the original, and what is in use stays until the new one is there.
