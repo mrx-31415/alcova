@@ -74,3 +74,8 @@ export function halftone(step = 27, bands = 8): Shape[] {
 }
 /** The ones made of shapes, by name. The gradient is only colours, and the constellation has points too. */
 export const DRAWN: Record<string, () => Shape[]> = { facets, layers, rings, silk, bokeh, beams, halftone }
+/** Glowing specks: where each starts, how far it goes, and how long it takes. From a fire they rise and spread; adrift they wander. */
+export function specks(kind: 'rise' | 'drift', n: number) {
+  const r = dice(kind === 'rise' ? 77 : 78), rise = kind === 'rise'
+  return Array.from({ length: n }, () => { const takes = Math.round((rise ? 11 : 16) + r() * 14); return { x: Math.round(rise ? 1085 + (r() - 0.5) * 130 : r() * FIELD.w), y: Math.round(rise ? 610 - r() * 50 : 360 + r() * 560), size: +((rise ? 2.2 : 3.6) + r() * r() * 3).toFixed(1), dx: Math.round((r() - (rise ? 0.6 : 0.5)) * (rise ? 420 : 170)), dy: Math.round(rise ? -180 - r() * 380 : -40 - r() * 130), see: +(0.35 + r() * 0.55).toFixed(2), takes, from: Math.round(r() * takes) } })
+}

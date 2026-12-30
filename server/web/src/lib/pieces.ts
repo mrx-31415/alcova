@@ -8,7 +8,11 @@ export type Stop = [at: number, colour: string, see?: number]
 export type Fade = { stops: Stop[]; line?: [number, number, number, number]; own?: boolean; round?: [number, number, number] }
 export type Piece = { d: string; fill?: string | Fade; stroke?: string | Fade; width?: number; sunk?: boolean; /** Shapes inside others are holes. */ holes?: boolean }
 /** How far it goes over a long scroll: up and sideways in pixels, or turning in degrees about a point of the field. */
-export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; /** How far out of focus, in points of the field. */ soft?: number; pieces: Piece[]; light?: Light & { colours: string[] } }
+export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; /** How far out of focus, in points of the field. */ soft?: number; pieces: Piece[]; light?: Light & { colours: string[] }
+  /** Or a layer of a painting: which (paintings.ts), where it lies on the field, and whether it comes and goes like the light of a fire, or slower. */
+  picture?: string; box?: [x: number, y: number, w: number, h: number]; flickers?: 'fire' | 'slow'
+  /** Or a few glowing specks: rising from a fire, or adrift. */
+  sparks?: 'rise' | 'drift' }
 /** `focus` is the part a narrow screen shows: how far from the left. */
 export type Scene = { focus: number; planes: Plane[] }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error The web app has no Node types; the tests run in Node.
 import { readFileSync } from 'node:fs'
-import { THEMES, backdrop, cards, theme } from './themes'
+import { PAINTED } from './paintings'
+import { BACKDROPS, THEMES, backdrop, cards, theme } from './themes'
 
 describe('themes', () => {
   it('keeps a known theme and falls back to the first one for anything else', () => {
@@ -20,12 +21,16 @@ describe('themes', () => {
     expect(cards('theme', 'alcova', 'big')).toBe('big')
     expect(cards('over', 'alcova', 'big')).toBe('over')
   })
+  it('gives a painting another name than any theme, as both are picked on one page', () => {
+    const names: string[] = THEMES.map(t => t.name)
+    expect(BACKDROPS.filter(b => PAINTED.includes(b.id) && names.includes(b.name)).map(b => b.name)).toEqual([])
+  })
   it('draws the backdrop picked, or the one the theme names or has', () => {
     expect(backdrop('stars', 'lapis')).toBe('stars')
-    expect(backdrop('theme', 'lapis')).toBe('facets')
+    expect(backdrop('theme', 'lapis')).toBe('lapis')
     expect(backdrop(undefined, 'contrast')).toBe('theme')
     // No night sky on a white page, unless it is asked for.
-    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['aurora', 'sunrise', 'aurora', 'facets'])
+    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['fells', 'daybreak', 'aurora', 'lapis'])
     expect(backdrop('from-a-newer-version', 'neon', 'layers')).toBe('layers')
   })
   it('can be read in light mode: small text, and the name on a glass label over a black picture', () => {
