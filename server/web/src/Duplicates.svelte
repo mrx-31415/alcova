@@ -63,8 +63,8 @@
   const all = (g: Schemas['Group']) => g.scenes.flatMap(s => s.files.map(f => f.id))
   let did = $state<{ said: string; /** Something went to the trash */ binned?: boolean; undo: (() => Promise<unknown>) | null } | null>(null)
   const got = $derived(demo.duplicates?.got ?? real), done = $derived(demo.duplicates ? (demo.duplicates.said ? { said: demo.duplicates.said, binned: !!demo.duplicates.trash?.files.length, undo: async () => {} } : null) : did)
-  /** Does something, then shows what is left of the list. */
-  async function act(what: () => Promise<typeof did>) { busy = true; problems = []; wrong = ''; try { did = await what(); await again() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
+  /** Does something, then shows what is left of the list. What was done is said after that, as a shorter list moves the page, and Undo with it. */
+  async function act(what: () => Promise<typeof did>) { busy = true; problems = []; wrong = ''; try { const it = await what(); try { await again() } finally { did = it } } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const leave = (files: number[] | null, on: boolean) => act(async () => {
     await api.post('/duplicates/leave', { ...(files ? { files } : {}), leave: on })
     return on && files ? { said: `${num(files.length)} files are left alone`, undo: () => api.post('/duplicates/leave', { files, leave: false }) } : null
@@ -135,8 +135,8 @@
   .dp-group .do { background: var(--bg2); }
   .dp-one { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
   .dp-one small { flex: 1 1 240px; color: var(--dim); }
-  /* What was done far down the list is said where one is. */
-  .dp-said { position: sticky; top: 72px; z-index: 4; background: var(--bg2); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0006; }
+  /* What was done far down the list is said where one is. A panel with the focus in it is lifted by making it relative, which would move this one away from the finger. */
+  .dp-said { position: sticky !important; top: 72px; z-index: 4; background: var(--bg2); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0006; }
   .dp-can { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
   .dp-can li { display: grid; gap: 3px; min-width: 0; }
   .dp-can p { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }

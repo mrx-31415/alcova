@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ago, bytes, clock, day, found, lines, num, place, time, together, took, initials, tint } from './format'
+import { ago, bytes, clock, day, found, lines, num, place, time, together, took, initials, tint, inTrash } from './format'
 it('says times and dates', () => {
   expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
   expect([day('2019-04-30'), day('2019-04'), day('2019'), day(null)]).toEqual(['30 Apr 2019', 'Apr 2019', '2019', ''])
@@ -37,3 +37,4 @@ describe('people without a photo', () => {
     expect(new Set(['Ada Birch', 'Dora Vale', 'Edda Frost', 'Cleo Marsh', 'Felix Moor', 'Bea Linden'].map(tint)).size).toBeGreaterThan(2)
   })
 })
+it('says what the trash still means', () => { expect('1 file moved to the trash' + inTrash(1)).toBe('1 file moved to the trash. It takes up space until you empty it.'); expect(inTrash(2)).toContain('They take') })
