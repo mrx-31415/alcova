@@ -46,6 +46,8 @@ pub struct SceneEdit {
     #[serde(default)] pub r#match: Option<i64>,
     /// Use the match's picture as the cover
     #[serde(default)] pub cover_from_match: bool,
+    /// Which of its pictures, by an id in the match's `pictures`. The best one if left out
+    #[serde(default)] pub match_picture: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Edited { /** To undo it with `/runs/{id}/undo`. None when nothing changed */ pub run: Option<i64>, pub scene: Scene }
@@ -80,7 +82,9 @@ pub fn save(a: &App, who: i64, scene: i64, b: SceneEdit) -> Result<Option<i64>> 
     let m = match b.r#match {
         Some(m) => {
             let (service, data): (String, String) = a.db.read(|c| Ok(c.query_row("SELECT service,data FROM matches WHERE id=?1", [m], |r| Ok((r.get(0)?, r.get(1)?)))?))?;
-            Some((m, service, serde_json::from_str::<services::SceneFound>(&data)?))
+            let mut s: services::SceneFound = serde_json::from_str(&data)?;
+            if b.match_picture.is_some() { s.cover = Some(services::chosen(&s.pictures, s.cover.as_deref(), b.match_picture.as_deref()).ok_or_else(|| bad("match_picture", "That picture isn't there now. Look again"))?.to_string()); }
+            Some((m, service, s))
         }
         None => None,
     };

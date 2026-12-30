@@ -26,13 +26,19 @@ export function followArrows() {
     const a = document.activeElement as HTMLElement | null
     // A slider keeps left and right; up and down leave it, as on a remote they are the only way out.
     if (!isWay(e.key) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || a?.matches('select') || (a?.matches('[role=slider],input[type=range]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return
-    if (a?.matches('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
+    if (a?.matches('input') && !a.matches('[type=checkbox]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
     // In the player the keys keep their meaning until one leaves it downwards.
     const player = document.querySelector('.player')
-    if (document.querySelector('dialog[open]') || (player && (!a || a === document.body) && e.key !== 'ArrowDown')) return
-    const all = [...document.querySelectorAll<HTMLElement>('a[href],button,input,select,summary,.tpad')].filter(x => x !== a && x.checkVisibility({ visibilityProperty: true }) && !x.matches(':disabled') && !x.closest('[hidden]'))
+    const dialog = document.querySelector('dialog[open]:modal') ?? document.querySelector('dialog[open]')
+    if (dialog ? !dialog.hasAttribute('data-arrow-dialog') : player && (!a || a === document.body) && e.key !== 'ArrowDown') return
+    const all = [...(dialog ?? document).querySelectorAll<HTMLElement>('a[href],button,input,select,summary,.tpad')].filter(x => x !== a && x.checkVisibility({ visibilityProperty: true }) && !x.matches(':disabled') && !x.closest('[hidden]'))
+    // Keep moving through a scrolling dialog body before jumping to its fixed footer.
+    const body = dialog && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && a?.closest('.ebody')
     // Leaving the player leads to what is right below it, not to the first scene somewhere further down.
-    const here = (a && a !== document.body ? a : player)?.getBoundingClientRect(), i = here ? nearest(here, e.key, all.map(x => x.getBoundingClientRect())) : first(all)
+    const here = (a && a !== document.body ? a : dialog ?? player)?.getBoundingClientRect()
+    const boxes = all.map(x => x.getBoundingClientRect())
+    const inBody = body && here ? nearest(here, e.key, boxes.map((b, i) => body.contains(all[i]) ? b : here)) : -1
+    const i = inBody >= 0 ? inBody : here ? nearest(here, e.key, boxes) : first(all)
     if (i < 0) return
     e.preventDefault(); all[i].focus({ preventScroll: true }); all[i].scrollIntoView({ block: 'center', inline: 'nearest' })
   })

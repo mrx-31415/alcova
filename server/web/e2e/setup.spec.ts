@@ -1,19 +1,23 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { existsSync, mkdtempSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, noSideScroll, test, total } from './base'
+import { helperPlugin } from './helper-plugin'
 test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
-  await page.goto('/')
+  await helperPlugin(page); await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Almost there' })).toBeVisible()
   await page.goto('/#/setup/wrong')
-  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Start' }).click()
+  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Get started' }).click()
   await expect(page.getByRole('alert')).toContainText('no longer works')
   await page.goto('/' + readFileSync('test-library/log', 'utf8').match(/#\/setup\/\S+/)![0])
   await page.reload()
-  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Start' }).click()
+  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Get started' }).click()
+  // Its library came from Stash, so it isn't asked for folders. Every step can be passed as it is.
+  await expect(page.getByRole('heading', { name: 'When new videos arrive' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
+  for (const next of ['Continue', 'Skip for now', 'Continue', 'Start making my library', 'Continue without', 'Continue', 'Open my library', 'Skip']) await page.getByRole('button', { name: next, exact: true }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
@@ -22,6 +26,202 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await context.storageState({ path: 'test-results/signed-in.json' })
+})
+
+// A server of its own, with nothing in it.
+test('an empty server is set up with a folder, goes on where it was after a reload, and opens its library', async ({ browser }) => {
+  test.slow()
+  const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), videos = join(at, 'videos'), base = 'http://127.0.0.1:8653'
+  mkdirSync(join(at, 'data')); mkdirSync(videos)
+  // Files with the same content are one video, so each has something of its own at its end.
+  const one = readFileSync(join('test-library/videos', readdirSync('test-library/videos', { recursive: true }).map(String).find(f => f.endsWith('.mp4'))!))
+  for (const n of [1, 2, 3]) writeFileSync(join(videos, `evening ${n}.mp4`), Buffer.concat([one, Buffer.from([0, 0, 0, 8 + n, 0x66, 0x72, 0x65, 0x65, ...Array(n).fill(n)])]))
+  let said = ''
+  const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653']); server.stdout.on('data', d => { said += d })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  try {
+    await expect.poll(() => said).toMatch(/#\/setup\/\S+/)
+    const wrong: string[] = []; page.on('pageerror', e => wrong.push(e.message)); page.on('request', r => { if (/^https?:/.test(r.url()) && !r.url().startsWith(base)) wrong.push(r.url()) })
+    const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible(), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    const fits = async () => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page) } await page.setViewportSize({ width: 390, height: 844 }) }
+    const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    const helper = await helperPlugin(page); helper.offered = false
+    await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
+    await title('Welcome to Alcova'); await fits()
+    await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await expect(page.getByLabel('Password')).toHaveCount(0); await press('Get started')
+    await title('Where are your videos?'); await expect(page.getByRole('button', { name: 'Add videos later' })).toBeVisible(); await fits()
+    await page.getByRole('button', { name: 'In folders' }).click(); await title('Add your folders')
+    await page.getByLabel('Folder on the server').fill(videos); await press('Open'); await expect(page.locator('.folders')).toContainText('3 videos directly in here'); await press('Use this folder')
+    await expect(page.getByText('3 videos', { exact: true })).toBeVisible({ timeout: 20_000 }); await fits()
+    // The videos are read, but no pictures are made before that was chosen.
+    await expect.poll(async () => (await ask('/jobs')).waiting.find((w: { kind: string }) => w.kind === 'pictures')?.count).toBe(3)
+    await press('Continue'); await title('When new videos arrive')
+    await expect(page.getByRole('heading', { name: /^Going through all your videos takes / })).toBeVisible({ timeout: 30_000 }); await expect(page.locator('.arch .tree4 path').first()).toBeAttached(); await expect(page.locator('.arch .wall')).toHaveCount(0); await press('Hourly'); await fits()
+    await page.reload(); await title('When new videos arrive'); await expect(page.getByRole('button', { name: 'Hourly' })).toHaveAttribute('aria-pressed', 'true')
+    // A key by hand: one that doesn't work isn't kept. Nobody is asked about the videos before it was chosen what happens then.
+    await press('Continue'); await title('Fill in the details'); await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible(); await fits()
+    await press('Another database'); await page.getByLabel('Address').fill('http://127.0.0.1:8651/graphql'); await page.getByLabel('API key for it').fill('wrong'); await press('Save key'); await expect(page.getByRole('alert')).toContainText("doesn't accept the key")
+    await page.getByLabel('API key for it').fill('made-up-key'); await press('Save key'); await expect(page.getByText('The key works')).toBeVisible(); await press('Continue'); await title('When a new video is found')
+    await expect(page.getByRole('radio', { name: /^Fill in what is certain/ })).toBeChecked(); await expect(page.getByText('3 videos were found already that have no details yet. Alcova starts with them after this step.')).toBeVisible(); await fits()
+    const still = async () => (await ask('/new-scenes')).scenes.filter((s: { state: string }) => s.state === 'new').length; expect(await still()).toBe(3); await page.getByRole('radio', { name: /^Ask me first/ }).click(); await expect(page.getByRole('radio', { name: /^Ask me first/ })).toBeChecked()
+    // Without any tags of its own a library would get none, so they are added, unless one says no.
+    const tags = page.getByRole('switch', { name: "Add tags you don't have yet" }); await expect(tags).toBeChecked(); await tags.click(); await expect(page.getByText("You have no tags yet, so videos won't get any.")).toBeVisible(); await tags.click(); await expect(tags).toBeChecked()
+    // Nothing is asked anywhere before this page is left.
+    expect(await still()).toBe(3); await fits()
+    await press('Continue'); await expect.poll(still).toBe(0); expect(await ask('/settings')).toMatchObject({ new_files: 'ask', new_tags: true })
+    await title('What Alcova makes'); await page.getByRole('switch', { name: 'Timeline pictures' }).click(); await press('5 s'); await fits()
+    expect((await ask('/libraries'))[0].folders).toHaveLength(1)
+    await press('Continue'); await title('Making those files'); await press('Gently'); await expect(page.getByText('at most a quarter')).toBeVisible(); await fits()
+    // Somewhere else, and then not after all.
+    await press('Choose another folder'); await expect(page.getByRole('button', { name: 'Start making my library' })).toHaveCount(0); await press('Cancel')
+    await press('Back'); await title('What Alcova makes'); await press('Continue')
+    // The plugin: the list can't be read, then it is wanted, and only then installed.
+    await press('Start making my library'); await title('Want a hand with moments?'); await expect(page.getByRole('heading', { name: "Alcova's plugins can't be shown now" })).toBeVisible(); await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible()
+    helper.offered = true; await press('Look again'); const wants = page.getByRole('switch', { name: 'Auto Seek' }); await expect(wants).not.toBeChecked(); await expect(page.getByRole('button', { name: 'Continue without' })).toBeVisible(); await fits()
+    await wants.click(); await expect(page.getByRole('heading', { name: 'What it may do' })).toBeVisible(); await fits(); expect(helper.installed).toBe(false); await press('Allow and install')
+    await title('Where should Auto Seek run?'); await expect(page.getByRole('radio', { name: /^On this server/ })).toBeChecked(); await expect(page.getByRole('radio', { name: /^On this server/ })).toContainText('Python 3.12')
+    // On another computer: a line to run there, and it says when that connected.
+    await page.getByRole('radio', { name: /^On another computer/ }).click(); await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled(); await page.getByLabel('What do you call that computer?').fill('Upstairs'); await press('Connect it')
+    await expect(page.locator('.cmd')).toContainText(`curl -fsSL ${base}/api/v1/work/join/MADEUP | sh`); await press('Windows (beta)'); await expect(page.locator('.cmd')).toContainText('on=windows'); await expect(page.getByText('This page was opened as 127.0.0.1')).toBeVisible(); await fits()
+    helper.joins = true; await expect(page.getByRole('status').filter({ hasText: 'Connected' })).toBeVisible(); await fits(); expect(helper.changes).toEqual([{ on: true }, { place: 'away', workers: [1] }])
+    // The test goes on without the page, and what it suggests is taken.
+    await press('Continue'); await title('Find what suits your hardware'); await expect(page.getByRole('button', { name: 'Skip the test' })).toBeVisible(); await page.getByRole('switch', { name: 'Run on new scenes by itself' }).click(); await press('Try the speed'); await expect(page.getByText('Trying Accurate')).toBeVisible(); await fits()
+    await press('Continue'); await title('Make it yours'); await expect.poll(() => helper.changes.at(-1), { timeout: 20_000 }).toEqual({ settings: { model: 'Accurate', look_every: '10 seconds' } }); expect(helper.tests).toBe(1)
+    await press('Back'); await title('Want a hand with moments?'); await expect(wants).toBeChecked(); await press('Continue'); await press('Continue'); await expect(page.getByText('In use')).toBeVisible(); await fits()
+    await press('Continue'); await title('Make it yours'); await page.getByRole('button', { name: /^Midnight/ }).click(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight'); await fits()
+    await press('Continue'); await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('3 videos in 1 folder'); await expect(page.locator('.step')).toContainText('every hour'); await expect(page.locator('.step')).toContainText('Auto Seek, on Upstairs'); await fits()
+    // This address means nothing on a phone, so there is no code for it, and on a phone nothing about it.
+    await expect(page.getByText("use this computer's address")).toBeHidden(); await page.setViewportSize({ width: 1440, height: 844 }); await expect(page.getByText("use this computer's address")).toBeVisible(); await expect(page.getByRole('img', { name: /^QR code/ })).toHaveCount(0); await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: /^Change: 3 videos/ }).click(); await title('Add your folders')
+    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue']) await press(next)
+    // The made-up covers give way to one's own, but not where others may look on.
+    // The three videos here are the same film with the same cover, so each gets another.
+    await page.route('**/api/v1/scenes/query', async r => { const page = await (await r.fetch()).json(); page.items.forEach((s: { cover: string }, i: number) => { s.cover = `own${i}` }); await r.fulfill({ json: page }) })
+    await page.route('**/api/v1/pictures/own*', r => r.fulfill({ path: 'test-library/sprite.jpg' }))
+    const covers = page.locator('.arch .cards u[style*="/api/v1/pictures/"]')
+    await title('Make it yours'); await page.getByRole('switch', { name: 'Start in SFW mode' }).click(); await press('Continue'); await page.waitForTimeout(3000); await expect(covers).toHaveCount(0)
+    await press('Back'); await page.getByRole('switch', { name: 'Start in SFW mode' }).click(); await press('Continue'); await expect(covers).toHaveCount(3, { timeout: 30_000 }); await page.unrouteAll({ behavior: 'wait' })
+    await press('Open my library')
+    await expect(page.getByRole('dialog', { name: 'Take a quick look around?' })).toContainText('Five stops'); await press('Skip'); await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('#main .card')).toHaveCount(3); await page.reload(); await expect(page.locator('#main .card')).toHaveCount(3)
+    expect(await ask('/settings')).toMatchObject({ check: 'hourly', sprites: false, moment_seconds: 5, power: 'low' })
+    expect((await ask('/me')).setup).toBeNull(); expect(wrong).toEqual([])
+  } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
+})
+
+test('a new server brings a Stash library along: found, copied while the setup goes on, with its covers from Stash\'s folder', async ({ browser }) => {
+  test.slow()
+  const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), base = 'http://127.0.0.1:8653'
+  mkdirSync(join(at, 'data'))
+  // A long name without a place to break it.
+  const lib = join(at, 'averylongfoldernamewithoutanyspacesorhyphensinit'); for (const d of ['videos', 'blobs']) cpSync(`test-library/${d}`, join(lib, d), { recursive: true, preserveTimestamps: true })
+  // What Stash made of one of its videos.
+  const some = await (await fetch('http://127.0.0.1:8652/graphql', { method: 'POST', headers: { 'content-type': 'application/json', apikey: 'made-up-key' }, body: JSON.stringify({ query: 'query AlcovaMade{x}' }) })).json()
+  const hash = some.data.findScenes.scenes[0].files[0].fingerprints.find((p: { type: string }) => p.type === 'oshash').value
+  mkdirSync(join(lib, 'generated/vtt'), { recursive: true }); writeFileSync(join(lib, 'generated/vtt', `${hash}_sprite.jpg`), 'x')
+  let said = ''
+  const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653']); server.stdout.on('data', d => { said += d })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  try {
+    await expect.poll(() => said).toMatch(/#\/setup\/\S+/)
+    const wrong: string[] = []; page.on('pageerror', e => wrong.push(e.message))
+    const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible(), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    const fits = async () => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page) } await page.setViewportSize({ width: 390, height: 844 }) }
+    const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    const pick = async (folder: string) => { await page.getByLabel('Folder on the server').fill(folder); await press('Open'); await press('Use this folder') }
+    await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
+    await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await press('Get started')
+    // What is nearby is made up: the computer this runs on may have a Stash of its own.
+    await page.route('**/stash/find', r => r.fulfill({ json: r.request().postDataJSON().network ? [{ address: 'stash:9999', needs_key: true, here: false }, { address: '127.0.0.1:8652', needs_key: true, here: true }] : [] }))
+    await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); const nearby = page.getByRole('group', { name: 'Stash nearby' }); await expect(nearby).toContainText('No Stash found nearby')
+    await press('Look on my network'); await nearby.getByRole('button', { name: /^127/ }).click(); await expect(page.getByLabel('Address of Stash')).toHaveValue('127.0.0.1:8652'); await fits()
+    await page.getByLabel('Address of Stash').fill('127.0.0.1:8652'); await page.getByLabel('API key').fill('wrong'); await press('Connect'); await expect(page.getByRole('alert')).toContainText('API key')
+    await page.getByLabel('API key').fill('made-up-key'); await press('Connect')
+    // Looking for its folders may take a few seconds.
+    await expect(page.getByRole('heading', { level: 1, name: 'Found your library' })).toBeVisible({ timeout: 20_000 })
+    // Its folder is called something else here, so it isn't copied before that is known.
+    const pictures = page.getByRole('group', { name: 'Covers and photos' }); await expect(pictures).toContainText('it calls /blobs', { timeout: 20_000 }); await fits()
+    await press('Copy my library'); await expect(page.getByRole('alert')).toContainText('Show where /stash is first')
+    await press('Show where it is'); await pick(join(lib, 'videos')); await expect(page.getByText('149 of 150 files tried are there')).toBeVisible()
+    await pictures.getByRole('button', { name: 'Choose the folder' }).click(); await pick(join(lib, 'videos')); await expect(pictures.getByRole('alert')).toContainText('aren’t in this folder')
+    // The folder it is in will do too.
+    await pick(lib); await expect(pictures).toContainText(`Shown straight from Stash's folder, so nothing has to be copied: ${join(lib, 'blobs')}`); await fits()
+    const made = page.getByRole('group', { name: 'Previews and timelines' }); await expect(made).toContainText('Stash made them already for 1 of '); await expect(made).toContainText(join(lib, 'generated'))
+    await made.getByRole('button', { name: 'Another folder for these' }).click(); await pick(join(lib, 'videos')); await expect(made.getByRole('alert')).toContainText('Nothing Stash made'); await made.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByText('What Stash skips, Alcova skips too (4)')).toBeVisible(); await expect(page.getByText(/^Stash skips files that fit/)).toBeVisible()
+    // It is read while this is looked at, but only added once that is asked for.
+    await expect.poll(async () => existsSync(join(at, 'data/archive')) && readdirSync(join(at, 'data/archive')).some(f => f.endsWith('.part')), { timeout: 30_000 }).toBe(true); expect(await ask('/stash')).toMatchObject({ copy: null, copied: null })
+    await press('Copy my library'); await title('And after that?')
+    for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
+    await fits(); expect((await ask('/stash')).then).toBeNull(); await press('Continue'); await title('When new videos arrive')
+    // Measured before the copy, so it is known before choosing.
+    await expect(page.getByRole('heading', { name: /^Going through all your videos takes / })).toBeVisible(); await expect(page.getByRole('button', { name: 'Hourly' })).toBeEnabled(); await page.reload(); await title('When new videos arrive')
+    await expect.poll(async () => (await ask('/stash')).copy?.state, { timeout: 60_000 }).toBe('done')
+    await press('Back'); await title('Your library is here'); await fits()
+    await press('Continue'); await title('When new videos arrive'); await press('Continue'); await title('Fill in the details')
+    // The keys Stash has can be used without typing them. One that no longer works says so, and none is ever sent here.
+    const answers: string[] = []; page.on('response', async r => { if (r.url().includes('/services')) answers.push(await r.text().catch(() => '')) })
+    await expect(page.getByRole('group', { name: 'Keys in Stash' })).toContainText('For Made-up database and Gone database'); await fits(); await press('Use them')
+    await expect(page.getByText('Works, with the key from Stash')).toBeVisible(); await expect(page.getByRole('alert')).toContainText("The key from Stash didn't work"); await expect(page.getByRole('group', { name: 'Keys in Stash' })).toHaveCount(0); await fits()
+    expect(answers.length).toBeGreaterThan(0); expect(answers.join()).not.toMatch(/made-up-key|old-key/)
+    await press('Continue'); await title('When a new video is found'); await expect(page.getByRole('switch', { name: "Add tags you don't have yet" })).not.toBeChecked(); await expect(page.getByText('Videos only get the tags you had in Stash.').or(page.getByText(/^You have \d+ tags?\. Videos only get those\.$/))).toBeVisible()
+    await helperPlugin(page)
+    for (const next of ['Continue', 'Continue', 'Start making my library', 'Continue without', 'Continue']) await press(next)
+    await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('What is certain is filled in'); await expect(page.locator('.step')).toContainText('150 videos from Stash. Kept up to date from Stash, every hour'); await press('Open my library'); await press('Skip')
+    // The covers are there, and none was copied.
+    await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+    expect(await ask('/stash')).toMatchObject({ generated: join(lib, 'generated'), own: { own: false, there: true, waiting: 0 }, sync: { on: true, every_minutes: 60, send: { on: false } } })
+    // Stash's skipping came along, and can be stopped.
+    await page.goto(base + '/#/settings/libraries'); const rules = page.getByRole('group', { name: 'Skipped by where they are' }); await expect(rules.getByRole('listitem')).toHaveCount(2); await expect(page.getByRole('textbox', { name: 'Skip files and folders named' })).toHaveValue('*~Orig.mp4, *~Orig.mkv'); await noSideScroll(page)
+    await rules.getByRole('button', { name: /private/ }).first().click(); await expect(rules.getByRole('listitem')).toHaveCount(1); expect((await ask('/settings')).skip_patterns).toHaveLength(1)
+    const own = join(at, 'data/pictures'); expect(existsSync(own) ? readdirSync(own, { recursive: true }).filter(f => String(f).length > 30) : []).toEqual([])
+    await page.goto(base + '/#/settings/stash'); await expect(page.getByText(/^Covers and photos: shown from /)).toBeVisible(); await noSideScroll(page)
+    await press('See what it does'); await expect(page.getByRole('group', { name: 'Before you move' })).toContainText(/covers and photos .*are copied to Alcova first/)
+    expect(wrong).toEqual([])
+  } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
+})
+
+test('a Stash that no longer runs is brought along from its database file, and what came over is kept', async ({ browser }) => {
+  test.slow()
+  const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), base = 'http://127.0.0.1:8653', lib = join(at, 'home/.stash')
+  mkdirSync(join(at, 'data')); for (const d of ['videos', 'blobs']) cpSync(`test-library/${d}`, join(lib, d), { recursive: true, preserveTimestamps: true })
+  cpSync('test-library/stash.sqlite', join(lib, 'stash-go.sqlite')); writeFileSync(join(lib, 'notes.sqlite'), 'not a database')
+  let said = ''
+  const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653'], { env: { ...process.env, HOME: join(at, 'home') } }); server.stdout.on('data', d => { said += d })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  try {
+    await expect.poll(() => said).toMatch(/#\/setup\/\S+/)
+    const wrong: string[] = []; page.on('pageerror', e => wrong.push(e.message))
+    const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 20_000 }), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    const fits = async (shot = '') => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page); if (shot && process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${shot}-${width}.png`, fullPage: true }) } await page.setViewportSize({ width: 390, height: 844 }) }
+    const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    await page.route('**/stash/find', r => r.fulfill({ json: [] }))
+    // The computer this runs on may have a Stash of its own, which is none of this test's business.
+    await page.route('**/stash/files', async r => { const a = await r.fetch(); await r.fulfill({ response: a, json: (await a.json()).filter((f: { path: string }) => f.path.startsWith(at)) }) })
+    await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
+    // Whoever moves has a password from the start, like anyone else.
+    await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await press('Get started')
+    await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); await press("My Stash doesn't run any more"); await title("Choose Stash's database")
+    const found = page.getByRole('group', { name: 'Databases of Stash' }); await expect(found.getByRole('button')).toHaveCount(1, { timeout: 20_000 }); await expect(found.getByRole('button')).toContainText(join(lib, 'stash-go.sqlite')); await expect(found.getByRole('button')).toContainText(/\d+ videos, last changed/); await fits('file')
+    // Another can be looked for. One that isn't Stash's says so.
+    await press('Choose another file'); await page.getByLabel('Folder on the server').fill(lib); await press('Open'); await expect(page.getByRole('button', { name: 'Use this folder' })).toHaveCount(0); await fits('browse')
+    await page.getByRole('button', { name: /^notes\.sqlite/ }).click(); await expect(page.getByRole('alert')).toBeVisible(); await press('Cancel')
+    await found.getByRole('button').click(); await title('Found your library')
+    // Its videos have another name here than in Stash, and are found beside its database without asking.
+    await expect(page.getByText(`Here it is ${join(lib, 'videos')}. 100 of 100 files tried are there`)).toBeVisible(); await expect(page.getByRole('group', { name: 'Covers and photos' })).toContainText(join(lib, 'blobs'), { timeout: 20_000 }); await fits('found')
+    await press('Copy my library'); await title('And after that?'); await expect(page.getByRole('radio', { name: 'Move over for good' })).toBeChecked(); await expect(page.getByRole('radio', { name: 'Sync both ways' })).toBeDisabled(); await press('Continue'); await title('When new videos arrive')
+    await expect.poll(async () => (await ask('/stash')).left != null, { timeout: 60_000 }).toBe(true)
+    await press('Back'); await title('Your library is here'); const table = page.getByRole('table', { name: 'What came over' }); await expect(table.getByRole('row', { name: /^Scenes/ })).toContainText('150'); await expect(page.getByText(/^Every value was compared with Stash, in \d+ comparisons, and nothing differed\.$/)).toBeVisible(); await fits('report')
+    // The last page has it too, as nobody would go back for it.
+    const at1 = (step: string | null) => page.evaluate(async s => (await fetch('/api/v1/server/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: s }) })).ok, step)
+    expect(await at1('ready')).toBe(true); await page.reload(); await title('Ready, Robin'); await expect(page.getByText('150 videos from Stash. Copied from Stash, and on its own from then on')).toBeVisible(); await page.getByText('What came over from Stash: 150 scenes, and nothing differed').click(); await expect(table).toBeVisible(); await fits('ready')
+    // It stays under Settings, also now that Stash is left for good.
+    expect(await at1(null)).toBe(true); await page.goto(base + '/#/settings/stash'); await page.reload()
+    await expect(page.getByText('Alcova is the only home now')).toBeVisible(); await expect(table).toBeVisible(); await fits('kept')
+    // Whoever left the page while it ran finds the way from Background work.
+    await page.goto(base + '/#/settings/work'); await page.getByText('Moved for good from Stash').locator('..').getByRole('link', { name: 'See what came over' }).click(); await expect(table).toBeVisible()
+    expect(readFileSync(join(lib, 'stash-go.sqlite')).equals(readFileSync('test-library/stash.sqlite'))).toBe(true); expect(wrong).toEqual([])
+  } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
 })
 
 // What the others count on from the next test, without trying it all: a key for the made-up database, and one look at the files.
@@ -53,6 +253,10 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await list.locator('#q').fill('fresh start')
   const card = list.locator('.card').first()
   await expect(total(list)).toHaveText('1'); await expect(card.locator('img')).toHaveJSProperty('complete', true)
+  // It is listed before its preview is made. Once that is done, the list knows when it is asked for again.
+  const id = await card.getAttribute('data-id'), words = list.locator('#q')
+  await expect.poll(async () => (await (await page.request.get(`/api/v1/scenes/${id}`)).json()).has_preview, { timeout: 30_000 }).toBe(true)
+  await words.fill(''); await expect(total(list)).toHaveText('151'); await words.fill('fresh start'); await expect(total(list)).toHaveText('1'); await expect(card.locator('.cover')).toHaveClass(/can-preview/)
   await card.hover(); await expect(card.locator('video')).toHaveCount(1)
   // Pausing, and the other settings, are kept.
   await page.bringToFront()
@@ -61,6 +265,11 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'false')
   await page.goto('/#/settings/libraries')
   await page.getByLabel('Skip files and folders named').fill('*.part'); await page.getByRole('button', { name: 'Save' }).click(); await expect(page.getByRole('status')).toContainText('Saved')
+  await page.goto('/#/scene/9')
+  await page.locator('.rrow:visible').getByRole('button', { name: 'Find details', exact: true }).click()
+  const withoutKey = page.getByRole('dialog', { name: 'Find details' })
+  await expect(withoutKey).toContainText('add a database key in Settings under Metadata')
+  await withoutKey.getByRole('button', { name: 'Cancel' }).click()
   // Nothing was asked yet. With a key for the made-up service, one click fills in everything, and one takes it back.
   await page.goto('/#/settings/metadata')
   await page.getByRole('button', { name: 'Another database' }).click()
@@ -101,6 +310,7 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   const ed = page.getByRole('dialog', { name: 'Edit scene' })
   await ed.getByRole('button', { name: 'Find details' }).click()
+  await expect(ed.locator('.cand .lens').first()).toContainText(/Your file \d+:\d\d\s*This match \d+:\d\d/); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/lengths.png` })
   await ed.locator('.cand').first().getByRole('button', { name: 'Use this' }).click()
   await expect(ed.getByLabel('Title')).toHaveValue('The Morning Ferry'); await expect(ed.locator('.ef.got').first()).toContainText('From 127.0.0.1')
   await ed.getByLabel('Add to tags').fill('Harbour test'); await ed.getByLabel('Add to tags').press('Enter')
@@ -144,7 +354,8 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await expect.poll(order).toEqual(['http://127.0.0.1:8651/graphql?second', 'http://127.0.0.1:8651/graphql'])
   await grips.nth(0).focus(); await page.keyboard.press('ArrowDown')
   await expect.poll(order).toEqual(['http://127.0.0.1:8651/graphql', 'http://127.0.0.1:8651/graphql?second'])
-  await page.getByRole('button', { name: 'Remove key for 127.0.0.1' }).nth(1).click(); await expect(grips).toHaveCount(0)
+  // By its address: the page may still show the order from before.
+  await page.locator('[data-keyed$="?second"]').getByRole('button', { name: 'Remove key for 127.0.0.1' }).click(); await expect(grips).toHaveCount(0); expect(await order()).toEqual(['http://127.0.0.1:8651/graphql'])
   // Its file goes. The made-up library has another one like that, which other tests need, so nothing is removed here.
   unlinkSync(more + '/deeper/Fresh start.mp4')
   await page.goto('/#/settings/libraries')
@@ -179,6 +390,166 @@ test('who is hidden among performers is one’s own setting, and the list says s
   await page.route('**/api/v1/me', async r => { if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 700)); await r.continue() })
   await page.goto('/#/settings/taste'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
   await context.close()
+})
+
+test('finds details from a scene page on a phone and undoes the date and cover together', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const page = await context.newPage()
+  const read = async () => (await page.request.get('/api/v1/scenes/9')).json()
+  const row = page.locator('.rrow:visible')
+  const find = row.getByRole('button', { name: 'Find details', exact: true })
+  const d = page.getByRole('dialog', { name: 'Find details' })
+  const search = async (words: string) => { await d.getByRole('textbox').fill(words); await d.getByRole('button', { name: 'Search', exact: true }).click() }
+  try {
+    await page.goto('/#/scene/9')
+    await expect(find).toBeVisible()
+    const before = await read()
+    expect(before.title).toBeTruthy(); expect(before.date).toBeNull()
+    await find.click()
+    await expect(d.getByRole('button', { name: 'Search', exact: true })).toBeEnabled()
+    await search('there is no scene by these words')
+    await expect(d.getByRole('status')).toHaveText(/Nothing found/)
+    await search('golden kites')
+    await expect(d.getByRole('button', { name: /^Compare A Field of Kites/ })).toHaveCount(2)
+    await d.getByRole('button', { name: 'Compare A Field of Kites', exact: true }).click()
+    await expect(d.getByRole('checkbox', { name: 'Title', exact: true })).not.toBeChecked()
+    await search('http://127.0.0.1:8651/scenes/kites')
+    const date = d.getByRole('checkbox', { name: 'Released', exact: true }), cover = d.getByRole('checkbox', { name: 'Cover', exact: true })
+    await expect(date).toBeChecked(); await expect(cover).not.toBeChecked()
+    await expect(d.getByRole('checkbox', { name: 'Title', exact: true })).not.toBeChecked()
+    await expect(d.getByText(/\d+ × \d+ px/)).toHaveCount(2)
+    await noSideScroll(page)
+    expect(await d.locator('.ebody').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+    for (const other of await d.getByRole('checkbox').all()) if (await other.isChecked()) await other.uncheck()
+    await date.check(); await cover.check()
+    await d.getByRole('button', { name: 'Take changes' }).click()
+    await expect(d).toHaveCount(0)
+    const after = await read()
+    expect(after.title).toBe(before.title); expect(after.date).toBe('2023-04-05'); expect(after.cover).not.toBe(before.cover)
+    await row.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(async () => { const s = await read(); return [s.date, s.cover] }).toEqual([before.date, before.cover])
+    await find.click(); await expect(d.getByRole('button', { name: 'Search', exact: true })).toBeEnabled()
+    await search('there is no scene by these words')
+    await expect(d.getByRole('status')).toHaveText(/Nothing found/)
+    await d.getByRole('button', { name: 'Cancel' }).click()
+  } finally { await context.close() }
+})
+
+test('finds performer details with a remote and undoes the field and photo together', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 1920, height: 1080 }, userAgent: 'Mozilla/5.0 (Android; TV) Chrome/130.0 Safari/537.36' })
+  const page = await context.newPage()
+  const read = async () => (await page.request.get('/api/v1/performers/1')).json()
+  const row = page.locator('.rrow:visible'), d = page.getByRole('dialog', { name: 'Find details' })
+  const find = row.getByRole('button', { name: 'Find details', exact: true })
+  const press = (key: string) => page.keyboard.press(key)
+  const open = async () => { await find.focus(); await press('Enter') }
+  try {
+    await page.goto('/#/performer/1')
+    await expect(find).toBeVisible()
+    const before = await read()
+    await open()
+    const birth = d.getByRole('checkbox', { name: 'Born', exact: true })
+    const eyes = d.getByRole('checkbox', { name: 'Eyes', exact: true })
+    const photo = d.getByRole('checkbox', { name: 'Photo', exact: true })
+    await expect(birth).toBeFocused(); await expect(birth).not.toBeChecked()
+    await expect(eyes).toBeChecked(); await expect(photo).not.toBeChecked()
+    await expect(d.getByText(/\d+ × \d+ px/)).toHaveCount(2)
+    // Keep only Eyes and Photo, using the remote from the first offered field.
+    const options = d.getByRole('checkbox')
+    for (const box of await options.all()) {
+      await expect(box).toBeFocused()
+      const label = await box.getAttribute('aria-label')
+      if (label === 'Photo' || (label !== 'Eyes' && await box.isChecked())) await press('Enter')
+      await press('ArrowDown')
+    }
+    const take = d.getByRole('button', { name: 'Take changes' })
+    if (!await take.evaluate(e => e === document.activeElement)) await press('ArrowRight')
+    await expect(take).toBeFocused(); await press('Enter')
+    await expect(d).toHaveCount(0)
+    const after = await read()
+    expect(after.birthdate).toBe(before.birthdate); expect(after.eye_color).toBe('Green'); expect(after.picture).not.toBe(before.picture)
+    await row.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(async () => { const p = await read(); return [p.eye_color, p.picture] }).toEqual([before.eye_color, before.picture])
+  } finally { await context.close() }
+})
+
+test('find details lets one of several photos be chosen, on a phone too', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  const d = page.getByRole('dialog', { name: 'Find details' }), row = page.locator('.rrow:visible')
+  const photo = async () => (await (await page.request.get('/api/v1/performers/4')).json()).picture
+  try {
+    await page.goto('/#/performer/4'); await row.getByRole('button', { name: 'Find details', exact: true }).click()
+    const all = d.getByRole('checkbox', { name: /^Photo \d of 3$/ }), before = await photo()
+    await expect(all).toHaveCount(3); await expect(d.getByRole('region', { name: 'Photo' })).toContainText('900 × 600 px')
+    for (const box of await all.all()) { await expect(box).toBeEnabled(); await expect(box).not.toBeChecked() }
+    await all.nth(1).check(); await all.nth(2).check(); await expect(all.nth(1)).not.toBeChecked()
+    expect(await d.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true)
+    const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'PATCH'), d.getByRole('button', { name: 'Take changes' }).click()])
+    expect(sent.postDataJSON()).toMatchObject({ photo_from_match: true, match_picture: expect.stringMatching(/^[0-9a-f]{32}$/) })
+    await expect(d).toHaveCount(0); expect(await photo()).not.toBe(before)
+    await row.getByRole('button', { name: 'Undo' }).click(); await expect.poll(photo).toBe(before)
+  } finally { await context.close() }
+})
+
+test('find details can retry and reviews an intervening edit before saving', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  const lookup = '**/api/v1/performers/4/look-up'
+  const d = page.getByRole('dialog', { name: 'Find details' }), eyes = d.getByRole('checkbox', { name: 'Eyes', exact: true })
+  const find = page.locator('.rrow:visible').getByRole('button', { name: 'Find details', exact: true })
+  const take = d.getByRole('button', { name: 'Take changes' })
+  let run: number | undefined
+  const headers = { origin: baseURL! }
+  try {
+    await page.route(lookup, r => r.fulfill({ status: 502, json: { error: { code: 'service_down', message: 'The database is down' } } }), { times: 1 })
+    await page.goto('/#/performer/4'); await find.click()
+    await expect(d.getByRole('alert')).toHaveText('The database is down')
+    await d.getByRole('button', { name: 'Search', exact: true }).click(); await expect(eyes).toBeChecked()
+    const edit = await page.request.patch('/api/v1/performers/4', { headers, data: { eye_color: 'Blue' } })
+    expect(edit.ok()).toBe(true); run = (await edit.json()).run
+    await take.click()
+    await expect(d.getByRole('status')).toContainText('The details changed')
+    await expect(eyes).not.toBeChecked()
+    await expect(d.getByRole('region', { name: 'Eyes', exact: true })).toContainText('Blue')
+    await d.getByRole('button', { name: 'Cancel' }).click()
+    await page.route(lookup, async r => {
+      const ms = await (await r.fetch()).json()
+      await r.fulfill({ json: ms.map((m: { found: { name: string } }) => ({
+        ...m, has_picture: false, found: { name: m.found.name.toUpperCase().replace(' ', '  '), aliases: [], links: [] },
+      })) })
+    }, { times: 1 })
+    await find.click()
+    await expect(d.getByRole('status')).toHaveText('Nothing differs.')
+    await expect(take).toHaveCount(0)
+  } finally {
+    if (run) expect((await page.request.post(`/api/v1/runs/${run}/undo`, { headers, data: {} })).ok()).toBe(true)
+    await context.close()
+  }
+})
+
+test('finds details from a tag page and undoes the description and other name together', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  const read = async () => (await page.request.get('/api/v1/tags/2')).json()
+  const tag = page.locator('.tagtop:visible'), d = page.getByRole('dialog', { name: 'Find details' })
+  try {
+    await page.goto('/#/tag/2')
+    await expect(tag.getByRole('heading', { name: 'Beach' })).toBeVisible()
+    const before = await read()
+    expect(before.details).toBeNull()
+    await tag.getByRole('button', { name: 'Find details' }).click()
+    await expect(d.getByRole('checkbox', { name: 'Description', exact: true })).toBeChecked()
+    await d.getByRole('checkbox', { name: 'Other names: Shore', exact: true }).check()
+    const category = d.getByRole('checkbox', { name: 'Category', exact: true })
+    if (await category.isVisible()) await category.uncheck()
+    await noSideScroll(page)
+    await d.getByRole('button', { name: 'Take changes' }).click()
+    await expect(tag.locator('.about1')).toHaveText('Where the sand meets the water.')
+    await expect(tag.locator('.aka')).toContainText('Shore')
+    await expect.poll(read).toMatchObject({ name: before.name, aliases: [...before.aliases, 'Shore'], category: before.category, parents: before.parents, children: before.children })
+    await page.locator('.strip:visible').getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(tag.locator('.about1')).toHaveCount(0)
+    await expect.poll(read).toEqual(before)
+  } finally { await context.close() }
 })
 
 test('a performer is changed by hand, with a new photo, and it can all be undone', async ({ browser }) => {
@@ -229,6 +600,17 @@ test('details are found for many performers at once, and undone one by one', asy
   // It can be closed, and stays closed.
   await page.getByRole('status').getByRole('button', { name: 'Close' }).click(); await expect(page.getByRole('status')).toHaveCount(0)
   await page.reload(); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.getByRole('status')).toHaveCount(0)
+  // Also in another browser, which has none of what this one keeps.
+  const cookies = (await context.storageState()).cookies, elsewhere = await browser.newContext({ storageState: { cookies, origins: [] } }), other = await elsewhere.newPage(), told = other.waitForResponse(r => r.url().endsWith('/performers/find-details'))
+  await other.goto('/#/performers'); await expect(other.locator('.person').first()).toBeVisible(); expect((await (await told).json()).last.performers).toBe(6); await expect(other.getByRole('status')).toHaveCount(0)
+  // Closed in this browser before the account knew of it: it stays closed, and the account learns it.
+  const last = (await (await other.request.get('/api/v1/performers/find-details')).json()).last.run as number
+  const site = { Origin: new URL(other.url()).origin }
+  expect((await other.request.patch('/api/v1/me', { headers: site, data: { settings: { closed: null } } })).ok()).toBe(true)
+  await other.reload(); await expect(other.getByRole('status')).toContainText('Details found for 1 of 6')
+  const learnt = other.waitForRequest(r => r.method() === 'PATCH' && r.url().endsWith('/me'))
+  await other.evaluate(run => { localStorage['alcova.closed-runs'] = JSON.stringify([run]) }, last); await other.reload()
+  expect((await learnt).postDataJSON()).toEqual({ settings: { closed: { performers: last } } }); await expect(other.getByRole('status')).toHaveCount(0); await elsewhere.close()
   await page.goto('/#/changes'); await page.locator('main a', { hasText: 'Found performer details' }).first().click()
   await expect(page.locator('main h1:visible')).toHaveText('Found performer details')
   const dora = page.locator('.chc', { hasText: 'Dora Vale' }); await expect(dora).toContainText('Hair'); await expect(dora).toContainText('Red')
@@ -355,6 +737,10 @@ test('tags are changed, merged and tidied, and all of it is undone', async ({ br
   await expect(page.locator('.svc1')).toContainText('Compared with the 6 tags of')
   // Several groups that are one tag there are merged at once, and put back at once.
   const one = page.getByRole('region', { name: /^One tag on/ }); await expect(one.locator('.tidyrow')).toHaveCount(2)
+  // The marked one stays, and another can be marked. The window for one group starts with that one.
+  const row = one.locator('.tidyrow').first(), names = row.locator('.stay1 button'), other = (await names.nth(1).textContent())!.trim(); await expect(names.nth(0)).toHaveAttribute('aria-pressed', 'true')
+  await names.nth(1).click(); await expect(names.nth(1)).toHaveAttribute('aria-pressed', 'true'); await expect(names.nth(0)).toHaveAttribute('aria-pressed', 'false'); await row.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('radio', { checked: true })).toHaveAccessibleName(new RegExp('^' + other)); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await names.nth(0).click()
   await one.getByRole('button', { name: 'Choose all' }).click(); await one.getByRole('button', { name: 'Merge 2' }).click()
   await expect(page.getByRole('status')).toContainText('Merged 2 groups'); await expect(one).toHaveCount(0)
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click(); await expect(one.locator('.tidyrow')).toHaveCount(2)
@@ -375,7 +761,7 @@ test('a moment is added on its scene, edited, found by its length, removed, put 
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
   await page.goto('/#/scene/11'); await page.getByRole('tab', { name: 'Moments' }).click(); const marks = page.locator('section.marks')
   await marks.getByRole('button', { name: 'Add a moment' }).click()
-  const d = page.getByRole('dialog', { name: 'Add a moment' })
+  const d = page.getByRole('dialog', { name: 'Add a moment' }); await expect(d.getByLabel('Add a tag')).toBeFocused(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/moment-add.png` })
   await expect(d.getByLabel('Start, time')).toHaveValue(/^0:0\d\.\d$/)
   await d.getByLabel('Start, time').fill('0:10'); await d.getByLabel('Start, time').press('Enter')
   await d.getByRole('button', { name: 'Add an end' }).click(); await expect(d.getByLabel('End, time')).toHaveValue('0:20.0')
@@ -568,7 +954,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
 
     // Filter
     await page.goto('/#/scenes'); const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); if ((await tags.getAttribute('open')) == null) await tags.locator('summary').click(); await press(/^Beach/, side); await expect(total(page)).not.toHaveText(all!); await press('Exclude Boat', side)
-    await press('Or something else…', side); await press(/^Forest/, side); await expect(page.locator('#main .head .or').first()).toHaveText('or')
+    await press('Or a second filter…', side); await press(/^Forest/, side); await expect(page.locator('#main .head .or').first()).toHaveText('or')
 
     // Save a filter. The list stays open after saving, and closes when one is used.
     const listed = async () => { const t = side.locator('.saved .toggle'); if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click() }
@@ -588,7 +974,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
 
     if (!edits) {
       // The rest isn't there for someone who can only look, not in the menu either.
-      for (const n of [/^Add a moment/, 'Edit']) await expect(page.getByRole('button', { name: n })).toHaveCount(0)
+      for (const n of [/^Add a moment/, 'Edit', 'Find details']) await expect(page.getByRole('button', { name: n })).toHaveCount(0)
       await page.locator('.menub').first().click(); await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible()
       await expect(menu.getByRole('link', { name: /^Library/ })).toHaveCount(0)
       await page.goto('/#/tags'); await expect(page.locator('.tile').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Tidy up' })).toHaveCount(0)
@@ -610,6 +996,14 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await page.goto('/#/new'); const one = page.getByRole('region', { name: /^Review / }); await expect(page.getByText(/^(Is this it\?|Nothing found)/).first()).toBeVisible()
     await one.getByRole('textbox', { name: /^Other words for/ }).fill('golden kites'); await press('Search', one)
     await expect(one).toContainText('Match 1 of 2'); if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
+    // Help is offered with the first match there is, once, and stays behind the question mark.
+    const help = page.getByRole('region', { name: 'Help', exact: true })
+    const tour = page.locator('.tour'), first = /Say this just came in|This is your file/, before = await one.locator('.fn').textContent()
+    await page.emulateMedia({ reducedMotion: 'reduce' }); await press('Show me', help); await expect(tour).toContainText(first, { timeout: 15000 }); await expect(help).toHaveCount(0)
+    for (const n = +(await tour.locator('small').textContent())!.split(' of ')[1], i = { at: 2 }; i.at <= n; i.at++) { await press('Next', tour); await expect(tour).toContainText(`${i.at} of ${n}`, { timeout: 15000 }) }
+    await press('Done', tour); await expect(tour).toHaveCount(0); await expect(one.locator('.fn')).toHaveText(before!); await page.reload(); await expect(one).toBeVisible(); await expect(help).toHaveCount(0)
+    await press('Help with choosing a match'); await expect(tour).toContainText(first, { timeout: 15000 }); await page.keyboard.press('Escape'); await expect(page.locator('.tour')).toHaveCount(0); await expect(page.getByRole('button', { name: 'Help with choosing a match' })).toBeFocused()
+    if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
     await expect(one.getByRole('button', { name: 'Yes, use it' })).toBeDisabled(); await expect(one.getByRole('button', { name: 'Keep it without details' })).toBeVisible()
     const at = (await one.locator('a.nfile').getAttribute('href'))!, file = (await one.locator('.fn').textContent())!
     await press(/Ada Birch/, one); await press('Yes, use it', one); await expect(page.locator('.npart', { hasText: 'Filled in' }).locator(`a[href="${at}"]`)).toBeVisible()

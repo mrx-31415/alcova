@@ -1,6 +1,6 @@
 [package]
 name = "alcova"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
@@ -14,13 +14,14 @@ base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 flate2 = "1"
 futures-util = "0.3.34"
+http-body = "1.1.0"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 md-5 = "0.10"
 rand = "0.10"
 rayon = "1.12.0"
 regex = "1.13.2"
 roaring = "0.12"
-rusqlite = { version = "0.44.0", features = ["bundled", "backup", "functions"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "backup", "functions", "trace"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

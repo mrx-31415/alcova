@@ -61,6 +61,9 @@ hidden from this viewer must never be treated as interchangeable.
 - [Saved filters](../server/web/src/lib/saved.ts) compare reconstructed queries with stored ones.
   Preserve old editor data and show unsupported subtrees as intact, read-only conditions when safe. Reject an
   unexecutable query with a reason. Keep the last good results visibly distinct from a failed attempt.
+- Cover size on scenes and their moments, and Photo size on performers, measure the longest side of the original
+  in pixels. Both support inclusive bounds and sorting. A missing picture and a picture of unknown size have
+  separate filters. Neither matches a numeric bound.
 - [Performers](../server/src/performers.rs) already have a typed query. [Tags](../server/web/src/lib/tags.svelte.ts)
   filter the authorized list locally. Share labels, operations, keyboard behavior and reset semantics. Do not force
   these pages through the scene endpoint. Use separate scopes for a moment and its scene.
