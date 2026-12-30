@@ -7,7 +7,12 @@
   /** Which services may be asked for details, and what happens with the answers. */
   let all = $state<Schemas['Known'][] | null>(null), set = $state<Schemas['Settings'] | null>(null), libraries = $state<Schemas['Library'][]>([]), open = $state(''), key = $state(''), address = $state(''), wrong = $state(''), note = $state(''), busy = $state(false)
   let sorted = $state<Schemas['Sorted'] | null>(null)
-  const read = async () => { [all, set, libraries, sorted] = await Promise.all([api.get<Schemas['Known'][]>('/services'), api.get<Schemas['Settings']>('/settings'), api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Sorted']>('/tags/categories')]) }
+  // How often a database was moved: an answer asked for before that has the order from before, and may not put it back.
+  let moves = 0
+  const read = async () => {
+    const at = moves, got = await Promise.all([api.get<Schemas['Known'][]>('/services'), api.get<Schemas['Settings']>('/settings'), api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Sorted']>('/tags/categories')])
+    ;[, set, libraries, sorted] = got; if (!dragging && at === moves) all = got[0]
+  }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; busy = true; try { await f(); note = done } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   save(read)
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
@@ -18,7 +23,7 @@
   // Databases with a key are put in order by dragging their handle, or with the arrow keys on it.
   let dragging = $state(''), list = $state<HTMLElement>()
   const keyed = () => all!.filter(s => s.has_key)
-  const place = (endpoint: string, to: number) => { const k = keyed(), from = k.findIndex(s => s.endpoint === endpoint); if (to < 0 || to >= k.length || to === from) return false; k.splice(to, 0, ...k.splice(from, 1)); all = [...k, ...all!.filter(s => !s.has_key)]; return true }
+  const place = (endpoint: string, to: number) => { const k = keyed(), from = k.findIndex(s => s.endpoint === endpoint); if (to < 0 || to >= k.length || to === from) return false; k.splice(to, 0, ...k.splice(from, 1)); moves++; all = [...k, ...all!.filter(s => !s.has_key)]; return true }
   const order = () => save(async () => { await api.put('/services/order', { endpoints: keyed().map(s => s.endpoint) }); await read() })
   // The row moves while it is dragged, which would lose a pointer captured by its handle, so the window follows it.
   function grab(e: PointerEvent, endpoint: string) { e.preventDefault(); dragging = endpoint; addEventListener('pointermove', drag); addEventListener('pointerup', drop); addEventListener('pointercancel', drop) }
@@ -71,6 +76,7 @@
     {@render seg('file-names', 'If only the name of the file fits', 'Needs two names or a date in it, and the same length.', NAMES, set.names, v => change({ names: v as 'add' }))}
     <div class="set1 tall" id="s-add-performers"><div><h3>Add performers who are</h3><p>Others are left out of the scenes that are filled in, also when they're in your library already.</p></div>
       <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!set.leave_out.includes(g)} onchange={e => gender(g, e.currentTarget.checked)} />{t}</label>{/each}</div></div>
+    {@render flip('new-tags', "Add tags you don't have yet", 'They come along with the scenes that have them. While this is off, scenes only get tags your library has already.', set.new_tags, v => change({ new_tags: v }))}
     {#each libraries as l, i (l.id)}{@render flip('lookups' + (i || ''), `Look up scenes in ${l.name}`, '', l.lookups, v => save(async () => { await api.patch('/libraries/' + l.id, { lookups: v }); await read() }))}{/each}
   </div>
   <h2>Links</h2>

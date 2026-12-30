@@ -17,7 +17,7 @@ test('each part is counted alone and left out, also in groups and those turned a
 })
 test('what is off is still counted alone, and the search is a part too', () => {
   const v = blank(); v.q = 'kite'; v.sets[0].fav = true; choose(v.sets[0], T(1), false); parts(v.sets[0])[0].turn!()
-  addGroup(v); choose(target(v), T(2), false); const g = target(v); closeGroup(v); parts(g)[0].turn!()
+  addGroup(v); for (const i of [2, 3]) choose(target(v), T(i), false); const g = target(v); closeGroup(v); for (const i of [0, 1]) parts(g)[i].turn!()
   const all = weigh(v), of = (at: string) => all.find(w => w.at === at)
   expect(of('0/tags:1')!.without).toBeUndefined(); expect(question(of('0/tags:1')!.alone)).toMatchObject({ filter: { all: [has(1)] }, q: '' })
   expect(of('0/group:1')).toBeUndefined(); expect(question(of('0/group:1/tags:2')!.alone).filter).toEqual({ all: [has(2)] })
