@@ -189,8 +189,8 @@ fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%
 /// A plugin's job that waits for one of its workers: it runs only there, or a worker asked for work in the last two
 /// minutes and gets it first.
 pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.here') IS NULL AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
-/// With ?3: a job that goes through a whole video for later isn't begun while someone plays one, or waits for answers.
-const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
+/// A job that goes through a whole video for later, or looks at pictures for later, isn't begun while someone plays one, or waits for answers.
+pub const FOR_LATER: &str = "(json_extract(jobs.options,'$.kind')='frame-embeddings' OR json_extract(jobs.options,'$.kind')='picture-answers' AND json_extract(jobs.options,'$.scenes') IS NOT NULL)";
 /// With ?4: a job of a plugin that can't start on this server now.
 const HELD: &str = "kind='plugin' AND json_extract(options,'$.plugin') IN (SELECT value FROM json_each(?4))";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
@@ -198,9 +198,9 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     if s.paused || kind == "pictures" && (!a.folders.can_make() || a.work.choosing.load(Relaxed)) || kind == "lookup" && a.work.asks_nobody.load(Relaxed) { return Ok(None); }
     let (busy, cant) = (playing(a) || a.vision.busy(), if kind == "plugin" { a.plugins.holds.on(None) } else { "[]".into() });
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
-    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD})"))?.exists(params![kind, now(), busy, cant])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
+    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT (?3 AND kind='plugin' AND {FOR_LATER}) AND NOT ({HELD})"))?.exists(params![kind, now(), busy, cant])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
     if !some { return Ok(None); }
-    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) AND NOT ({HELD}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
+    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT (?3 AND kind='plugin' AND {FOR_LATER}) AND NOT ({HELD}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
         .query_row(params![kind, now(), busy, cant], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
 }
 /// Does one piece of work of this kind, if there is one.

@@ -117,7 +117,7 @@ With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is i
 
 ```json
 {"question": "Someone wears a red hat", "scenes": [{"scene": 812, "at": [10.5, 62]}, {"scene": 77, "at": [5]}]}
-{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1, "moving": true}
+{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1, "moving": true, "model": "5f0c2a9e41d7b386"}
 ```
 
 - It takes a question of up to 1,000 characters and up to 48 scenes with 1 to 3 times each. It answers at once with what is known: `yes`, `no`,
@@ -126,9 +126,12 @@ With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is i
   question. No scenes is how to stop. What someone waits for goes before indexing.
 - With `"scores": true` each scene that was looked at also has `scores`, one for each of its times: how sure the model is, higher for a clearer yes.
   A plugin with answers of its own can find out above which score the model tends to be right. It is `null` where the model gave none. What a number means
-  differs between models.
+  differs between models. `model` changes with the model, its plugin's version and its settings: keep it with a score.
 - `moving` is false when nothing was looked at for two minutes, such as when the machine with the model is off. Indexing goes on then.
 - The same is never looked at twice, until the video, the model's plugin or its settings change. What failed is tried again after ten minutes.
+- `"background": true` is for a long list that can wait, such as to sort a library. It takes up to 500 scenes, is kept beside what the person waits for,
+  and for ten minutes after it was last asked. Ask again every half a minute or so, and send the next scenes when `left` is 0. It goes after all
+  other work, so `moving` can be false for hours. No scenes and `"background": true` stops only this.
 - `no_model` says that no plugin with a model is on.
 
 - `id` is the program's own, and `for` is the request it answers. Until 30 seconds after its answer it may still ask, such as to
@@ -166,6 +169,8 @@ setting with `[choices]`, and it runs where the administrator says: here, or on 
 - It answers about every picture in their order, and stops after the first `yes`. Anything else is refused.
 - With `"scores": true` in its input it goes on after a `yes`, and adds a `score` to each answer: a number that is higher the surer it is of a yes,
   such as the difference between what it gives for yes and for no.
+- What is asked in the background comes with up to 24 pictures of several scenes. `groups` has the names of the pictures again, a list for each scene, in the
+  same order: `[["picture-0"],["picture-1","picture-2"]]`. A first `yes` then ends only its own group, and `answers` stays one list. Without `groups` all are of one scene.
 - Answers are kept by the hash of the question for 180 days, and go when the plugin is removed. They are no ratings, and Alcova uses them for nothing else.
 
 **What takes long, not built yet.** An answer has ten seconds. For more, such as training or a model on another computer,
