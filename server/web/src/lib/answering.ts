@@ -1,7 +1,7 @@
 /** What the review page of a plugin works with. The requests are described in docs/v1/plugin-screens.md. */
 export type Says = Record<string, string>
 export type View = { scene: number; at: number; rating?: { says: Says; revision: number } }
-export type Item = { views: View[] }
+export type Item = { views: View[]; /** How the plugin found it, in its own word */ how?: string }
 export type Pack = { name: string; says: Says }
 export type Group = { name: string; choices: { id: string; name: string }[] }
 /** Something said that isn't saved for certain yet. It is sent again with the same `request`, so it can't count twice. */

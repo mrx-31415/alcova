@@ -87,18 +87,20 @@
     const p = plugin
     try { for (const l of all) await api.post(`/plugins/${p}/api/${from.link}`, { request: l.request, [from.id]: l.item, [from.tag!]: l.tag }) } finally { await list(p, from) }
   }
+  /** What results are compared with. Where the choices are in a sheet, it shows above them. */
+  const compared = $derived(shown?.controls.flatMap(b => (b.block === 'chosen' && b.times.length ? [b] : [])) ?? [])
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
 </script>
 
 {#snippet draw(b: Block)}
   {#if b.block === 'text'}<p class="said">{b.text}</p>
   {:else if b.block === 'chosen'}
-    <section aria-label={b.title}><h2>{b.title}</h2>
-      {#if b.times.length}<ul class="picks">{#each b.times as t (`${t.scene} ${t.at} ${t.to}`)}<li>
+    {#if b.times.length}<section aria-label={b.title}><h2>{b.title}</h2>
+      <ul class="picks">{#each b.times as t (`${t.scene} ${t.at} ${t.to}`)}<li>
         <a href="#/scene/{t.scene}/{Math.floor(t.at)}" aria-label="{t.title} at {time(t.at)}"><span class="pic"><img src={t.picture} alt="" loading="lazy" /><span class="len">{time(t.at)}{#if t.to}–{time(t.to)}{/if}</span></span></a>
         <span class="ptext"><b>{t.title}</b>{#if t.problem}<small>{t.problem}</small>{/if}</span>
         <button class="no" disabled={busy} aria-label="Take out {t.title} at {time(t.at)}" title="Take out" onclick={() => press(b.id, { scene: t.scene, at: t.at, ...(t.to == null ? {} : { to: t.to }) })}><Icon name="close" /></button>
-      </li>{/each}</ul>{:else}<p class="none">Nothing yet</p>{/if}</section>
+      </li>{/each}</ul></section>{/if}
   {:else if b.block === 'filter'}{@const all = filters(b)}
     <label class="ctl1"><span>{b.title}</span><select value={b.now?.name ?? ''} onchange={e => { const f = all.find(x => x.name === e.currentTarget.value); set(b.value, f ? { name: f.name, filter: f.filter } : null) }}><option value="">All scenes</option>{#each all as f (f.name)}<option value={f.name}>{f.name}</option>{/each}</select></label>
   {:else if b.block === 'choice'}
@@ -110,7 +112,7 @@
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
   {:else}
-    {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
+    {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length && !b.id.startsWith('start')}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
     <div class="grid" class:mgrid={b.block === 'moments'} class:things={b.block === 'moments'} {@attach steady}>{#each b.things as t (t.scene.id)}{#if b.block === 'scenes' && t.at == null}<SceneCard scene={t.scene} />{:else}<ThingCard {t} actions={b.actions} {busy} press={i => press(b.id, { scene: t.scene.id, at: t.at ?? 0 }, i)} />{/if}{/each}</div>
     {#if b.next != null}{#key b.next}<div class="end" {@attach ending(b)}></div>{/key}{/if}
   {/if}
@@ -121,7 +123,8 @@
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if gone}<Empty text="This page isn’t there. Its plugin may be off." />{/if}
 {#if shown}
-  {#if shown.about}<p class="hint2">{shown.about}</p>{/if}
+  {#if compared.length}<button class="compared" aria-label="What was chosen" onclick={() => (sheet = true)}>{#each compared as b (b.id)}<span><small>{b.title}</small>{#each b.times.slice(-6).reverse() as t (`${t.scene} ${t.at} ${t.to}`)}<img src={t.picture} alt="" />{/each}</span>{/each}</button>
+  {:else if shown.about}<p class="hint2">{shown.about}</p>{/if}
   <div class="screen1" class:beside={shown.controls.length > 0 && shown.shape !== 'review'} aria-busy={busy}>
     {#if shown.shape === 'review'}{#if shown.controls.length}<div class="above">{#each shown.controls as b (b.id)}{@render draw(b)}{/each}</div>{/if}
     {:else if shown.controls.length}
@@ -135,7 +138,9 @@
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && sheet) sheet = false }} />
 
 <style>
-  .hint2 { margin-bottom: 14px; } .said { white-space: pre-line; } .none { color: var(--dim); font-size: 14px; }
+  .hint2 { margin-bottom: 14px; } .said { max-width: 62ch; margin-bottom: 18px; white-space: pre-line; }
+  .compared { display: flex; gap: 18px; width: 100%; margin-bottom: 14px; padding: 0; border: 0; background: none; color: inherit; overflow: hidden; text-align: left; }
+  .compared span { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; } .compared small { flex: none; margin-right: 2px; color: var(--dim); font-size: 14px; } .compared img { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: calc(7px * var(--rs)); background: var(--up); }
   aside { display: grid; gap: 18px; align-content: start; } aside h2 { margin: 0 0 8px; font-size: 15px; }
   .picks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; } .picks li { display: grid; grid-template-columns: 104px 1fr auto; align-items: center; gap: 10px; }
   .picks .pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(8px * var(--rs)); background: var(--up); } .picks img { width: 100%; height: 100%; object-fit: cover; }
@@ -146,7 +151,7 @@
   .above { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; } .above .ctl1 { flex: 1 1 220px; max-width: 420px; }
   .things { grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
   .stop { display: flex; align-items: center; justify-content: space-between; font-size: 18px; }
-  @media (min-width: 1080px) { .beside { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; align-items: start; } aside { position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; padding: 4px; } .opens, .stop { display: none; } }
+  @media (min-width: 1080px) { .beside { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; align-items: start; } aside { position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; padding: 4px; } .opens, .stop, .compared { display: none; } }
   @media (max-width: 1079px) {
     aside { position: fixed; z-index: 60; left: 0; right: 0; bottom: 0; max-height: 82dvh; overflow-y: auto; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: calc(24px * var(--rs)) calc(24px * var(--rs)) 0 0; background: var(--bg2); visibility: hidden; transform: translateY(105%); transition: transform .22s, visibility .22s; } aside.open { visibility: visible; transform: none; }
     .shade1 { position: fixed; z-index: 59; inset: 0; background: rgb(0 0 0 / .5); }

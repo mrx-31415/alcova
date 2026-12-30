@@ -46,7 +46,14 @@ def answer(db, name, person, q):
     if name == "undo":
         return undo(db, person, **q)
     kind = "cuts" if name.endswith("-cut") else q.pop("kind")
-    if name.startswith("next"):
+    if name == "next":
+        # Where someone begins, until they said yes to something. The tag of the kind is a hint, and theirs go before it.
+        tags = q.pop("tags", None)
+        if tags is None:
+            tags = [t for (t,) in db.execute("SELECT tag FROM kinds WHERE request=? AND tag IS NOT NULL", (kind,))]
+        yes = any("yes" in (json.loads(s) or {}).values() for (s,) in db.execute("SELECT says FROM answers WHERE person=? AND kind=?", (person, kind)))
+        return {**following(db, person, kind, **q), "mode": "alike" if yes else "tags" if tags else "any", "tags": tags}
+    if name == "next-cut":
         return following(db, person, kind, **q)
     kept = keep(db, person, kind, **q)
     return {} if kind == "cuts" else kept

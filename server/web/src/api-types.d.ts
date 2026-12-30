@@ -5894,6 +5894,7 @@ export interface components {
         };
         /** @description An interactive page of a plugin that is on */
         MyScreen: {
+            icon?: components["schemas"]["ScreenIcon"] | null;
             /** @example alike */
             id: string;
             /** @example More like this */
@@ -6933,6 +6934,43 @@ export interface components {
             skip?: string | null;
             undo?: string | null;
         };
+        /** @description How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers. */
+        ReviewStart: {
+            /**
+             * @description The ways from before anything was learned. After a yes the client asks again, and what waited goes when there is better
+             * @example [
+             *       "tags"
+             *     ]
+             */
+            first: string[];
+            /**
+             * @description Where `next` says how it found what it gives
+             * @example mode
+             */
+            mode: string;
+            /**
+             * @description What to call each way
+             * @example {
+             *       "alike": "Similar pictures",
+             *       "tags": "Tagged scenes"
+             *     }
+             */
+            names: {
+                [key: string]: string;
+            };
+            /**
+             * @description What to do, shown until something was learned
+             * @example Find one clear example
+             */
+            say?: string | null;
+            /** @description The ways that say something better comes in a moment */
+            soon?: string[];
+            /**
+             * @description Where `next` takes the ids of tags to look under first, and says which it used. Left out it chooses itself, and `[]` is none
+             * @example tags
+             */
+            tags?: string | null;
+        };
         /** @description What a run did with one collection. */
         RunCollection: {
             /** @description Scenes it put in */
@@ -7365,6 +7403,11 @@ export interface components {
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
+        ScreenAction: {
+            icon?: components["schemas"]["ScreenIcon"] | null;
+            /** @example More */
+            name: string;
+        };
         /** @description One part of a page. `id` is for `press` and `more` */
         ScreenBlock: {
             /** @enum {string} */
@@ -7418,6 +7461,7 @@ export interface components {
             key: string;
             /** @description Goes with `next` only. Another value means other pictures */
             next_with: Record<string, never>;
+            start?: components["schemas"]["ReviewStart"] | null;
             /** @description Something has to be chosen above first */
             waits: boolean;
             /** @description Goes with every request but `undo` */
@@ -7425,6 +7469,11 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * @description A picture a page or an action goes with, for each client to draw in its own way
+         * @enum {string}
+         */
+        ScreenIcon: "alike" | "label" | "history" | "heart" | "moment" | "scene" | "person" | "tag" | "studio" | "collection" | "search" | "chart" | "plus" | "minus";
         ScreenMore: {
             /** @example main.0 */
             block: string;
@@ -7468,8 +7517,8 @@ export interface components {
             scene: components["schemas"]["Card"];
         };
         ScreenThings: {
-            /** @description What else can be done with each, by name. Its place in this list is the `action` of a press */
-            actions: string[];
+            /** @description What else can be done with each. Its place in this list is the `action` of a press */
+            actions: components["schemas"]["ScreenAction"][];
             id: string;
             /** @description For `more`, if there is more */
             next?: number | null;

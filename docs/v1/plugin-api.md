@@ -100,7 +100,7 @@ minute it rests until the minute is over.
 |---|---|---|
 | `visual.now` | | `profile`, the model to use, or `null` while nothing is indexed. `scope`, a word that changes when this person gets to see other libraries |
 | `visual.search` | As `POST /visual/search` | As that |
-| `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5 | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds` |
+| `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5, `filter` as for scenes | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds`. With a `filter`, `filtered` is true: an older Alcova refuses it |
 | `visual.at` | `profile`, and up to 1,000 `times` with `scene` and `at` | `frames`, in that order: `id`, `seconds` and `vector` in base64 of the frame nearest to each time, or `null` |
 
 With `reads = ["tags"]` it may ask `tags.tree`, with `{}`. That gives `tags`, those this person can see, each with `id`, `name` and `parents`, the ids

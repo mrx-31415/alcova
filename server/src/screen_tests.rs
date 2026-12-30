@@ -21,6 +21,7 @@ async fn seen(t: &std::path::Path) -> Arc<App> {
     let a = library(t, 20);
     sql(&a, "UPDATE files SET duration=95,missing_since=NULL; DELETE FROM jobs");
     a.index.load(&a.db).unwrap();
+    sql(&a, "DELETE FROM history; INSERT INTO history(person_id,scene_id,what,at) SELECT 2,id,'play',unixepoch()-3600*(10-id) FROM scenes WHERE id<4");
     install(&a, "eyes", &crate::visual_tests::manifest("eyes", 'a'));
     put(&a, "more-like-this"); put(&a, "not-seen-for-long");
     a
@@ -42,10 +43,12 @@ async fn a_page_follows_what_is_pressed() {
     assert_eq!(one.ask("GET", "/me", None).await.json()["screens"], json!([]));
     turn(&one, "more-like-this", true).await;
     let mine = two.ask("GET", "/me", None).await.json()["screens"].clone();
-    assert_eq!(mine, json!([{"plugin": "more-like-this", "id": "alike", "name": "More like this", "offers": [{"name": "More like this", "places": ["player", "moment"], "set": "like"}]}]));
+    assert_eq!(mine, json!([{"plugin": "more-like-this", "id": "alike", "name": "More like this", "icon": "alike", "offers": [{"name": "More like this", "places": ["player", "moment"], "set": "like"}]}]));
     // Before anything is chosen it says how to begin.
     let r = page(&two, ALIKE, json!({})).await;
     assert_eq!((&r["main"][0]["block"], &r["shape"], &r["by"], &r["values"]), (&json!("text"), &json!("explore"), &json!("More like this"), &json!({})));
+    // And with what this person watched lately, the last first.
+    assert_eq!((&r["main"][1]["block"], ids(&r["main"][1])), (&json!("scenes"), vec![3, 2, 1]));
     // Before anything is indexed it says so in the block, and the rest of the page is there.
     let start = json!({"like": [{"scene": 1, "at": 42.0}]});
     let r = page(&two, ALIKE, json!({"values": start})).await;
@@ -55,7 +58,7 @@ async fn a_page_follows_what_is_pressed() {
     index(&a, &one).await;
     let r = page(&two, ALIKE, json!({"values": start})).await;
     let found = &r["main"][0];
-    assert_eq!((&found["block"], &found["problem"], &found["actions"], &found["next"]), (&json!("moments"), &Value::Null, &json!(["More like this", "Less like this"]), &Value::Null));
+    assert_eq!((&found["block"], &found["problem"], &found["actions"], &found["next"]), (&json!("moments"), &Value::Null, &json!([{"name": "More", "icon": "plus"}, {"name": "Less", "icon": "minus"}]), &Value::Null));
     let all = ids(found);
     assert!(all.len() > 5 && !all.contains(&1) && all.iter().all(|i| i % 5 > 0), "not where it is from, nor what is hidden: {all:?}");
     assert_eq!((&r["controls"][0]["times"][0]["problem"], &r["controls"][0]["times"][0]["picture"]), (&Value::Null, &json!("/api/v1/scenes/1/frame?at=42")));
@@ -94,7 +97,7 @@ async fn a_page_follows_what_is_pressed() {
 
     // An app that doesn't know a block gets a simpler one, with the same things and actions.
     let r = page(&two, ALIKE, json!({"values": start, "draws": ["text", "scenes"]})).await;
-    assert_eq!((&r["main"][0]["block"], ids(&r["main"][0]), &r["main"][0]["actions"][0], &r["controls"]), (&json!("scenes"), all, &json!("More like this"), &json!([])));
+    assert_eq!((&r["main"][0]["block"], ids(&r["main"][0]), &r["main"][0]["actions"][0]["name"], &r["controls"]), (&json!("scenes"), all, &json!("More"), &json!([])));
     assert_eq!(r["values"], start, "and what it can't draw is still chosen");
     // A key that only reads can look, and so can nobody without one.
     let bad = |b: Value| { let two = &two; async move { two.ask("POST", &format!("/screens/{ALIKE}/query"), Some(b)).await.status } };
@@ -174,6 +177,8 @@ async fn a_review_asks_its_plugin_and_shows_nothing_hidden() {
     assert_eq!((&p["shape"], &p["controls"][0]["from"]["ask"], &p["controls"][0]["now"], &p["main"][0]["waits"]), (&json!("review"), &json!("kinds"), &Value::Null, &json!(true)));
     let p = page(&two, "picture-review/sort", json!({"values": {"kind": "toys"}})).await;
     assert_eq!((&p["main"][0]["waits"], &p["main"][0]["with"], &p["main"][0]["ask"]["save"], &p["values"]), (&json!(false), &json!({"kind": "toys"}), &json!("save"), &json!({"kind": "toys", "order": "First to last"})));
+    // Where it begins, until something was learned. An example page without it has none.
+    assert_eq!((&p["main"][0]["start"]["first"], &p["main"][0]["start"]["tags"]), (&json!(["tags", "any"]), &json!("tags")));
     // Another order goes with the question for what is next, as the value it stands for.
     assert_eq!(p["main"][0]["next_with"], json!({"last": false}));
     let turned = page(&two, "picture-review/sort", json!({"values": {"kind": "toys", "order": "Last to first"}})).await;
@@ -194,6 +199,12 @@ async fn a_review_asks_its_plugin_and_shows_nothing_hidden() {
     assert_eq!((scenes(ask(&one, "next", next.clone()).await.json())[0], scenes(ask(&two, "next", next.clone()).await.json())[0]), (1, 2));
     assert_eq!(ask(&two, "undo", json!({"request": "c", "receipt": "a"})).await.status, StatusCode::OK);
     assert_eq!(scenes(ask(&two, "next", next.clone()).await.json())[0], 1);
+    // Before a yes it says where it looks: under the tags of the kind, or the ones someone chose, and after one it goes by the answers.
+    let mode = async |v: Value| { let r = ask(&two, "next", v).await.json(); (r["mode"].as_str().unwrap().to_owned(), r["tags"].clone()) };
+    assert_eq!(mode(next.clone()).await, ("any".into(), json!([])));
+    assert_eq!(mode(json!({"kind": "toys", "tags": [2]})).await, ("tags".into(), json!([2])));
+    assert_eq!(ask(&two, "save", json!({"request": "y", "kind": "colours", "scene": 1, "at": 10.5, "says": {"kite": "yes"}})).await.status, StatusCode::OK);
+    assert_eq!(mode(json!({"kind": "colours", "tags": [2]})).await.0, "alike");
     // In the middle of it, the plugin goes off.
     // What someone adds is in the list from then on, once, also if it was sent twice.
     for _ in 0..2 { assert_eq!(ask(&two, "add-kind", json!({"request": "k1", "name": "Hats"})).await.status, StatusCode::OK); }
@@ -215,7 +226,7 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
     let read = |p: &str, a: &str| { std::fs::write(t.path().join("sort.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
     assert_eq!(read(&page, &api), Ok(2));
     let without = |r: &str, part: &str, f: &str| { let mut v: Value = serde_json::from_str(&api).unwrap(); v[r][part]["properties"].as_object_mut().unwrap().remove(f); if let Some(l) = v[r][part]["required"].as_array_mut() { l.retain(|x| x != f); } v.to_string() };
-    for (p, a, why) in [(page.replace("\"save\": \"save\"", "\"save\": \"store\""), api.clone(), "no request store"), (page.clone(), without("save", "in", "says"), "save doesn't take says"), (page.clone(), without("next", "out", "items"), "next doesn't always give"),
+    for (p, a, why) in [(page.replace("\"save\": \"save\"", "\"save\": \"store\""), api.clone(), "no request store"), (page.clone(), without("save", "in", "says"), "save doesn't take says"), (page.clone(), without("next", "out", "items"), "next doesn't always give"), (page.clone(), without("next", "in", "tags"), "next doesn't take tags"), (page.clone(), without("next", "out", "mode"), "mode"), (page.replace("\"any\": \"All scenes\", ", ""), api.clone(), "no name for any"),
         (page.clone(), without("skip", "out", "receipt"), "skip doesn't always give receipt"), (page.replace("\"with\": {\"kind\": \"$kind\"},", ""), api.clone(), "needs kind, which the page doesn't send"), (page.replace("{\"last\": \"$order\"}", "{\"most\": \"$order\"}"), api.clone(), "doesn't take most"), (page.replace("{\"last\": \"$order\"}", "{\"last\": \"$kind\"}"), api.clone(), "$kind isn't a choice"), (page.replace("add-kind", "skip"), api.clone(), "The request skip"), (page.replace("\"tag\": \"tag\"", "\"tag\": \"mark\""), api.clone(), "doesn't take mark"), (page.replace("\"tag\": \"tag\", ", ""), api.clone(), "says where its tag is"), (page.replace("\"parents\": \"parents\"", "\"parents\": \"above\""), api.clone(), "doesn't give kinds[].above"), (page.replace("\"list\": \"kinds\"", "\"list\": \"all\""), api.clone(), "kinds doesn't always give all[].id"),
         (page.replace("\"with\"", "\"key\": \"class\", \"with\""), api.clone(), "groups[].choices[].class"), (page.replace("\"review\",\n", "\"explore\",\n"), api.clone(), "of the shape review"), (page.replace("{\"kind\": \"$kind\"}", "{\"kind\": \"$other\"}"), api.clone(), "There is no value $other")] {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");

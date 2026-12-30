@@ -5,8 +5,10 @@
   import { again, fresh, groupsOf, inputOf, left, picture, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type View } from './lib/answering'
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
+  import { byId, load } from './lib/tags.svelte'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
+  import TagPick from './TagPick.svelte'
   /** Pictures to answer about, one after another. The plugin says which, and what can be said. The next one is there at once: what
    * was said is sent behind it, and comes back when that fails. */
   let { plugin, block }: { plugin: string; block: Extract<Block, { block: 'review' }> } = $props()
@@ -17,8 +19,13 @@
   let jobs = $state.raw<Job[]>([]), done = $state.raw<{ receipt?: string; job: Job }[]>([]), sending = $state(false), loading = $state(false), ended = $state(false), unavailable = $state(false), undoing = $state(false), run = 0
   // The plugin looks at pictures itself first, and gives those that pass while it goes on.
   let checking = $state.raw<{ done: number; left: number; note?: string } | undefined>()
+  // Where the pictures come from at first: tags the plugin suggests, or the ones chosen here instead.
+  const start = $derived(block.start), first = (m: string) => !!start?.first.includes(m), soon = (m: string) => !!start?.soon?.includes(m)
+  let how = $state(''), hints = $state.raw<number[]>([]), own = $state.raw<number[] | undefined>(), picking = $state(false), better = $state(false)
   const item = $derived(queue[0]), now = $derived(item?.views[view]), src = $derived(now ? picture(now) : ''), ready = $derived(!!now && seen === src)
   const names = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, c.name] as const)))), said = $derived(Object.entries(says)), had = $derived(Object.entries(now?.rating?.says ?? {}))
+  const from = $derived(item?.how ?? how), under = $derived.by(() => { const all = byId(); return (own ?? hints).flatMap(t => all.get(t) ?? []) })
+  $effect(() => { if (start?.tags) load().catch(() => {}) })
   const nameOf = (id: string) => names.get(id) ?? packs.find(p => Object.keys(p.says).length === 1 && p.says[id] === 'yes')?.name ?? id
 
   // First what an earlier visit left unsent, so those pictures aren't asked for again.
@@ -28,28 +35,34 @@
   const about = $derived(`${plugin} ${more} ${JSON.stringify(block.next_with ?? {})}`)
   $effect(() => { void about; untrack(begin) })
   async function begin() {
-    const mine = ++run
+    const was = about; run++
+    how = ''; hints = []; own = undefined; picking = better = false
     queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined
     if (block.waits) return
     fill()
-    try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (mine === run) { groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (mine === run) wrong = (e as Error).message }
+    try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (was === about) { groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (was === about) wrong = (e as Error).message }
   }
+  /** Looks under these tags instead. What waited came from other ones. */
+  function look(tags: number[]) { run++; own = tags; picking = loading = ended = better = false; queue = []; says = {}; view = 0; wrong = ''; checking = undefined; fill() }
   async function fill() {
     if (loading || block.waits) return
-    const mine = run, waiting = [...queue.map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
+    const mine = run, instead = better, waiting = [...(instead ? queue.slice(0, 1) : queue).map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
     loading = true
     try {
-      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking }>(block.ask.next, { ...block.with, ...block.next_with, count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
+      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking } & Record<string, unknown>>(block.ask.next, { ...block.with, ...block.next_with, ...(start?.tags && own ? { [start.tags]: own } : {}), count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
       if (mine !== run) return
-      const got = fresh(r.items, waiting.map(v => v.scene))
-      if (got.length) queue = [...queue, ...got]
-      checking = r.checking; ended = !got.length && !checking?.left; unavailable = !!r.unavailable
+      if (start) { how = String(r[start.mode] ?? ''); if (start.tags) hints = (r[start.tags] as number[] | undefined) ?? [] }
+      // Better ones take the place of what waited. The one being looked at stays.
+      if (instead && !soon(how)) { better = false; if (!first(how) && r.items.length) queue = queue.slice(0, 1) }
+      const got = fresh(r.items, [...waiting.map(v => v.scene), ...queue.map(i => i.views[0].scene), ...jobs.map(j => j.input.scene)])
+      if (got.length) queue = [...queue, ...got.map(i => (start ? { ...i, how } : i))]
+      checking = r.checking; ended = !got.length && !checking?.left && !soon(how) && !instead; unavailable = !!r.unavailable
     } catch (e) { if (mine === run) { wrong = (e as Error).message; ended = true } }
     finally { if (mine === run) loading = false }
   }
   $effect(() => { if (queue.length < 4 && !ended) untrack(fill) })
   // With enough to look at it isn't asked on, and the checking stops by itself.
-  $effect(() => { if (!checking?.left || ended || queue.length >= 4) return; const t = setInterval(() => { if (!document.hidden) fill() }, 2000); return () => clearInterval(t) })
+  $effect(() => { if (ended || !(better || ((checking?.left || soon(how)) && queue.length < 4))) return; const t = setInterval(() => { if (!document.hidden) fill() }, 2000); return () => clearInterval(t) })
   // The next pictures, once the one to look at is there: it goes first.
   const ahead = new Map<string, HTMLImageElement>()
   $effect(() => {
@@ -73,7 +86,7 @@
     sending = true; stuck = ''
     while (jobs.length) {
       const j = jobs[0]
-      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); if (j.about === about) done = [...done.slice(-49), { receipt: r.receipt, job: j }]; jobs = jobs.slice(1); remember() }
+      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); if (j.about === about) done = [...done.slice(-49), { receipt: r.receipt, job: j }]; jobs = jobs.slice(1); remember(); if (j.about === about && first(how) && Object.values(j.says).includes('yes')) { better = true; ended = false; fill() } }
       catch (e) {
         if (again(e)) { stuck = (e as Error).message; break }
         jobs = jobs.slice(1); remember(); wrong = `Not saved: ${(e as Error).message}`; if (j.about === about) back(j)
@@ -105,6 +118,12 @@
 <svelte:window onkeydown={key} ononline={() => { if (jobs.length) send() }} />
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if stuck}<p class="wrong stuck" role="alert"><span>{jobs.length === 1 ? 'One answer isn’t' : `${jobs.length} answers aren’t`} saved yet. {stuck}</span><button class="do" onclick={send}>Try again</button><button class="do" onclick={takeBack}>Take it back</button></p>{/if}
+{#if start && !block.waits && start.names[from]}
+  <div class="from1"><p>{#if first(from) && start.say}<b>{start.say}</b>{/if}<span role="status">{start.names[from]}</span></p>
+    {#if first(from) && start.tags}<div class="seeds1" role="group" aria-label="Look under these tags first">{#each under as t (t.id)}<button aria-label="Don’t look under {t.name}" onclick={() => look(under.flatMap(u => (u.id === t.id ? [] : [u.id])))}>{t.name}<Icon name="close" /></button>{/each}
+      {#if under.length < 20}<button class="adds1" aria-expanded={picking} onclick={() => (picking = !picking)}>{under.length ? 'Another tag' : 'Start from a tag'}</button>{/if}</div>
+      {#if picking}<TagPick label="A tag to look under" not={under.map(t => t.id)} pick={t => look([...under.map(u => u.id), t])} />{/if}{/if}</div>
+{/if}
 {#if block.waits}<Empty text="Choose something above to begin." />
 {:else if item && now}
   <div class="rv">
@@ -138,6 +157,9 @@
   .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
   .look > .pic img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .look > .pic.ready img { opacity: 1; } .look > .pic p { grid-area: 1/1; z-index: 1; padding: 16px; text-align: center; }
   .views { display: flex; gap: 8px; } .views .pic { flex: 0 1 112px; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; border-radius: calc(8px * var(--rs)); background: var(--up); } .views img { width: 100%; height: 100%; object-fit: cover; } .views [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); }
+  .from1 { display: grid; gap: 8px; margin-bottom: 12px; } .from1 p { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; } .from1 span { color: var(--dim); font-size: 14px; }
+  .from1 :global(.tpick input) { width: 100%; max-width: 420px; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
+  .seeds1 { display: flex; flex-wrap: wrap; gap: 8px; } .seeds1 button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 20px; background: var(--up); } .seeds1 :global(svg) { width: 16px; height: 16px; } .seeds1 .adds1 { background: none; box-shadow: inset 0 0 0 1px var(--line); }
   .had { color: var(--dim); font-size: 14px; } .so { margin-top: 14px; }
   .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; } .packs .do { min-height: 48px; white-space: normal; } kbd { display: none; margin-left: 8px; color: var(--dim); font: inherit; font-size: 13px; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--dim); font-weight: 600; } .tabs [aria-pressed=true] { background: var(--up); color: var(--ink); } .tabs b { margin-left: 6px; color: var(--accent); }
