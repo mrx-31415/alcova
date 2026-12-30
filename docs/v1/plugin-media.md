@@ -84,6 +84,19 @@ It hands the clip over through a worker job, with protocol 1 from X5 plus a few 
 
 The time and output limits of X5 apply. A late result after a cancel is ignored, as are proposals.
 
+**Reading ahead.** A plugin whose manifest says `ahead = true` may hear of the next job while it works on one:
+
+```json
+{"type":"soon","job":"job-8","input":{…},"settings":{…}}
+```
+
+- It is what `start` will say, without `out`. The plugin may read the files meanwhile. It answers nothing and changes nothing
+  outside its memory, and the job it works on goes first.
+- Then comes `start` for `job-8`. Compare its input and settings: when they differ, another job took its place, and what was read
+  is of no use. A newer `soon` replaces an older one, and it may be that neither comes.
+- It isn't sent each time. Only a worker machine that took the next job early does, for a plugin's own jobs in a row.
+- An error while reading ahead waits for `start`.
+
 **Showing its work.** A progress line may say what the job is doing, and show a picture of it:
 
 ```json

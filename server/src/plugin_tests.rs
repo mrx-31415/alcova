@@ -38,6 +38,14 @@ fn fake_portrait_plugin() {
         let hash = input["photo_hash"].as_str().unwrap_or("none").to_string();
         let result = |media: Value| json!({"type": "result", "job": job, "media": media}).to_string();
         let error = |message: &str| json!({"type": "error", "job": job, "message": message}).to_string();
+        // Notes what it hears, and gives the next job time to be announced.
+        if mode == "listens" {
+            let note = |m: &Value| { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(store.join("heard")).unwrap(); let _ = writeln!(f, "{m}"); };
+            note(&m);
+            if let Ok(l) = rx.recv_timeout(std::time::Duration::from_millis(800)) { note(&serde_json::from_str(&l).unwrap()); }
+            say(&result(Value::Null));
+            continue
+        }
         // Asked to look for moments: says what the setting tells it to, if it got the video and nothing else.
         if input["kind"] == "moments" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
@@ -1198,6 +1206,33 @@ async fn a_worker_machine_runs_one_plugins_program_at_a_time() {
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM plugin_media")?)).unwrap();
     plugins::passes(&a).unwrap();
     assert_eq!((round(&m, 1).await.unwrap().unwrap(), failures(&a), m.lock().unwrap().running().len()), (1, vec![], 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_that_reads_ahead_hears_of_the_next_job_and_others_do_not() {
+    for (extra, wants) in [("ahead = true", true), ("", false)] {
+        let t = tempfile::tempdir().unwrap();
+        let a = setup(t.path()).await;
+        install(&a, "fake", &manifest("fake", "0.3.0", extra));
+        let admin = Client::signed_in(&a, "One").await;
+        admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 2}}))).await;
+        turn_on(&admin, json!({"ffmpeg": which("ffmpeg"), "mode": "listens"})).await;
+        let key = new_worker(&admin, "fake", "Upstairs").await;
+        let base = served(&a).await;
+        let home = t.path().join("machine");
+        let h = home.clone();
+        let done = tokio::task::spawn_blocking(move || crate::machine::Machine::new(&h, crate::machine::Server::new(&base, &key)).round(Some(2)).unwrap()).await.unwrap();
+        assert_eq!((done, failures(&a)), (2, vec![]));
+        let mut heard: Vec<Value> = std::fs::read_to_string(home.join("plugins/fake/store/heard")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let types: Vec<&str> = heard.iter().map(|m| m["type"].as_str().unwrap()).collect();
+        if !wants { assert_eq!(types, ["start", "start"]); continue }
+        assert_eq!(types, ["start", "soon", "start"]);
+        // Announced word for word, but for the folder to write in.
+        assert!(heard[1]["input"].get("out").is_none());
+        heard[2]["input"].as_object_mut().unwrap().remove("out");
+        assert_ne!(heard[0]["input"]["photo"], heard[1]["input"]["photo"]);
+        for what in ["job", "input", "settings"] { assert_eq!(heard[1][what], heard[2][what], "{what}"); }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

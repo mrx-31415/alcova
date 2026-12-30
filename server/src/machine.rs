@@ -129,7 +129,14 @@ impl Server {
 }
 
 /// A plugin kept ready on this machine.
-struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
+struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker>, /** Where the next job goes, for a plugin that reads ahead */ coming: Option<Arc<Mutex<Option<Value>>>> }
+/// What a job says to the plugin, besides where to write: the same when it is announced and when it starts.
+fn input_of(job: &Value, files: &[(String, PathBuf)], dir: &Path) -> Map<String, Value> {
+    let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
+    input.extend(files.iter().map(|(name, path)| (name.clone(), json!(path))));
+    input.insert("store".into(), json!(dir.join("store")));
+    input
+}
 
 /// Works until stopped, or until the machine is removed in Alcova.
 pub fn run(home: &Path) -> Result<()> {
@@ -250,9 +257,16 @@ impl Machine {
         let taking = ahead.then(|| {
             let (s, home, lease) = (self.s.clone(), self.home.clone(), now.lease());
             let ids: Vec<String> = self.ready.keys().cloned().collect();
+            let plugin = now.job["plugin"].as_str().unwrap_or_default().to_string();
+            let soon = self.ready.get(&plugin).and_then(|r| Some((r.coming.clone()?, r.dir.clone())));
             std::thread::spawn(move || loop {
                 match Next::take(&s, &ids, Some(&lease), &home) {
-                    Ok(Some(n)) => return Some(n),
+                    Ok(Some(n)) => {
+                        if let (Some((coming, dir)), Ok(files)) = (&soon, &n.files) && n.job["plugin"] == *plugin {
+                            *coming.lock().unwrap() = Some(json!({"input": input_of(&n.job, files, dir), "settings": n.job["settings"]}));
+                        }
+                        return Some(n)
+                    }
                     Ok(None) => {}
                     Err(e) => eprintln!("taking the next job: {e:#}"),
                 }
@@ -322,7 +336,11 @@ impl Machine {
                 made
             });
             match made {
-                Ok(dir) => { self.failed.remove(&w.id); self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None }); }
+                Ok(dir) => {
+                    self.failed.remove(&w.id);
+                    let ahead = std::fs::read_to_string(dir.join("plugin.toml")).ok().and_then(|t| crate::plugins::parse_manifest(&t).ok()).is_some_and(|m| m.ahead);
+                    self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None, coming: ahead.then(Default::default) });
+                }
                 Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), plainly(&format!("{e:#}")))); }
             }
         }
@@ -392,8 +410,7 @@ impl Machine {
         for (_, r) in self.ready.iter_mut().filter(|(id, _)| **id != plugin) { if let Some(s) = &mut r.supervisor { s.rest("another plugin's job is next") } }
         let ready = self.ready.get_mut(&plugin).unwrap();
         let dir = ready.dir.clone();
-        let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
-        for (name, path) in std::mem::replace(&mut n.files, Ok(vec![]))? { input.insert(name, json!(path)); }
+        let mut input = input_of(job, &std::mem::replace(&mut n.files, Ok(vec![]))?, &dir);
         let beat = n.beat.take().ok_or_else(|| anyhow!("a job that was done already"))?;
         beat.begin();
         let out = dir.join("work").join(format!("remote-{}", &lease[..lease.len().min(12)]));
@@ -401,11 +418,12 @@ impl Machine {
         std::fs::create_dir_all(&out)?;
         std::fs::create_dir_all(dir.join("store"))?;
         input.insert("out".into(), json!(out));
-        input.insert("store".into(), json!(dir.join("store")));
         if ready.supervisor.is_none() {
             let m = crate::plugins::parse_manifest(&std::fs::read_to_string(dir.join("plugin.toml"))?).map_err(|e| anyhow!(e))?;
             let (program, args) = crate::plugins::command(&dir, &m.command).map_err(|e| cant(format!("{e:#}"), None, true))?;
-            ready.supervisor = Some(worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits_of(&m)));
+            let mut w = worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits_of(&m));
+            if let Some(c) = &ready.coming { w.coming = c.clone(); }
+            ready.supervisor = Some(w);
         }
         let sup = ready.supervisor.as_mut().unwrap();
         let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| beat.step(st));

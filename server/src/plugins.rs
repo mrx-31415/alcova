@@ -57,6 +57,8 @@ struct RawManifest {
     #[serde(default)] choices: std::collections::BTreeMap<String, Vec<String>>,
     /// Whether it can measure how fast it is with each of its choices: see docs/v1/plugin-moments.md
     #[serde(default)] trial: bool,
+    /// Whether it wants to hear of the next job early, to read its files meanwhile: see docs/v1/plugin-media.md
+    #[serde(default)] ahead: bool,
     /// Which vectors it makes, if it does: see docs/v1/visual-index.md
     #[serde(default)] profile: Option<visual::Profile>,
     /// The files with its interactive pages: see docs/v1/plugin-screens.md
@@ -112,7 +114,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
+pub struct Manifest { pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub ahead: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -157,7 +159,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if let Some(r) = permissions.reads.iter().find(|r| [crate::visual_api::READ, crate::tags::READ].contains(&r.as_str())).filter(|_| !permissions.adds.iter().any(|k| k == plugin_api::KIND)) { return Err(format!("Only a plugin that adds an api can read {r}")) }
     screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
     plugin_api::named(m.api.as_deref(), m.serve.as_deref(), permissions.adds.iter().any(|k| k == plugin_api::KIND))?;
-    Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, ahead: m.ahead, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
