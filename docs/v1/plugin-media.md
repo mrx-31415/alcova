@@ -13,7 +13,7 @@ Alcova never runs what a plugin returns: it only stores and plays it.
 | Kind | Item | Shown | Who makes it |
 |---|---|---|---|
 | `portrait-clip` | Performer | Where the photo is: cards and the performer page | A worker plugin ([X11](https://github.com/mrx-31415/alcova/issues/100) is the first) |
-| `better-picture` | Performer or scene | Nowhere until someone keeps it. Then it is the photo or cover | A worker plugin, see [below](#sharper-pictures) |
+| `better-picture` | Performer or scene | It becomes the photo or cover. The original is kept | A worker plugin, see [below](#sharper-pictures) |
 
 Those are the kinds for now. A later kind gets its own row with its own
 limits, and a plugin can only add kinds its manifest names.
@@ -62,9 +62,9 @@ It answers with `{"media": {"file": "picture.webp"}}`, or `{"media": null}` when
 
 - WebP, JPEG or PNG, at most 20 MB, at least as large as the original on both sides, and of the same shape within 2%.
 - Alcova asks only when someone does: one photo or cover, some that were selected, or all whose longest side is below 700 pixels. Those asked for by hand can be any size: a large one keeps its size and only becomes sharper.
-- What it makes waits. Someone who may edit compares it with the original and keeps it or leaves it out.
-- Keeping is an ordinary change: it shows under Changes and can be undone. The original file stays.
-- One that was left out isn't offered again with the others. It can still be asked for again, as can one that waits or was kept. One that was kept goes back to its original first.
+- What it makes is used right away, unless someone chose another picture meanwhile. That is an ordinary change: it shows under Changes and can be undone, all that was asked for at once together.
+- The original stays. Someone who may edit can compare the two, and go back and forth between them at any time.
+- One that was made isn't made again with the others, unless the plugin's version or settings changed and someone asks for it. It is always made from the original, and what is in use stays until the new one is there.
 
 ## How a plugin hands it over
 

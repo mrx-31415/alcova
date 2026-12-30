@@ -1639,7 +1639,7 @@ async fn sharper(t: &Path) -> Arc<App> {
 }
 
 #[tokio::test]
-async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
+async fn a_sharper_picture_is_used_right_away_and_can_go_back() {
     let t = tempfile::tempdir().unwrap();
     let a = sharper(t.path()).await;
     let admin = Client::signed_in(&a, "One").await;
@@ -1657,7 +1657,7 @@ async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
     assert_eq!(admin.ask("GET", "/better-pictures/performer/2", None).await.json()["state"], "fine");
     // Chosen by hand it may be any size, and it says first how many. One without a photo is passed over.
     let many = async |b: Value| admin.ask("POST", "/better-pictures/performer", Some(b)).await.json();
-    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "kept": 0, "without": 0}));
+    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "changed": 0, "without": 0}));
     assert_eq!(many(json!({"ids": [1, 2], "count": true, "small": true})).await["queued"], 1);
     assert_eq!(many(json!({"performers": {}, "count": true})).await["queued"], 2);
     let o = admin.ask("POST", "/better-pictures/scene", Some(json!({"scenes": {}, "count": true}))).await.json();
@@ -1667,60 +1667,102 @@ async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
     // Stopped before it began, then asked again.
     assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 1);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
-    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 1, "ready": 0}));
+    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 1, "made": 0}));
     assert_eq!(admin.ask("DELETE", "/better-pictures/performer", None).await.status, 204);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
     admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await;
     run(&a);
     assert_eq!(failures(&a), Vec::<String>::new());
 
-    // Made, and nothing changed yet.
-    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
+    // Made, and in use. Both are there to compare.
+    let picture = async || admin.ask("GET", "/performers/1", None).await.json()["picture"].clone();
+    let one = async || admin.ask("GET", "/better-pictures/performer/1", None).await.json();
+    let now = picture().await;
+    assert_ne!(now, before);
     let l = admin.ask("GET", "/better-pictures/performer", None).await.json();
-    assert_eq!((&l["total"], &l["items"][0]["width"], &l["items"][0]["picture"]), (&json!(1), &json!(120), &before), "{l}");
+    assert_eq!((&l["total"], &l["items"][0]["width"], &l["items"][0]["picture"], &l["items"][0]["used"]), (&json!(1), &json!(120), &before, &json!(true)), "{l}");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer?offset=1", None).await.json()["items"], json!([]));
     let src = l["items"][0]["src"].as_str().unwrap().trim_start_matches("/api/v1").to_string();
     assert_eq!(admin.ask("GET", &src, None).await.status, 200);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1/0123456789abcdef0123456789abcdef", None).await.status, 404);
-    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "ready");
+    let o = one().await;
+    assert_eq!((&o["state"], &o["original"], &o["changed"]), (&json!("kept"), &before, &json!(false)), "{o}");
+    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 0, "made": 1}));
 
-    let kept = admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json();
-    assert_eq!(kept["kept"], 1);
-    let now = admin.ask("GET", "/performers/1", None).await.json()["picture"].clone();
-    assert_ne!(now, before);
-    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "kept");
-    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 0, "ready": 0}));
-    // Answered twice, such as from two windows: nothing more happens.
+    // Back and forth, as often as one likes. Pressed twice, such as in two windows, nothing more happens.
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 200);
+    assert_eq!((picture().await, one().await["state"].clone()), (before.clone(), json!("ready")));
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 404);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer", None).await.json()["items"][0]["used"], false);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json()["kept"], 1);
+    assert_eq!(picture().await, now);
     assert_eq!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json(), json!({"run": null, "kept": 0}));
 
-    // Undone as any change, or put back by itself.
-    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 200);
-    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
-    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 404);
-    // Left out: it isn't offered again with the others, but can still be asked for.
-    assert!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"leave": [1]}))).await.json()["run"].is_null());
-    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "left");
-    assert_eq!(admin.ask("GET", &src, None).await.status, 404);
-    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 0);
-    assert_eq!(many(json!({"ids": [1]})).await["before"], 1);
-    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
-    run(&a);
-    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "ready");
-    // One that waits is made anew when asked again, and one that was kept is made from its original, not from itself.
-    assert_eq!(many(json!({"ids": [1]})).await["queued"], 0);
-    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
-    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
-    run(&a);
-    admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await;
-    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], now);
-    let o = many(json!({"ids": [1], "again": true, "small": true, "count": true})).await;
-    assert_eq!(o, json!({"queued": 1, "small": 1, "before": 1, "kept": 1, "without": 0}), "by the size of its original");
-    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], now, "counting changes nothing");
+    // Asked for again it is passed over, until the plugin's settings are others. What is in use stays meanwhile.
+    assert_eq!(many(json!({"ids": [1], "changed": true})).await, json!({"queued": 0, "small": 0, "before": 1, "changed": 0, "without": 0}));
+    turn_on(&admin, json!({"mode": "good"})).await;
+    a.db.write(|c| Ok(c.execute("UPDATE plugin_media SET base='of other settings'", [])?)).unwrap();
+    assert_eq!(one().await["changed"], true);
+    assert_eq!(many(json!({"ids": [1], "count": true})).await["queued"], 0);
+    assert_eq!(many(json!({"ids": [1], "changed": true, "small": true})).await, json!({"queued": 1, "small": 1, "before": 1, "changed": 1, "without": 0}), "by the size of its original");
+    assert_eq!((picture().await, one().await["state"].clone()), (now.clone(), json!("making")));
+    // Asked twice, it is made once.
     many(json!({"ids": [1], "again": true})).await;
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='plugin'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 1);
     run(&a);
     assert_eq!(failures(&a), Vec::<String>::new());
-    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
-    let o = admin.ask("GET", "/better-pictures/performer/1", None).await.json();
-    assert!(o["state"] == "ready" && admin.ask("GET", o["src"].as_str().unwrap().trim_start_matches("/api/v1"), None).await.status == 200, "{o}");
+    let o = one().await;
+    assert_eq!((&o["state"], &o["original"], &o["changed"]), (&json!("kept"), &before, &json!(false)), "made from the original, and not from itself: {o}");
+    // Undone, that gives the original and not the one made before.
+    let last: i64 = a.db.read(|c| Ok(c.query_row("SELECT max(id) FROM runs", [], |r| r.get(0))?)).unwrap();
+    crate::lookup::undo(&a, last, None, None, false).unwrap();
+    assert_eq!(picture().await, before);
+
+    // Nothing better came of it this time: what was made before stays, in use or not.
+    admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await;
+    turn_on(&admin, json!({"mode": "nothing"})).await;
+    many(json!({"ids": [1], "again": true})).await;
+    run(&a);
+    assert_eq!((picture().await, one().await["state"].clone()), (now.clone(), json!("kept")));
+
+    // Thrown away: it isn't made again with the others, but can still be asked for.
+    turn_on(&admin, json!({"mode": "good"})).await;
+    admin.ask("POST", "/better-pictures/performer/1/original", None).await;
+    assert!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"leave": [1]}))).await.json()["run"].is_null());
+    assert_eq!(one().await["state"], "left");
+    assert_eq!(admin.ask("GET", &src, None).await.status, 404);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 0);
+    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
+
+    // Someone chose another photo while it was made: that one stays.
+    a.db.write(|c| Ok(c.execute("UPDATE performers SET picture=(SELECT picture FROM performers WHERE id=2) WHERE id=1", [])?)).unwrap();
+    let other = picture().await;
+    a.db.write(|c| { let o: String = c.query_row("SELECT options FROM jobs WHERE kind='plugin'", [], |r| r.get(0))?; let ctx = json!({"photo": before, "base": "", "of": "performer", "size": [60, 80], "by": 1, "at": 1, "many": serde_json::from_str::<Value>(&o)?["many"]}); c.execute("DELETE FROM jobs", [])?; Ok(ctx) })
+        .map(|ctx| { let d = t.path().join("made"); std::fs::create_dir_all(&d).unwrap(); image::RgbImage::from_pixel(120, 160, image::Rgb([9, 90, 200])).save(d.join("new.png")).unwrap(); crate::better::result(&a, "fake", 1, &ctx, &json!({"media": {"file": "new.png"}}), &d).unwrap() }).unwrap();
+    assert_eq!(picture().await, other);
+}
+
+#[tokio::test]
+async fn sharper_pictures_asked_for_at_once_are_one_change() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    turn_on(&admin, json!({})).await;
+    let photos = || a.db.read(|c| Ok(c.prepare("SELECT picture FROM performers WHERE id IN (1,2) ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let runs = || a.db.read(|c| Ok(c.prepare("SELECT id FROM runs WHERE what='Sharper pictures'")?.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let before = photos();
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({"ids": [1, 2]}))).await.json()["queued"], 2);
+    assert_eq!(runs(), Vec::<i64>::new(), "nothing changed yet");
+    run(&a);
+    let after = photos();
+    assert!(after[0] != before[0] && after[1] != before[1]);
+    assert_eq!(runs().len(), 1);
+    crate::lookup::undo(&a, runs()[0], None, None, false).unwrap();
+    assert_eq!(photos(), before);
+    // What was asked for before the server knew who: it is made, and changes nothing.
+    a.db.write(|c| { c.execute("DELETE FROM plugin_media", [])?; crate::work::add(c, &crate::work::NewJob { kind: "plugin", item: 1, options: json!({"plugin": "fake", "kind": "better-picture", "of": "performer"}), priority: 50, delay_s: 0 }) }).unwrap();
+    run(&a);
+    assert_eq!((photos(), admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"].clone()), (before, json!("ready")));
 }
 
 #[tokio::test]
@@ -1747,11 +1789,11 @@ async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused
     assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await.json()["before"], 1);
     admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s], "again": true}))).await;
     run(&a);
-    let kept = admin.ask("POST", "/better-pictures/scene/answer", Some(json!({"keep": [s]}))).await.json();
-    assert_eq!(kept["kept"], 1, "{kept}");
     let cover = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT cover FROM scenes WHERE id=?1", [s], |r| r.get::<_, String>(0))?)).unwrap();
     let sharp = cover(&a);
-    crate::lookup::undo(&a, kept["run"].as_i64().unwrap(), None, None, false).unwrap();
+    assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "kept");
+    let last: i64 = a.db.read(|c| Ok(c.query_row("SELECT max(id) FROM runs", [], |r| r.get(0))?)).unwrap();
+    crate::lookup::undo(&a, last, None, None, false).unwrap();
     assert_ne!(cover(&a), sharp);
     // Who can't edit gets nothing, and a scene that isn't there doesn't exist.
     assert_eq!(member.ask("GET", "/better-pictures", None).await.status, 403);
