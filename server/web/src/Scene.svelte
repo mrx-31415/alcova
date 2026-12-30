@@ -3,6 +3,7 @@
   import { sceneMatches } from './lib/find-details'
   import Compare from './Compare.svelte'
   import Improve from './Improve.svelte'
+  import { bothOf, type Pair } from './lib/better'
   import { untrack } from 'svelte'
   import Help from './Help.svelte'
   import { demo, EXAMPLE } from './lib/demo.svelte'
@@ -96,7 +97,7 @@
   }
   async function putBack() { if (!gone1) return; const b = gone1; gone1 = null; await api.post('/moments', b); await again(); if (s) view?.marks(s.moments_list) }
   // The cover can be made sharper, where a plugin does that. Before the video plays it is all that shows of it, so one that was just made is shown by itself.
-  let better = $state<Schemas['BetterOne'] | null>(null), pair = $state<{ before: string; after: string; old: boolean } | null>(null)
+  let better = $state<Schemas['BetterOne'] | null>(null), pair = $state<Pair | null>(null)
   $effect(() => { void id; pair = null })
   // Another cover, however it came: the player shows it too, without the page being opened again.
   $effect(() => { const c = s?.id === id ? s.cover : null; if (view && c) view.cover(poster(c)) })
@@ -186,7 +187,7 @@
         <a class="place" href="#/collection/{k.id}" aria-label="{k.name}, {num(k.part)} of {num(k.of)}"><b>{k.name}</b><small>{num(k.part)} of {num(k.of)}</small></a>
         {#if k.next}<a class="step on1" href="#/scene/{k.next}" aria-label="Next in {k.name}" title="Next"><Icon name="back" /></a>{:else}<span class="step on1" aria-hidden="true"><Icon name="back" /></span>{/if}</nav>{/each}
       <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1 editit" onclick={() => { if (demo.edit) { demo.edit.open = true; tried() } else editing = true }}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = s!.id)}><Icon name="search" />Find details</button>{#if saved || demo.edit?.title}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => { if (!demo.edit) unsave(saved!) }}>Undo</button></span>{/if}{/if}</div>
-      {#if improver && s.cover}{#if pair}<div class="covnew">{#key pair.after}<Compare fresh={!pair.old} old={pair.old} before={pair.before} after={pair.after} alt="the cover" />{/key}</div>{/if}<Improve bind:one={better} bind:pair id={s.id} of="scene" place="page" changed={again} />{/if}
+      {#if improver && s.cover}{#if pair}<div class="covnew">{#key pair.after}<Compare fresh={pair.fresh && !pair.old} old={pair.old} before={pair.before} after={pair.after} alt="the cover" />{/key}</div>{/if}<Improve bind:one={better} bind:pair id={s.id} of="scene" place="page" changed={again} />{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
@@ -223,7 +224,7 @@
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
   {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words)} close={() => (finding = null)}
     save={async b => edited(await api.change<Schemas['Edited']>(`/scenes/${id}`, b))} />{/if}
-  {#if editing || demo.edit?.open}<Editor {s} bind:better changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; if (demo.edit) demo.edit.open = false }} />{/if}
+  {#if editing || demo.edit?.open}<Editor {s} bind:better compare={() => { pair = bothOf(better); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ block: 'nearest' }), 100) }} changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; if (demo.edit) demo.edit.open = false }} />{/if}
 {/if}
 <style>
   /* Before and after in a collection. An end keeps its place, so the other doesn't move under the finger. */

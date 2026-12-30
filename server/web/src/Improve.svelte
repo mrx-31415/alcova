@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
+  import { bothOf, type Pair } from './lib/better'
   /** Making one performer's photo or scene's cover sharper. It starts in the Edit window, and is used as soon as it is made. The page says something while it is made, and shows it when it comes. */
-  let { one = $bindable(), pair = $bindable(null), id, of = 'performer', changed, place, began }: { one: Schemas['BetterOne'] | null
-    /** Made while one looked: the two, to show until the page is left */ pair?: { before: string; after: string; old: boolean } | null
-    id: number; of?: 'performer' | 'scene'; changed: () => Promise<unknown>; place: 'edit' | 'page'; /** It started */ began?: () => void } = $props()
+  let { one = $bindable(), pair = $bindable(null), id, of = 'performer', changed, place, began, compare }: { one: Schemas['BetterOne'] | null
+    /** The two, to show until the page is left or it is closed: made while one looked, or asked for */ pair?: Pair | null
+    id: number; of?: 'performer' | 'scene'; changed: () => Promise<unknown>; place: 'edit' | 'page'; /** It started */ began?: () => void; /** Shows the two on the page */ compare?: () => void } = $props()
   const at = $derived(`/better-pictures/${of}/${id}`)
   const it = $derived(of === 'scene' ? 'cover' : 'photo')
   let made = $state(false), had = '', was = '', el = $state<HTMLElement>(), busy = $state(false), wrong = $state(''), says = $state('')
@@ -28,7 +29,7 @@
       if (o.state === 'making') { if (!made) { made = true; had = o.src ?? ''; pair = null; says = '' } return }
       if (!made) { if (pair && o.src) pair = { ...pair, old: o.state === 'ready' }; return }
       made = false
-      if (o.src && o.original && o.src !== had) { pair = { before: `/api/v1/pictures/${o.original}`, after: o.src, old: o.state === 'ready' }; changed().catch(() => {}) }
+      if (o.src && o.original && o.src !== had) { pair = bothOf(o, true); changed().catch(() => {}) }
       else if (o.state === 'failed' || had) says = 'It couldn’t be made sharper. The log says why'
       else if (o.state === 'left') says = `Nothing better to offer: this ${it} is as large as it gets`
     })
@@ -42,12 +43,12 @@
 {#if place === 'edit'}{#if one}
   {#if ['small', 'fine', 'left', 'failed'].includes(one.state)}<button class="do" type="button" disabled={busy} onclick={make}>Improve {it}</button>
   {:else if one.state === 'making'}<small>Being made sharper. It shows on the page when it is ready</small>
-  {:else}{@render other()}{#if one.changed}<button class="do" type="button" disabled={busy} title="The plugin or its settings changed since" onclick={make}>Make it again</button>{/if}{/if}
+  {:else}{#if compare}<button class="do" type="button" onclick={compare}>Compare</button>{/if}{@render other()}{#if one.changed}<button class="do" type="button" disabled={busy} title="The plugin or its settings changed since" onclick={make}>Make it again</button>{/if}{/if}
   {#if one.state === 'failed'}<small>Making it sharper went wrong last time</small>{/if}
   {#if wrong}<small class="wrong" role="alert">{wrong}</small>{/if}{/if}
 {:else if one}<div class="shunder" aria-live="polite" bind:this={el}>
   {#if one.state === 'making'}<span class="shbusy" class:still={!!one.waits}>{one.waits ?? one.note ?? 'Making it sharper'}</span><button class="do" disabled={busy} onclick={() => go(async () => { await api.delete(`/better-pictures/${of}?id=${id}`); made = false })}>Stop</button>
-  {:else if pair}{@render other()}
+  {:else if pair}{@render other()}<button class="do" onclick={() => (pair = null)}>Close</button>
   {:else if says}<span>{says}</span>{/if}
   {#if wrong}<span role="alert">{wrong}</span>{/if}
 </div>{/if}

@@ -3932,9 +3932,13 @@ test('a small photo is made sharper, wipes in, and goes back and forth', async (
   await page.keyboard.press('ArrowLeft'); await expect(line).toHaveAttribute('aria-valuenow', '95'); await page.keyboard.press(' '); await expect(line).toHaveAttribute('aria-valuenow', '0')
   await page.getByRole('button', { name: 'Back to the original' }).click(); await expect(line).toHaveAttribute('aria-valuetext', 'Original')
   await page.getByRole('button', { name: 'Use the sharper one' }).click(); await expect(line).toHaveAttribute('aria-valuetext', 'Sharper')
+  await page.getByRole('button', { name: 'Close', exact: true }).click(); await expect(line).toHaveCount(0)
   // Later it is found in the Edit window, and nothing about it is on the page.
   await page.goto('/#/performers'); await page.goto('/#/performer/1'); await expect(edit).toBeVisible(); await expect(line).toHaveCount(0); await expect(page.getByRole('button', { name: 'Back to the original' })).toHaveCount(0)
   await edit.click(); await expect(box.getByRole('button', { name: 'Back to the original photo' })).toBeVisible(); await expect(box.getByRole('button', { name: 'Make it again' })).toHaveCount(0)
+  // What was made is still there to look at, without going back to the original.
+  await box.getByRole('button', { name: 'Compare', exact: true }).click(); await expect(box).toHaveCount(0); await expect(line).toBeInViewport(); await expect(line).toHaveAttribute('aria-valuetext', 'Sharper')
+  await line.focus(); await page.keyboard.press('Enter'); await expect(line).toHaveAttribute('aria-valuetext', 'Original'); await page.getByRole('button', { name: 'Close', exact: true }).click(); await edit.click()
   await box.getByRole('button', { name: 'Back to the original photo' }).click(); await box.getByRole('button', { name: 'Use the sharper photo' }).click(); await expect(box.getByRole('button', { name: 'Back to the original photo' })).toBeVisible()
   // Other settings since: it can be made again. If that goes wrong it says so, on the page where one waited for it.
   changed = wrongly = true; await page.goto('/#/performers'); await page.goto('/#/performer/1'); await edit.click()
@@ -3996,6 +4000,9 @@ test('covers are made sharper on a scene and for a selection, whatever their siz
   const cover = page.getByRole('slider', { name: /^Compare the cover/ }); await cover.scrollIntoViewIfNeeded() // It wipes in once it is seen.
   await expect(cover).toHaveAttribute('aria-valuetext', 'Sharper', { timeout: 15_000 }); await expect(page.getByRole('button', { name: 'Back to the original' })).toBeVisible(); await noSideScroll(page)
   await expect(page.locator('video').first(), 'the player has the new cover too').toHaveAttribute('poster', new RegExp(other))
+  // The page opened again, the two can still be compared, from the Edit window.
+  await page.reload(); await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible(); await expect(cover).toHaveCount(0); await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit scene' }).getByRole('button', { name: 'Compare', exact: true }).click(); await expect(cover).toBeInViewport(); await expect(cover).toHaveAttribute('aria-valuetext', 'Sharper')
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-scene-${test.info().project.name}.png` })
   expect(asked.pop()).toEqual({ ids: [1], again: true })
   for (const [at, what] of [['scenes', 'covers'], ['performers', 'photos']]) {
