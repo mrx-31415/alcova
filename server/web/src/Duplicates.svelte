@@ -2,8 +2,12 @@
   import { untrack } from 'svelte'
   import { api, picture, type Schemas } from './lib/api'
   import { word } from './lib/conditions'
-  import { ago, bytes, day, lines, num, time, together } from './lib/format'
+  import { ago, bytes, day, inTrash, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import { REASONS } from './lib/unreadable'
+  import Help from './Help.svelte'
+  import { demo } from './lib/demo.svelte'
+  import { startHelp, tried } from './lib/tour.svelte'
   import Icon from './Icon.svelte'
   /** Files that are there more than once, side by side, and which to keep. Their scenes can become one, and files that can go be moved to the trash, if an administrator turned that on. */
   type Kind = 'same' | 'alike' | 'other_length'
@@ -19,9 +23,16 @@
   const HOW: [How, string, string][] = [['all', 'All', ''], ['strict', 'Strict', 'Only the same pictures.'], ['normal', 'Normal', 'Only those with small differences, such as another quality.'], ['loose', 'Loose', 'Only the least certain ones. Some will be different videos.']], PAGE = 20
   const AMOUNT: Record<How, string> = { all: 'differ=8', strict: 'differ=0', normal: 'differ=4&over=0', loose: 'differ=8&over=4' }
   const sure = (g: Schemas['Group']) => (g.needs === 0 ? 'strict' : g.needs <= 4 ? 'normal' : 'loose')
-  const kind = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
-  let extra = $state.raw<Schemas['Extra'] | null>(null)
-  let trash = $state.raw<Schemas['Trash'] | null>(null), emptying = $state(false)
+  const at = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
+  // Help shows an example in place of what is there.
+  const kind = $derived<Page>(demo.duplicates?.at ?? at)
+  let spare = $state.raw<Schemas['Extra'] | null>(null)
+  let binned = $state.raw<Schemas['Trash'] | null>(null), certain = $state(false)
+  const extra = $derived(demo.duplicates ? demo.duplicates.extra : spare), trash = $derived(demo.duplicates ? demo.duplicates.trash : binned), emptying = $derived(demo.duplicates?.emptying ?? certain)
+  const ask = (on: boolean) => { if (demo.duplicates) demo.duplicates.emptying = on; else certain = on }
+  const turn = (to: Page) => { if (demo.duplicates) demo.duplicates.at = to; else location.hash = '#/health/duplicates/' + to }
+  /** Scenes that lose their last file when the trash is emptied, of those that go in one time. */
+  const alone = $derived(new Set((trash?.files ?? []).slice(0, 1000).filter(f => f.last).map(f => f.scene)).size)
   // Someone who may not change the server hears nothing of the trash.
   const pages = $derived(KINDS.filter(k => k[0] !== 'trash' || kind === 'trash' || trash && (trash.on || trash.files.length)))
   const count = (k: Page) => k === 'extra' ? extra?.files.length : k === 'trash' ? trash?.files.length : got?.[k]
@@ -29,32 +40,36 @@
   const bin = () => app.me?.administrator ? api.get<Schemas['Trash']>('/trash') : Promise.resolve(null)
   const say = (n: number, what: string) => `${num(n)} ${n === 1 ? 'file' : 'files'} ${what}`
   /** Moves, puts back or deletes these, and says what didn't work. */
-  const send = (path: string, files: number[], what: string, back?: string) => act(async () => {
-    emptying = false
+  const send = (path: string, files: number[], what: string, back?: string) => demo.duplicates ? tried() : act(async () => {
+    ask(false)
     const r = await api.post<Schemas['Trashed']>(path, { files }), no = r.failed
     if (no.length) problems = no.map(f => `${f.name ? `“${f.name}”` : 'A file'}: ${f.why}.`)
-    return r.files.length ? { said: say(r.files.length, what), undo: back ? () => api.post(back, { files: r.files }) : null } : null
+    return r.files.length ? { said: say(r.files.length, what) + (back ? inTrash(r.files.length) : ''), binned: !!back, undo: back ? () => api.post(back, { files: r.files }) : null } : null
   })
   let problems = $state<string[]>([])
-  let how = $state<How>('all'), got = $state.raw<Schemas['Duplicates'] | null>(null), wrong = $state(''), busy = $state(false), asked = 0
+  /** Files of what is one scene by now that it doesn't need: it has a better one, or the same one. */
+  const spares = (g: Schemas['Group']) => (g.scenes.length === 1 ? extra?.files.filter(x => all(g).includes(x.file.id)) ?? [] : [])
+  const others = (g: Schemas['Group'], n: number) => n < all(g).length - 1 ? say(n, '').trim() : n === 1 ? 'the other file' : `the other ${num(n)} files`
+  let how = $state<How>('all'), real = $state.raw<Schemas['Duplicates'] | null>(null), wrong = $state(''), busy = $state(false), asked = 0
   async function read(more = false) {
     const mine = ++asked; busy = true
     try {
-      const [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : PAGE}&offset=${more && got ? got.groups.length : 0}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()])
+      const [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : PAGE}&offset=${more && real ? real.groups.length : 0}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()])
       if (mine !== asked) return
-      got = more && got ? { ...r, groups: [...got.groups, ...r.groups] } : r; extra = x; trash = t; wrong = ''
+      real = more && real ? { ...r, groups: [...real.groups, ...r.groups] } : r; spare = x; binned = t; wrong = ''
     } catch (e) { if (mine === asked) wrong = (e as Error).message } finally { if (mine === asked) busy = false }
   }
   const WHY: Record<Schemas['Why'], string> = { resolution: 'the highest resolution', quality: 'the most detail for its codec', smaller: 'smaller at about the same quality', filled: 'the most filled in', plays: 'the one that plays now', first: 'here first' }
   const all = (g: Schemas['Group']) => g.scenes.flatMap(s => s.files.map(f => f.id))
-  let done = $state<{ said: string; undo: (() => Promise<unknown>) | null } | null>(null)
-  /** Does something, then shows what is left of the list. */
-  async function act(what: () => Promise<typeof done>) { busy = true; problems = []; wrong = ''; try { done = await what(); await again() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
+  let did = $state<{ said: string; /** Something went to the trash */ binned?: boolean; undo: (() => Promise<unknown>) | null } | null>(null)
+  const got = $derived(demo.duplicates?.got ?? real), done = $derived(demo.duplicates ? (demo.duplicates.said ? { said: demo.duplicates.said, binned: !!demo.duplicates.trash?.files.length, undo: async () => {} } : null) : did)
+  /** Does something, then shows what is left of the list. What was done is said after that, as a shorter list moves the page, and Undo with it. */
+  async function act(what: () => Promise<typeof did>) { busy = true; problems = []; wrong = ''; try { const it = await what(); try { await again() } finally { did = it } } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const leave = (files: number[] | null, on: boolean) => act(async () => {
     await api.post('/duplicates/leave', { ...(files ? { files } : {}), leave: on })
     return on && files ? { said: `${num(files.length)} files are left alone`, undo: () => api.post('/duplicates/leave', { files, leave: false }) } : null
   })
-  const merge = (g: Schemas['Group']) => act(async () => {
+  const merge = (g: Schemas['Group']) => demo.duplicates ? tried() : act(async () => {
     const { run } = await api.post<Schemas['ScenesMerged']>('/scenes/merge', { into: g.into, scenes: g.scenes.map(s => s.scene.id).filter(i => i !== g.into), play: g.keep })
     return { said: `${num(g.scenes.length)} scenes are one now: ${stays(g)}`, undo: () => api.post(`/runs/${run}/undo`, {}) }
   })
@@ -62,8 +77,8 @@
   const place = (f: Schemas['DuplicateFile']) => [f.library, ...f.folder.split('/').filter(Boolean), f.name].join(' / ')
   const list = $derived(extra?.files.every(f => f.path) ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(extra.files.map(f => f.path + '\n').join('')) : '')
   /** What is shown once more, as many as there were, so that the page stays where it is. */
-  async function again() { const n = Math.min(100, Math.max(PAGE, got?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { got = r; extra = x; trash = t } }
-  $effect(() => { kind; how; untrack(() => { got = got && { ...got, groups: [] }; read() }) })
+  async function again() { const n = Math.min(100, Math.max(PAGE, real?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { real = r; spare = x; binned = t } }
+  $effect(() => { at; how; untrack(() => { real = real && { ...real, groups: [] }; read() }) })
   const about = $derived(KINDS.find(k => k[0] === kind)!)
   /** How a file compares with the one the others are held against. */
   function compared(g: Schemas['Group'], f: Schemas['DuplicateFile']) {
@@ -76,14 +91,15 @@
   const facts = (f: Schemas['DuplicateFile']) => [lines(f.height), time(f.duration), bytes(f.size), f.video_codec && word(f.video_codec), f.bit_rate ? `${(f.bit_rate / 1e6).toFixed(1)} Mbit/s` : null].filter(Boolean) as string[]
 </script>
 <div class="head"><a class="back" href="#/health"><Icon name="back" />Health</a></div>
-<div class="head"><h1>Duplicates</h1></div>
+<div class="head"><h1>Duplicates</h1><button class="help6" aria-label="Help with duplicates" title="Help with duplicates" onclick={() => startHelp('duplicates')}>?</button></div>
 <p class="mock dp-lead">Videos you have more than once, and which one to keep. You can make one scene of them. {trash?.on ? 'No video is deleted before you empty the trash.' : 'Your video files are never changed or deleted.'}</p>
+{#if got?.groups.length && !plain}<Help of="duplicates" title="You have some videos more than once" says="Want a quick look at how to sort them out?" />{/if}
 <div class="dp-pick">
-  <div class="seg" role="group" aria-label="Which duplicates">{#each pages as [k, name] (k)}<button aria-pressed={kind === k} class:on={kind === k} onclick={() => (location.hash = '#/health/duplicates/' + k)}>{name}{#if count(k) !== undefined}<small>{num(count(k)!)}</small>{/if}</button>{/each}</div>
+  <div class="seg" role="group" aria-label="Which duplicates">{#each pages as [k, name] (k)}<button aria-pressed={kind === k} class:on={kind === k} onclick={() => turn(k)}>{name}{#if count(k) !== undefined}<small>{num(count(k)!)}</small>{/if}</button>{/each}</div>
   {#if kind === 'alike' || kind === 'other_length'}<div class="seg dp-how" role="group" aria-label="How alike">{#each HOW as [h, name] (h)}<button aria-pressed={how === h} class:on={how === h} onclick={() => (how = h)}>{name}</button>{/each}</div>{/if}
 </div>
 <p class="mock dp-about">{about[2]}{#if how !== 'all' && (kind === 'alike' || kind === 'other_length')}{' '}{how === 'strict' && kind === 'alike' ? 'Only the same pictures at the same length.' : HOW.find(h => h[0] === how)![2]}{/if}{#if (kind === 'alike' || kind === 'other_length') && got?.unknown}{' '}{num(got.unknown)} {got.unknown === 1 ? 'file has' : 'files have'} no usable fingerprint of {got.unknown === 1 ? 'its' : 'their'} pictures, so {got.unknown === 1 ? 'it' : 'they'} can’t be compared this way.{/if}</p>
-{#if done}<div class="strip" role="status"><span>{done.said}</span>{#if done.undo}<button class="do" disabled={busy} onclick={() => { const undo = done!.undo!; act(async () => { await undo(); return null }) }}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (done = null)}><Icon name="x" /></button></div>{/if}
+{#if done}<div class="strip dp-said" role="status"><span>{done.said}</span>{#if done.binned && kind !== 'trash'}<button class="do see1" onclick={() => turn('trash')}>See the trash</button>{/if}{#if done.undo}<button class="do" disabled={busy} onclick={() => { if (demo.duplicates) return; const undo = done!.undo!; act(async () => { await undo(); return null }) }}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (did = null)}><Icon name="x" /></button></div>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if problems.length}<div class="wrong" role="alert">{#each problems.slice(0, 5) as p}<p>{p}</p>{/each}{#if problems.length > 5}<p>And {num(problems.length - 5)} more.</p>{/if}</div>{/if}
 {#if got && !busy && !wrong && !count(kind)}<p class="dp-none" role="status"><Icon name="check" />{about[3]}</p>{/if}
@@ -96,7 +112,9 @@
       {#each l as f (f.id)}<div class="dp-file" class:keep={f.id === g.keep}>{#if f.id === g.keep}<p class="dp-keep"><Icon name="check" /><span><b>Keep this one</b>{#if g.why.length}<small>It is {together(g.why.map(w => WHY[w]))}.</small>{/if}</span></p>{/if}<p>{#each facts(f) as x (x)}<b>{x}</b>{/each}</p>{#if compared(g, f).length}<small class="dp-how-far">{compared(g, f).join(' · ')}{g.keep ? '' : ', next to the longest'}</small>{/if}<small class="dp-path">{f.library}{f.folder ? ` / ${f.folder.replaceAll('/', ' / ')}` : ''} / {f.name}</small>{#if l.length > 1}<small>{f.plays ? 'This is the one that plays' : 'Another file of this scene'}</small>{/if}</div>{/each}
     </article>{/each}</div>
     {#if g.into}<p class="dp-one"><button class="do" disabled={busy} onclick={() => merge(g)}>Make one scene</button><small>“{stays(g)}” stays. It gets the tags, performers, moments, plays and files of the {g.scenes.length > 2 ? 'others' : 'other'}, and plays the one to keep.</small></p>
-    {:else if g.scenes.length === 1 && g.keep}<p class="dp-one"><small>These are one scene already. What it has too many is under <a href="#/health/duplicates/extra">Can go</a>.</small></p>{/if}
+    {:else if g.scenes.length === 1 && g.keep}{@const go = spares(g)}<p class="dp-one">{#if go.length}
+      {#if trash?.on}<button class="do" disabled={busy} onclick={() => send('/trash', go.map(x => x.file.id), 'moved to the trash', '/trash/restore')}>Move {others(g, go.length)} to the trash</button>{:else}<button class="do" onclick={() => turn('extra')}>See what can go</button>{/if}<small>This is one scene now. {go.length === 1 ? 'The other file takes' : 'What it has too many takes'} up {bytes(go.reduce((n, x) => n + x.file.size, 0))}.</small>
+    {:else}<small>This is one scene already. Its files differ, so none is suggested to go.</small>{/if}</p>{/if}
   </section>{/each}
 {#if kind === 'extra' && extra?.files.length}
   <section class="dp-group" aria-label="Files that can go">
@@ -107,9 +125,9 @@
 {#if kind === 'trash' && trash?.files.length}
   <section class="dp-group" aria-label="Files in the trash">
     <div class="dp-top"><h2>{num(trash.files.length)} {trash.files.length === 1 ? 'file' : 'files'}<small>Emptying the trash frees {bytes(trash.size)}</small></h2>
-      <span class="dp-acts">{#if emptying}<button class="do" disabled={busy} onclick={() => (emptying = false)}>Cancel</button><button class="do danger" disabled={busy} onclick={() => send('/trash/empty', trash!.files.slice(0, 1000).map(x => x.id), 'deleted for good')}>Delete {say(Math.min(1000, trash.files.length), 'for good')}</button>{:else}<button class="do" disabled={busy} onclick={() => (emptying = true)}>Empty the trash…</button>{/if}</span></div>
-    {#if emptying}<p class="mock" role="status">They are deleted from the disk. This can’t be undone.</p>{/if}
-    <ul class="dp-can">{#each trash.files as x (x.id)}<li>{#if x.title}<a class="dp-title" href="#/scene/{x.scene}">{x.title}</a>{/if}<p><b>{bytes(x.size)}</b><b>moved {ago(x.at)}</b></p><small class="dp-path">{x.path}</small><button class="do" disabled={busy} aria-label="Put {x.name} back" onclick={() => send('/trash/restore', [x.id], 'put back')}>Put back</button></li>{/each}</ul>
+      <span class="dp-acts">{#if emptying}<button class="do" disabled={busy} onclick={() => ask(false)}>Cancel</button><button class="do danger" disabled={busy} onclick={() => send('/trash/empty', trash!.files.slice(0, 1000).map(x => x.id), 'deleted for good')}>Delete {say(Math.min(1000, trash.files.length), 'for good')}</button>{:else}<button class="do" disabled={busy} onclick={() => ask(true)}>Empty the trash…</button>{/if}</span></div>
+    {#if emptying}<p class="mock" role="status">They are deleted from the disk. This can’t be undone.{#if alone}{' '}<b>{num(alone)} {alone === 1 ? 'scene has' : 'scenes have'} no other file.</b> {alone === 1 ? 'It keeps its' : 'They keep their'} details, without a video.{/if}</p>{/if}
+    <ul class="dp-can">{#each trash.files as x (x.id)}<li>{#if x.title}<a class="dp-title" href="#/scene/{x.scene}">{x.title}</a>{/if}<p><b>{bytes(x.size)}</b><b>moved {ago(x.at)}</b>{#if x.reason}<b>{REASONS[x.reason][0]}</b>{/if}</p><small class="dp-path">{x.path}</small><button class="do" disabled={busy} aria-label="Put {x.name} back" onclick={() => send('/trash/restore', [x.id], 'put back')}>Put back</button></li>{/each}</ul>
   </section>{/if}
 {#if got?.groups.length && kind !== 'extra' && kind !== 'trash' && got.groups.length < got[kind]}<button class="every" disabled={busy} onclick={() => read(true)}>Show more</button>{/if}
 {#if got?.left}<p class="mock dp-left">{num(got.left)} {got.left === 1 ? 'pair is' : 'pairs are'} left alone. <button class="lnk" disabled={busy} onclick={() => leave(null, false)}>Bring {got.left === 1 ? 'it' : 'them'} back</button></p>{/if}
@@ -117,7 +135,8 @@
   .dp-group .do { background: var(--bg2); }
   .dp-one { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
   .dp-one small { flex: 1 1 240px; color: var(--dim); }
-  .dp-one a { color: inherit; text-decoration: underline; }
+  /* What was done far down the list is said where one is. A panel with the focus in it is lifted by making it relative, which would move this one away from the finger. */
+  .dp-said { position: sticky !important; top: 72px; z-index: 4; background: var(--bg2); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0006; }
   .dp-can { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
   .dp-can li { display: grid; gap: 3px; min-width: 0; }
   .dp-can p { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
@@ -152,7 +171,7 @@
   .dp-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(12px * var(--rs)); background: var(--bg2); }
   .dp-pic img { width: 100%; height: 100%; object-fit: cover; }
   .dp-pic img.blur { filter: blur(24px); }
-  .dp-title { font-weight: 600; }
+  .dp-title { font-weight: 600; overflow-wrap: anywhere; }
   .dp-file { display: grid; gap: 4px; }
   .dp-file p { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
   .dp-file b { font-weight: 550; }
