@@ -9,9 +9,9 @@
   import Icon from './Icon.svelte'
   import TagPick from './TagPick.svelte'
   /** One thing done to several tags: merging them, putting them under another, giving them a category, or deleting them. */
-  let { what, ids, done, close, to }: { what: 'merge' | 'move' | 'category' | 'delete'; ids: number[]; done: (run: number | null, said: string) => void; close: () => void; to?: Schemas['TheirTag'] | null } = $props()
+  let { what, ids, done, close, to, keep }: { what: 'merge' | 'move' | 'category' | 'delete'; ids: number[]; done: (run: number | null, said: string) => void; close: () => void; to?: Schemas['TheirTag'] | null; /** Which one stays, if that was chosen already */ keep?: number } = $props()
   const help = untrack(() => !!demo.tidy), m = untrack(() => (demo.tidy ? new Map(demo.tidy.tags.map(t => [t.id, t])) : byId())), tags = $derived(ids.map(i => m.get(i)).filter(t => !!t))
-  let keepId = $state(0), under = $state<number | null>(null), cat = $state(''), wrong = $state(''), busy = $state(false), box = $state<HTMLDialogElement>()
+  let keepId = $state(untrack(() => keep ?? 0)), under = $state<number | null>(null), cat = $state(''), wrong = $state(''), busy = $state(false), box = $state<HTMLDialogElement>()
   $effect(() => { if (box) show(box, help) })
   $effect(() => { if (!keepId && tags.length) keepId = [...tags].sort((a, b) => b.scenes - a.scenes)[0].id })
   const title = $derived({ merge: `Merge ${num(ids.length)} tags`, move: `Put ${num(ids.length)} ${ids.length === 1 ? 'tag' : 'tags'} under another`, category: `Category of ${num(ids.length)} ${ids.length === 1 ? 'tag' : 'tags'}`, delete: `Delete ${num(ids.length)} ${ids.length === 1 ? 'tag' : 'tags'}` }[what])

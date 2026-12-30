@@ -156,12 +156,12 @@ async function tidying(): Promise<Stop[]> {
   const it = twins((await loadTags().catch(() => null))?.tags ?? []), show = (o: Parameters<typeof it.show>[0] = {}, ...way: Act[]) => ({ ready: () => it.show(o), way: way.length ? way : undefined }), SAME = '.tidy1[aria-label="These look like one tag"]', LOOSE = '.tidy1[aria-label="Not in the tree"]'
   const box = (n: number) => () => document.querySelectorAll<HTMLElement>(`${SAME} .tidyrow input`)[n]
   return [
-    { id: 'pair', at: '.tidyrow', title: 'Two that mean the same', says: `This is an example: “${it.a.name}”, and a second one we made up. The numbers are how many scenes have each.`, ...show() },
+    { id: 'pair', at: '.tidyrow', title: 'Two that mean the same', says: `This is an example: “${it.a.name}”, and a second one we made up. The numbers are how many scenes have each. Press a number to open that tag.`, ...show() },
+    { id: 'keep', at: '.tidyrow', live: true, title: 'This one stays', says: 'The marked one is kept. If you would rather keep the other, press that one instead.', ...show() },
     { id: 'merge', at: '.tidyrow .do', live: true, title: 'Make them one', says: 'Press “Merge”. Nothing in your library changes in this example.', ...show() },
-    { id: 'keep', at: '.tact .keep1', live: true, title: 'Which one stays?', says: 'Scenes, moments and performers of the other go to it. The other name still finds it.', ...show({ merging: true }, { tap: '.tidyrow .do' }) },
-    { id: 'go', at: '.tact .efoot .main', live: true, title: 'And merge', says: 'This is the press that does it.', ...show({ merging: true }) },
+    { id: 'go', at: '.tact .efoot .main', live: true, title: 'And merge', says: 'Scenes, moments and performers of the other go to the one that stays, and its name still finds it. This is the press that does it.', ...show({ merging: true }, { tap: '.tidyrow .do' }) },
     { id: 'done', at: '.strip[role=status]', title: 'One tag now', says: '“Undo” makes them two again. Later you find it under Changes in the Library.', ...show({ merged: true }, { tap: '.tact .efoot .main' }) },
-    { id: 'many', at: SAME, title: 'Several at once', says: 'Tick the ones you are sure of, and one press merges them all. Each becomes its first tag.', ...show({ sel: { same: [0, 1] } }, { tap: '.strip[role=status] button.do' }, { run: () => it.show() }, { tap: box(0) }, { tap: box(1) }) },
+    { id: 'many', at: SAME, title: 'Several at once', says: 'Tick the ones you are sure of, and one press merges them all, each into the tag that is marked.', ...show({ sel: { same: [0, 1] } }, { tap: '.strip[role=status] button.do' }, { run: () => it.show() }, { tap: box(0) }, { tap: box(1) }) },
     { id: 'rest', at: LOOSE, title: 'Tags without a place', says: 'It also finds tags that nothing is above or below, that have no category, or that are used only once. Choose some, and what you can do with them appears.', ...show({ sel: { loose: [it.first] } }, { run: () => it.show() }, { tap: LOOSE + ' .pchips button' }) },
   ]
 }

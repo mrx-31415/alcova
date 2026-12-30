@@ -736,6 +736,10 @@ test('tags are changed, merged and tidied, and all of it is undone', async ({ br
   await expect(page.locator('.svc1')).toContainText('Compared with the 6 tags of')
   // Several groups that are one tag there are merged at once, and put back at once.
   const one = page.getByRole('region', { name: /^One tag on/ }); await expect(one.locator('.tidyrow')).toHaveCount(2)
+  // The marked one stays, and another can be marked. The window for one group starts with that one.
+  const row = one.locator('.tidyrow').first(), names = row.locator('.stay1 button'), other = (await names.nth(1).textContent())!.trim(); await expect(names.nth(0)).toHaveAttribute('aria-pressed', 'true')
+  await names.nth(1).click(); await expect(names.nth(1)).toHaveAttribute('aria-pressed', 'true'); await expect(names.nth(0)).toHaveAttribute('aria-pressed', 'false'); await row.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('radio', { checked: true })).toHaveAccessibleName(new RegExp('^' + other)); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await names.nth(0).click()
   await one.getByRole('button', { name: 'Choose all' }).click(); await one.getByRole('button', { name: 'Merge 2' }).click()
   await expect(page.getByRole('status')).toContainText('Merged 2 groups'); await expect(one).toHaveCount(0)
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click(); await expect(one.locator('.tidyrow')).toHaveCount(2)
