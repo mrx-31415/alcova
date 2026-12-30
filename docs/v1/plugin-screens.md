@@ -158,7 +158,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
   wasn't judged.
 - `likely` is what is probably in that picture, up to 8 with a `name` and `says` like `sets`, the likeliest first. People choose as many as fit
   and then save. One can say several things, such as a thing with its trim. They come with the picture and stay where they are while it is
-  looked at, so give what is known at once and leave the rest out. `pictures`, up to 3 with `scene` and `at`, say what it looks like: the first
+  looked at, so give what is known at once and leave the rest out. `pictures`, up to 3 with `scene`, `at` and perhaps `part` (left, top, right and bottom of it, from 0 to 1), say what it looks like: the first
   is shown on the button. Give the same ones each time, so that people come to know it. One that is likely in the next picture too keeps its place.
 - `"tally": "tally"` names where `choices`, `save`, `skip` and `undo` say how far it is: up to 4 `counts` with a `name`, `n` and perhaps `of` for a goal,
   and `say` for one line such as what is missing. The page shows the last one it got.

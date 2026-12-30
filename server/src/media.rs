@@ -428,7 +428,7 @@ fn cover(w: &Wanted, jumps: bool, t: f64, dest: &Path, say: &(dyn Fn(Made) -> Re
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct Exact { pub stream: i32, pub time_base: (i64, i64), pub pts: i64 }
 #[derive(Serialize, Deserialize, Default)]
-pub struct Frame { pub at: f64, /** Else the nearest one before that stands by itself, which is far quicker to get */ pub exact: bool, /** As close as it comes in a moment */ #[serde(default)] pub near: bool, pub width: u32, /** This one and no other, with `width` for its longest side */ #[serde(default)] pub pts: Option<Exact> }
+pub struct Frame { pub at: f64, /** Else the nearest one before that stands by itself, which is far quicker to get */ pub exact: bool, /** As close as it comes in a moment */ #[serde(default)] pub near: bool, pub width: u32, /** This one and no other, with `width` for its longest side */ #[serde(default)] pub pts: Option<Exact>, /** Only this part: left, top, right and bottom, each from 0 to 1 */ #[serde(default)] pub part: Option<[f64; 4]> }
 /// How long it looks for a near one, how close is close enough, and how far apart and how many of those it passed are kept.
 const LOOK: Duration = Duration::from_millis(150);
 const CLOSE: f64 = 0.3;
@@ -492,9 +492,19 @@ fn frame(open: &mut Option<Around>, path: &Path, q: &Frame) -> Result<Vec<u8>> {
     let height = Video::other(width, v.v.width, v.v.height);
     let p = if q.near && !q.exact { v.near(at, width, height, LOOK)? } else {
         if q.exact { v.v.toward(at, None)?; } else { v.v.at(at, true)?; }
+        if let Some(b) = &q.part { return jpeg(&cut_out(&v.v.rgb(v.v.width & !1, v.v.height & !1)?, b, q.width), 85); }
         v.v.rgb(width, height)?
     };
     jpeg(&p, 72)
+}
+/// Cut from the whole picture before it is made smaller, so a small part is as sharp as the video has it.
+fn cut_out(p: &RgbImage, [left, top, right, bottom]: &[f64; 4], most: u32) -> RgbImage {
+    let at = |f: &f64, of: u32| ((f * of as f64).round() as u32).min(of);
+    let (x, y) = (at(left, p.width()).min(p.width() - 1), at(top, p.height()).min(p.height() - 1));
+    let (w, h) = (at(right, p.width()).max(x + 1) - x, at(bottom, p.height()).max(y + 1) - y);
+    let cut = image::imageops::crop_imm(p, x, y, w, h).to_image();
+    if w <= most { return cut }
+    image::imageops::resize(&cut, most, (h as u64 * most as u64 / w as u64).max(1) as u32, image::imageops::FilterType::Triangle)
 }
 fn jpeg(img: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     let mut buf = vec![];
@@ -547,6 +557,12 @@ mod tests {
         let mut get = |at: f64, exact: bool| frame(&mut open, &f, &Frame { at, exact, width: 320, ..Frame::default() }).unwrap();
         assert_eq!(image::load_from_memory(&get(7.0, true)).unwrap().to_rgb8().dimensions(), (320, 180));
         assert!(get(7.0, false) == get(5.0, true) && get(7.0, true) != get(5.0, true) && get(7.0, true) == get(7.0, true));
+        // A part is cut from the whole picture, and only made smaller when it is larger than was asked for.
+        let mut some = |part: [f64; 4], width: u32| image::load_from_memory(&frame(&mut open, &f, &Frame { at: 7.0, exact: true, width, part: Some(part), ..Frame::default() }).unwrap()).unwrap().to_rgb8();
+        let (whole, right) = (some([0.0, 0.0, 1.0, 1.0], 640), some([0.5, 0.25, 0.75, 0.75], 480));
+        assert_eq!((whole.dimensions(), right.dimensions(), some([0.0, 0.0, 1.0, 0.5], 320).dimensions()), ((640, 360), (160, 180), (320, 90)));
+        let off = |x: u32, y: u32| (0..3).map(|c| (right[(x, y)][c] as i32 - whole[(x + 320, y + 90)][c] as i32).abs()).max().unwrap();
+        assert!((0..160).step_by(20).all(|x| off(x, 100) < 40), "it is another part");
         assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, width: 320, ..Frame::default() }).is_err());
     }
 

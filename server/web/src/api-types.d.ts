@@ -13939,6 +13939,11 @@ export interface operations {
                 near?: boolean;
                 /** @description Wide enough to look at closely. It takes longer */
                 large?: boolean;
+                /**
+                 * @description Only this part of the exact frame, cut before it is made smaller: left, top, right and bottom from 0 to 1, with commas between
+                 * @example 0.25,0.1,0.75,0.6
+                 */
+                part?: string;
             };
             header?: never;
             path: {

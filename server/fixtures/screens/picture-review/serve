@@ -15,7 +15,7 @@ GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {
 
 
 # What is probably in a picture, the likeliest first. A real plugin compares it with pictures that were answered.
-LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}, "pictures": [{"scene": n, "at": 5}]} for n, c in enumerate((c for g in GROUPS for c in g["choices"]), 1)]
+LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}, "pictures": [{"scene": n, "at": 5, "part": [0.25, 0.25, 0.75, 0.75]}]} for n, c in enumerate((c for g in GROUPS for c in g["choices"]), 1)]
 
 
 def following(db, person, kind, count=6, waiting=(), last=False):

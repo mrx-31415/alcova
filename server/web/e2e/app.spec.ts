@@ -4016,7 +4016,7 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
   await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: { kind: 'toys' }, controls: [{ block: 'pick', id: 'controls.0', title: 'Sort by', value: 'kind', from, now: 'toys' }], main: [{ block: 'review', id: 'main.0', key: 'choice', tally: 'tally', with: { kind: 'toys' }, ask: { next: 'next', choices: 'choices', save: 'save' } }] } }))
   await page.route('**/api/v1/scenes/*/frame?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#789"/></svg>' }))
-  const look = (scene: number) => ({ pictures: [{ scene, at: 5 }] }), kite = { name: 'Red kite + Tail', says: { kite: 'yes', tail: 'yes' }, ...look(911) }, plain = { name: 'Red kite', says: { kite: 'yes' }, ...look(912) }, ball = { name: 'Blue ball', says: { ball: 'yes' } }
+  const look = (scene: number) => ({ pictures: [{ scene, at: 5, part: [0.25, 0, 0.75, 0.5] }] }), kite = { name: 'Red kite + Tail', says: { kite: 'yes', tail: 'yes' }, ...look(911) }, plain = { name: 'Red kite', says: { kite: 'yes' }, ...look(912) }, ball = { name: 'Blue ball', says: { ball: 'yes' } }
   const tally = () => ({ counts: [{ name: 'Yes', n: 1200 + saved.length, of: 2400 }, { name: 'No', n: 2 }], say: 'Find more' })
   await page.route('**/api/v1/plugins/sorter/api/*', route => {
     const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON()
@@ -4031,7 +4031,7 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   await at(901); await expect(likely.getByRole('button')).toHaveText([/^Red kite \+ Tail/, /^Red kite/, /^Blue ball/]); await noSideScroll(page)
   const [a, b, c] = [0, 1, 2].map(i => likely.getByRole('button').nth(i))
   // Each has its own small picture, or a place for one. How far it is shows beside them.
-  await expect(a.locator('img')).toHaveAttribute('src', /scenes\/911\/frame\?at=5/); await expect(c.locator('.pic')).toBeVisible(); await expect(c.locator('img')).toHaveCount(0); expect(await a.evaluate(e => e.querySelector('.pic')!.getBoundingClientRect().width / e.getBoundingClientRect().width)).toBeGreaterThan(.98)
+  await expect(a.locator('img')).toHaveAttribute('src', /scenes\/911\/frame\?at=5.*&part=0\.25,0,0\.75,0\.5/); await expect(c.locator('.pic')).toBeVisible(); await expect(c.locator('img')).toHaveCount(0); expect(await a.evaluate(e => e.querySelector('.pic')!.getBoundingClientRect().width / e.getBoundingClientRect().width)).toBeGreaterThan(.98)
   const far = page.getByRole('group', { name: 'How far it is' }); await expect(far).toContainText(/Yes\s*1,200 of 2,400/); await expect(far).toContainText('Find more')
   // Two things in one picture. A button with details says all of them, and nothing moves.
   const was = await b.boundingBox(); await press(a); await press(c); await expect(a).toHaveAttribute('aria-pressed', 'true'); await expect(b).toHaveAttribute('aria-pressed', 'false'); await expect(mine.getByRole('listitem')).toHaveCount(3); expect((await b.boundingBox())!.width).toBeCloseTo(was!.width, 0)
