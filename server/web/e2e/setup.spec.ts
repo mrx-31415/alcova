@@ -253,6 +253,10 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await list.locator('#q').fill('fresh start')
   const card = list.locator('.card').first()
   await expect(total(list)).toHaveText('1'); await expect(card.locator('img')).toHaveJSProperty('complete', true)
+  // It is listed before its preview is made. Once that is done, the list knows when it is asked for again.
+  const id = await card.getAttribute('data-id'), words = list.locator('#q')
+  await expect.poll(async () => (await (await page.request.get(`/api/v1/scenes/${id}`)).json()).has_preview, { timeout: 30_000 }).toBe(true)
+  await words.fill(''); await expect(total(list)).toHaveText('151'); await words.fill('fresh start'); await expect(total(list)).toHaveText('1'); await expect(card.locator('.cover')).toHaveClass(/can-preview/)
   await card.hover(); await expect(card.locator('video')).toHaveCount(1)
   // Pausing, and the other settings, are kept.
   await page.bringToFront()
