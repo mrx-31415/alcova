@@ -193,6 +193,7 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
+announce = false                         # not found by the TV app; it tells your network the computer's name and port if left out
 timings = true                           # keeps how long requests take, to find what is slow; see below
 
 [folders]                                 # where the files Alcova makes are kept, if not in its own folder

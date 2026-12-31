@@ -1,0 +1,123 @@
+package io.github.mrx31415.alcova.core
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class CoreTest {
+    private fun answer(body: String, code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
+
+    @Test fun addressesAsPeopleTypeThem() {
+        for ((typed, want) in listOf("192.0.2.5" to "http://192.0.2.5:8600/", " alcova.example:9000/ " to "http://alcova.example:9000/", "https://alcova.example" to "https://alcova.example/", "http://alcova.example/#/scenes" to "http://alcova.example/", "alcova.example:80" to "http://alcova.example/", "[2001:db8::1]" to "http://[2001:db8::1]:8600/"))
+            assertEquals(want, Api.address(typed)?.toString())
+        for (wrong in listOf("", "  ", "two words", "ftp://alcova.example")) assertNull(wrong, Api.address(wrong))
+        assertEquals("http://192.0.2.5:8600", Api.origin("http://192.0.2.5:8600/".toHttpUrl()))
+        assertEquals("https://alcova.example", Api.origin("https://alcova.example/".toHttpUrl()))
+    }
+
+    @Test fun theTokenGoesToThisServerOnly() = runBlocking {
+        val (ours, other) = MockWebServer().apply { start() } to MockWebServer().apply { start() }
+        var gone = 0
+        ours.enqueue(answer("""{"id":1,"name":"One","settings":{},"new_field":true}"""))
+        ours.enqueue(answer("""{"error":{"code":"sign_in","message":"Sign in first","field":null}}""", 401))
+        ours.enqueue(answer("<html>", 502))
+        other.enqueue(answer("x"))
+        val api = Api(ours.url("/"), "als_x") { gone++ }
+        assertEquals(Me(1, "One"), api.get<Me>("/me"))
+        assertEquals("Bearer als_x", ours.takeRequest().headers["Authorization"])
+        assertEquals("sign_in", assertThrows(Problem::class.java) { runBlocking { api.get<Me>("/me") } }.code)
+        assertEquals(1, gone)
+        assertEquals(502, assertThrows(Problem::class.java) { runBlocking { api.get<Me>("/me") } }.status)
+        api.http.newCall(Request.Builder().url(other.url("/elsewhere")).build()).execute().close()
+        other.takeRequest().headers.let { assertNull(it["Authorization"]); assertNull(it["Origin"]) }
+        ours.close(); other.close()
+    }
+
+    @Test fun withoutATokenItSaysWhereItComesFrom() = runBlocking {
+        val s = MockWebServer().apply { start() }
+        s.enqueue(answer("""{"code":"CDF347","link":"/#/x","secret":"s","expires_in":600}"""))
+        val api = Api(s.url("/"), null)
+        assertEquals("CDF347", api.post<PairDevice, Paired>("/pairings", PairDevice("TV")).code)
+        val r = s.takeRequest()
+        assertEquals(Api.origin(s.url("/")), r.headers["Origin"]); assertEquals("""{"device":"TV"}""", r.body?.utf8())
+        s.close()
+    }
+
+    @Test fun aLongListLoadsWhatIsNear() {
+        val asked = mutableListOf<Int>()
+        var broken = true
+        val l = Listing(CoroutineScope(Dispatchers.Unconfined), SceneQuery(limit = 10)) { q ->
+            asked += q.offset
+            if (q.offset == 20 && broken) throw IOException()
+            Page((q.offset until minOf(q.offset + 10, 25)).map { Card(it.toLong(), "$it") }, 25, q.offset)
+        }
+        l.need(0); assertEquals(listOf(0), asked); assertEquals(25, l.total); assertEquals(3L, l[3]?.id); assertNull(l[10])
+        l.need(6); l.need(7); assertEquals(listOf(0, 10), asked)
+        l.need(16); assertEquals("The server can't be reached", l.problem)
+        broken = false; l.need(16); assertNull(l.problem); assertEquals(24L, l[24]?.id)
+        val n = asked.size; l.need(24); assertEquals("nothing past the end", n, asked.size)
+    }
+
+    @Test fun whatIsWatchedIsReported() {
+        val w = Watching(7, 0.0)
+        for (s in 0..9) assertNull(w.tick(s * 1000L, true, s.toDouble()))
+        assertEquals(Watched(7, 10.0, 10.0, true), w.tick(10_000, true, 10.0))
+        w.tick(11_000, true, 11.0); w.tick(12_000, false, 11.0)
+        assertNull("a pause isn't watching", w.tick(60_000, true, 11.0))
+        assertEquals(Watched(7, 12.0, 2.0, false), w.apply { tick(61_000, true, 12.0) }.report(12.0))
+        assertNull(w.report(12.0))
+        // A short look from the start doesn't lose where one was.
+        val again = Watching(7, 300.0); again.tick(0, true, 0.0); again.tick(5_000, true, 5.0); assertNull(again.report(5.0))
+    }
+
+    @Test fun serversAtHomeAreFound() = runBlocking {
+        val s = MockWebServer().apply { start() }
+        val found = mutableListOf<String>()
+        s.enqueue(answer("""{"version":"1.0.0","needs_setup":false,"sign_in":true,"signed_in":false}"""))
+        Nearby.asked(listOf("127.0.0.1"), s.port) { found += "${it.at}" }
+        assertEquals(listOf("http://127.0.0.1:${s.port}/"), found)
+        // Something else may use that port, or nothing.
+        s.enqueue(answer("<html>")); Nearby.asked(listOf("127.0.0.1"), s.port) { found += "other" }
+        val port = s.port; s.close(); Nearby.asked(listOf("127.0.0.1"), port) { found += "none" }
+        assertEquals(1, found.size)
+        assertEquals(253, Nearby.next("192.0.2.7").size); assertFalse("192.0.2.7" in Nearby.next("192.0.2.7"))
+    }
+
+    @Test fun theLockKnowsItsCode() {
+        val l = Lock.make("ULDR12")
+        assertTrue(Lock.fits("ULDR12", l)); assertFalse(Lock.fits("ULDR1", l)); assertFalse("ULDR" in l)
+        assertFalse("the same code looks different each time", l == Lock.make("ULDR12"))
+        assertEquals(listOf(0L, 0L, 30_000L, 60_000L, 960_000L, 960_000L), listOf(0, 4, 5, 6, 10, 99).map(Lock::pause))
+    }
+
+    @Test fun aListShowsWhatItHadBefore() {
+        var kept: Page? = null
+        val l = Listing(CoroutineScope(Dispatchers.Unconfined), SceneQuery(limit = 2), Page(listOf(Card(1, "old")), 1, 0), { kept = it }) { Page(listOf(Card(2, "new"), Card(1, "old")), 2, 0) }
+        assertEquals("old", l[0]?.title); assertEquals(1, l.total)
+        l.need(0); assertEquals("new", l[0]?.title); assertEquals(2, l.total); assertEquals(2, kept?.total)
+    }
+
+    @Test fun aFilterIsWhatTheServerTakes() {
+        assertEquals("""{"field":"performers","op":"any","value":[7]}""", SceneQuery.with("performers", 7).filter.toString())
+        assertEquals("""{"field":"tags","op":"any","value":[7],"children":true}""", SceneQuery.with("tags", 7).filter.toString())
+        assertFalse("filter" in json.encodeToString(SceneQuery()))
+    }
+
+    @Test fun timesAndSteps() {
+        assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
+        assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)
+        assertEquals(61_500L, Place.millis(Place.of(61_500_000) + 4096)); assertEquals(4096L, Place.read(Place.of(61_500_000) + 4096))
+        assertFalse(Place.of(1_000) == 0L)
+    }
+}

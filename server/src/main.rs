@@ -1,4 +1,5 @@
 mod admin;
+mod announce;
 mod api;
 mod auth;
 mod config;
@@ -152,6 +153,9 @@ enum Command {
         /// Keeps where the time of each request goes, for finding what is slow. Also timings = true in config.toml
         #[arg(long)]
         timings: bool,
+        /// Tells apps on the network to come to this port, if something in front of Alcova is what they can reach
+        #[arg(long)]
+        announce_port: Option<u16>,
     },
     /// Prints the description of the API (OpenAPI)
     Openapi,
@@ -215,7 +219,7 @@ fn work_here(home: &std::path::Path) -> Result<()> { if cfg!(windows) { service:
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
-        Command::Serve { listen, set_up_again, timings } => return serve::run(&args.data, listen, set_up_again, timings),
+        Command::Serve { listen, set_up_again, timings, announce_port } => return serve::run(&args.data, listen, set_up_again, timings, announce_port),
         Command::Openapi => println!("{}", serve::description()),
         Command::Worker { what: WorkerCommand::Join { server, code } } => {
             let home = service::home()?;

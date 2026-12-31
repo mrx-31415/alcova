@@ -142,6 +142,17 @@ jobs:
       # One browser doesn't reach all that the floor counts on.
       - if: github.event.pull_request.draft != true
         run: scripts/ci-setup.sh reach && tar -xzf program.tgz && scripts/check.sh reach
+  # Only for a change to the apps. It ends at once for any other, as the merge waits for it.
+  android:
+    if: inputs.only == '' || inputs.only == 'check' || github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 2 }
+      - run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- android; then echo "Nothing changed in the apps"; exit; fi
+          JAVA_HOME="$JAVA_HOME_17_X64" scripts/check.sh android
   linux:
     if: github.event.pull_request.draft != true && (inputs.only == '' || inputs.only == 'linux' || github.event_name != 'workflow_dispatch')
     # Both kinds of processor for a release, which is checked by hand or by release.yml; one for every other change.
@@ -159,7 +170,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.only == '' || inputs.only == 'mac')
     uses: ./.github/workflows/mac.yml
   merge:
-    needs: [title, check, linux]
+    needs: [title, check, linux, android]
     if: >-
       github.event_name == 'pull_request' && !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository

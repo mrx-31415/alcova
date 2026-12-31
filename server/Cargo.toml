@@ -17,6 +17,7 @@ futures-util = "0.3.34"
 http-body = "1.1.0"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 md-5 = "0.10"
+mdns-sd = { version = "0.23.1", default-features = false }
 rand = "0.10"
 rayon = "1.12.0"
 regex = "1.13.2"
