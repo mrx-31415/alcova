@@ -10,6 +10,7 @@ See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths be
 | `server/migrations/` | The database. Released steps never change: add a new one |
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn. `videos` is in the library, `more` isn't, for tests that add a folder. `box.py` is a made-up StashDB and `stash_fake.py` a made-up Stash that answers from a Stash database file: **never ask a real one in a test** |
+| `android/` | The apps for Android, in Kotlin. `core/` is what they share: requests, lists, playing. `tv/` is the TV app, with a screen per `…Page.kt`. They use only what `docs/v1/openapi.json` describes |
 | `docs/` | `decisions.md` what was decided and why, `v1/` database and API, `findings.md` measurements |
 | `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished [prototype](prototype.md). A source of parts; not maintained, not tested on pull requests |
 | `experiments/10-look/` | The agreed design, as a working mockup. New screens follow it |
@@ -27,6 +28,7 @@ python3 server/fixtures/library.py target/release/alcova /tmp/lib               
 target/release/alcova --data /tmp/lib/data serve                                  # prints the link to set it up
 scripts/dev.py DATA            # shows changes as they are saved, on port 8601: screens at once, the server in about 3 seconds.
                                # Use the synthetic DATA above. Everyone on the network can open it.
+scripts/check.sh android       # the apps: tests, lint and a build. Not part of the full check; needs JDK 17 and ANDROID_HOME
 (cd server/web && ALCOVA=../../target/release/alcova npx playwright test --project=iphone)   # one kind of client
 ```
 Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check

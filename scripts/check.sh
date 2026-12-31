@@ -2,7 +2,8 @@
 # Every check a pull request has to pass, the same here and on GitHub. Needs cargo-llvm-cov, Node 22, ffmpeg and Python.
 #   scripts/check.sh                 everything, one after another
 #   scripts/check.sh quick           without the browsers and without measuring
-#   scripts/check.sh PART [ARGS]     one part. GitHub runs them side by side: web, others, program, server, browsers, reach.
+#   scripts/check.sh PART [ARGS]     one part. GitHub runs them side by side: web, others, program, server, browsers, reach
+#                                    and android, which the full run leaves out.
 #                                    `program` goes before the last three, and `browsers` passes its arguments to Playwright.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -52,10 +53,12 @@ reach() {
   ( export CARGO_TARGET_DIR="$measured"; eval "$(cargo llvm-cov show-env --sh 2>/dev/null)"
     cargo llvm-cov report -p alcova --ignore-filename-regex 'tests\.rs$' --fail-under-lines "$(cat scripts/coverage-floor)" )
 }
+# The apps for Android. On its own, as few changes touch them.
+android() { say "Apps for Android"; ( cd android && ./gradlew --console=plain --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q :core:testDebugUnitTest :tv:lintRelease :tv:assembleRelease ); }
 
 case "${1:-}" in
   '') web; others; program; server; browsers; reach ;;
   quick) web; pages; others; say "Server"; cargo test -p alcova ;;
-  web|others|program|server|browsers|reach) "$@" ;;
+  web|others|program|server|browsers|reach|android) "$@" ;;
   *) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
