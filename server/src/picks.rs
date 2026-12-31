@@ -1,5 +1,5 @@
 //! Which of two performers, studios or tags someone would rather see more of (docs/v1/plugin-picks.md). A pick is the
-//! person's own, as a rating is. It changes no rating and isn't sent anywhere.
+//! person's own, as a rating is, and isn't sent anywhere. Ratings can follow from it (ladder.rs).
 use crate::api::{S, blocking, found};
 use crate::auth::Who;
 use crate::db::now;
@@ -19,12 +19,12 @@ pub fn routes() -> OpenApiRouter<std::sync::Arc<App>> { OpenApiRouter::new().rou
 /// What a pick can be between. Both sides are of the same kind
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-enum PickKind { Performer, Studio, Tag }
+pub enum PickKind { Performer, Studio, Tag }
 impl PickKind {
     const ALL: [PickKind; 3] = [PickKind::Performer, PickKind::Studio, PickKind::Tag];
-    fn word(self) -> &'static str { match self { PickKind::Performer => "performer", PickKind::Studio => "studio", PickKind::Tag => "tag" } }
+    pub fn word(self) -> &'static str { match self { PickKind::Performer => "performer", PickKind::Studio => "studio", PickKind::Tag => "tag" } }
     /// As the index calls them.
-    fn names(self) -> &'static str { match self { PickKind::Performer => "performers", PickKind::Studio => "studio", PickKind::Tag => "tags" } }
+    pub fn names(self) -> &'static str { match self { PickKind::Performer => "performers", PickKind::Studio => "studio", PickKind::Tag => "tags" } }
 }
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -37,11 +37,12 @@ impl PickSays { fn word(self) -> &'static str { match self { PickSays::Left => "
 struct NewPick {
     /** Your own name for it, up to 64 characters. Sending the same again changes nothing */ request: String, kind: PickKind, left: i64, right: i64, says: PickSays,
     /** The scene both were shown from, if that is what was asked */ #[serde(default)] scene: Option<i64>,
+    /** This was the final of a tournament between this many. Who wins it gets a trophy, and both if they are the same */ #[serde(default)] #[schema(minimum = 2, maximum = 1024)] cup: Option<i64>,
 }
 #[derive(Serialize, ToSchema)]
 struct PickKept { id: i64 }
 #[derive(Serialize, ToSchema)]
-struct MyPick { id: i64, kind: PickKind, left: i64, right: i64, says: PickSays, /** The scene both were shown from */ scene: Option<i64>, /** Seconds since 1970 */ at: i64 }
+struct MyPick { id: i64, kind: PickKind, left: i64, right: i64, says: PickSays, /** The scene both were shown from */ scene: Option<i64>, /** Seconds since 1970 */ at: i64, /** It decided a tournament between this many */ cup: Option<i64> }
 #[derive(Serialize, ToSchema)]
 struct MyPicks { total: usize, picks: Vec<MyPick> }
 #[derive(Deserialize, IntoParams)]
@@ -60,7 +61,7 @@ async fn list(State(a): S, who: Who, Query(w): Query<Which>) -> R<Json<MyPicks>>
     if !(1..=500).contains(&limit) { return Err(Problem::field("limit", "From 1 to 500")); }
     blocking(move || {
         let mut all = a.db.read(|c| {
-            let all: Vec<MyPick> = c.prepare_cached("SELECT id,kind,left_id,right_id,says,scene_id,at FROM picks WHERE person_id=?1 AND (?2 IS NULL OR kind=?2) ORDER BY id DESC")?
+            let all: Vec<MyPick> = c.prepare_cached("SELECT id,kind,left_id,right_id,says,scene_id,at,cup FROM picks WHERE person_id=?1 AND (?2 IS NULL OR kind=?2) ORDER BY id DESC")?
                 .query_map(params![who.id, w.kind.map(PickKind::word)], read)?.collect::<rusqlite::Result<_>>()?;
             Ok(seen(&a, c, &who.viewer, all))
         })?;
@@ -73,7 +74,7 @@ async fn list(State(a): S, who: Who, Query(w): Query<Which>) -> R<Json<MyPicks>>
 fn read(r: &Row) -> rusqlite::Result<MyPick> {
     let (kind, says): (String, String) = (r.get(1)?, r.get(4)?);
     Ok(MyPick { id: r.get(0)?, kind: PickKind::ALL.into_iter().find(|k| k.word() == kind).unwrap_or(PickKind::Tag), left: r.get(2)?, right: r.get(3)?,
-        says: match says.as_str() { "left" => PickSays::Left, "right" => PickSays::Right, _ => PickSays::Tie }, scene: r.get(5)?, at: r.get(6)? })
+        says: match says.as_str() { "left" => PickSays::Left, "right" => PickSays::Right, _ => PickSays::Tie }, scene: r.get(5)?, at: r.get(6)?, cup: r.get(7)? })
 }
 /// Those of which this person sees both sides.
 fn seen(a: &App, c: &Connection, who: &Viewer, mut all: Vec<MyPick>) -> Vec<MyPick> {
@@ -89,12 +90,13 @@ fn seen(a: &App, c: &Connection, who: &Viewer, mut all: Vec<MyPick>) -> Vec<MyPi
 
 /// Say which of two I would rather see more of
 ///
-/// It changes no rating or favourite. The same two can be picked again later: every pick stays.
+/// Ratings follow the ladder afterwards, unless that is off (`PUT /me/ladder/follow`). The same two can be picked again later: every pick stays.
 #[utoipa::path(post, path = "/me/picks", tag = "Me", request_body = NewPick, responses((status = 200, body = PickKept)))]
 async fn pick(State(a): S, who: Who, Json(b): Json<NewPick>) -> R<Json<PickKept>> {
     if b.request.is_empty() || b.request.chars().count() > 64 { return Err(Problem::field("request", "From 1 to 64 characters")); }
     if b.left == b.right { return Err(Problem::field("right", "Choose between two different ones")); }
     if b.scene.is_some() && b.kind == PickKind::Studio { return Err(Problem::field("scene", "A scene has one studio")); }
+    if b.cup.is_some_and(|n| !(2..=1024).contains(&n)) { return Err(Problem::field("cup", "From 2 to 1024")); }
     blocking(move || {
         let known = a.db.read(|c| Ok([b.left, b.right].iter().all(|i| a.index.name(c, &who.viewer, b.kind.names(), *i).is_some())))?;
         found(known.then_some(()))?;
@@ -105,16 +107,22 @@ async fn pick(State(a): S, who: Who, Json(b): Json<NewPick>) -> R<Json<PickKept>
                 let both: i64 = c.query_row(&format!("SELECT count(*) FROM scene_{k}s WHERE scene_id=?1 AND {k}_id IN (?2,?3)"), [s, b.left, b.right], |r| r.get(0))?;
                 if both < 2 { return Err(Problem::field("scene", "Both have to be in that scene").into()); }
             }
-            c.execute("INSERT OR IGNORE INTO picks(person_id,kind,left_id,right_id,says,scene_id,at,request) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![who.id, b.kind.word(), b.left, b.right, b.says.word(), b.scene, now(), b.request])?;
+            c.execute("INSERT OR IGNORE INTO picks(person_id,kind,left_id,right_id,says,scene_id,at,request,cup) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![who.id, b.kind.word(), b.left, b.right, b.says.word(), b.scene, now(), b.request, b.cup])?;
             Ok(c.query_row("SELECT id FROM picks WHERE person_id=?1 AND request=?2", params![who.id, b.request], |r| r.get(0)).optional()?)
         })?;
+        crate::ladder::follow(&a, &who, b.kind, &[]);
         Ok(Json(PickKept { id: found(id)? }))
     }).await
 }
 /// Take one of my picks back
 #[utoipa::path(delete, path = "/me/picks/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Gone")))]
 async fn take_back(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
-    blocking(move || { let n = a.db.write(|c| Ok(c.execute("DELETE FROM picks WHERE id=?1 AND person_id=?2", [id, who.id])?))?; found((n > 0).then_some(StatusCode::NO_CONTENT)) }).await
+    blocking(move || {
+        let was = a.db.write(|c| Ok(c.query_row("DELETE FROM picks WHERE id=?1 AND person_id=?2 RETURNING id,kind,left_id,right_id,says,scene_id,at,cup", [id, who.id], read).optional()?))?;
+        let was = found(was)?;
+        crate::ladder::follow(&a, &who, was.kind, &[was.left, was.right]);
+        Ok(StatusCode::NO_CONTENT)
+    }).await
 }
 /// Take all my picks of a kind back, also those about something I can't see now
 #[utoipa::path(delete, path = "/me/picks", tag = "Me", params(OfKind), responses((status = 204, description = "None are left")))]
@@ -126,12 +134,12 @@ async fn clear(State(a): S, who: Who, Query(k): Query<OfKind>) -> R<StatusCode> 
 
 /// A pick about something that is taken away, as it was.
 #[derive(Serialize, Deserialize)]
-pub struct Was { id: i64, person: i64, left: i64, right: i64, says: String, scene: Option<i64>, at: i64, request: String }
+pub struct Was { id: i64, person: i64, left: i64, right: i64, says: String, scene: Option<i64>, at: i64, request: String, #[serde(default)] cup: Option<i64> }
 /// What was picked about this one. Merged into another one the picks are about that one, and one between the two goes.
 /// Without one they go with it.
 pub fn goes(c: &Connection, kind: &str, id: i64, into: Option<i64>) -> Result<Vec<Was>> {
-    let all = c.prepare_cached(&format!("SELECT id,person_id,left_id,right_id,says,scene_id,at,request FROM picks WHERE kind='{kind}' AND left_id=?1 UNION SELECT id,person_id,left_id,right_id,says,scene_id,at,request FROM picks WHERE kind='{kind}' AND right_id=?1"))?
-        .query_map([id], |r| Ok(Was { id: r.get(0)?, person: r.get(1)?, left: r.get(2)?, right: r.get(3)?, says: r.get(4)?, scene: r.get(5)?, at: r.get(6)?, request: r.get(7)? }))?.collect::<rusqlite::Result<_>>()?;
+    let all = c.prepare_cached(&format!("SELECT id,person_id,left_id,right_id,says,scene_id,at,request,cup FROM picks WHERE kind='{kind}' AND left_id=?1 UNION SELECT id,person_id,left_id,right_id,says,scene_id,at,request,cup FROM picks WHERE kind='{kind}' AND right_id=?1"))?
+        .query_map([id], |r| Ok(Was { id: r.get(0)?, person: r.get(1)?, left: r.get(2)?, right: r.get(3)?, says: r.get(4)?, scene: r.get(5)?, at: r.get(6)?, request: r.get(7)?, cup: r.get(8)? }))?.collect::<rusqlite::Result<_>>()?;
     if let Some(t) = into {
         c.execute(&format!("DELETE FROM picks WHERE kind='{kind}' AND left_id IN (?1,?2) AND right_id IN (?1,?2)"), [id, t])?;
         c.execute(&format!("UPDATE picks SET left_id=?2 WHERE kind='{kind}' AND left_id=?1"), [id, t])?;
@@ -147,8 +155,8 @@ pub fn back(c: &Connection, kind: &str, id: i64, into: Option<i64>, all: &[Was])
             c.execute(&format!("UPDATE picks SET {0}_id=?1 WHERE id=?2 AND {0}_id=?3", if p.left == id { "left" } else { "right" }), [id, p.id, t])?;
             continue;
         }
-        c.execute(&format!("INSERT OR IGNORE INTO picks(id,person_id,kind,left_id,right_id,says,scene_id,at,request) SELECT ?1,?2,'{kind}',?3,?4,?5,(SELECT id FROM scenes WHERE id=?6),?7,?8
-            WHERE EXISTS(SELECT 1 FROM people WHERE id=?2) AND (SELECT count(*) FROM {kind}s WHERE id IN (?3,?4))=2"), params![p.id, p.person, p.left, p.right, p.says, p.scene, p.at, p.request])?;
+        c.execute(&format!("INSERT OR IGNORE INTO picks(id,person_id,kind,left_id,right_id,says,scene_id,at,request,cup) SELECT ?1,?2,'{kind}',?3,?4,?5,(SELECT id FROM scenes WHERE id=?6),?7,?8,?9
+            WHERE EXISTS(SELECT 1 FROM people WHERE id=?2) AND (SELECT count(*) FROM {kind}s WHERE id IN (?3,?4))=2"), params![p.id, p.person, p.left, p.right, p.says, p.scene, p.at, p.request, p.cup])?;
     }
     Ok(())
 }

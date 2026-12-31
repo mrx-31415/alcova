@@ -176,7 +176,7 @@ struct PerformersMerged { /** For `/runs/{id}/undo` */ run: i64 }
 /// Tables with rows of a performer, by `performer_id`. All of them are kept, so that undoing puts them back.
 const OF_PERFORMER: [&str; 3] = ["scene_performers", "performer_tags", "run_people"];
 /// Tables with rows of anything, by `kind` and `item`.
-const OF_ITEM: [&str; 9] = ["sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
+const OF_ITEM: [&str; 10] = ["picks_rated", "sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
 const OF_STASH: [&str; 4] = ["stash_links", "stash_agreed", "stash_choices", "stash_sends"];
 /// What is filled in from the other one where it is empty.
 const FILLED: [&str; 17] = ["gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "weight_kg", "measurements", "breast_type", "tattoos", "piercings", "details", "picture"];
@@ -215,7 +215,7 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     let names = std::iter::once(name.clone()).chain(lookup::get(c, "performer", id, "aliases")?.as_array().cloned().unwrap_or_default()).filter(|n| n.as_str().is_some_and(|n| known.insert(n.to_lowercase()))).collect();
     r.more("performer", into, "aliases", names)?;
     // Someone's own rating of the one that stays counts; without one they keep that of the other.
-    for t in ["ratings", "favorites", "custom_fields", "custom_removed"] {
+    for t in ["ratings", "picks_rated", "favorites", "custom_fields", "custom_removed"] {
         for mut row in of(&g, t) { row.insert("item".into(), json!(into)); if insert(c, t, &row)? { g.got.push((t.into(), row)); } }
     }
     stash(c, &mut g, id, into)?;
@@ -381,7 +381,7 @@ mod tests {
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         let all: Vec<String> = db.read(|c| Ok(c.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND (EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name IN ('performer_id','item_id','left_id')) OR (SELECT count(*) FROM pragma_table_info(m.name) WHERE name IN ('kind','item'))=2) ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
         // Runs and jobs are the past.
-        let mut known: Vec<&str> = super::OF_PERFORMER.iter().chain(&super::OF_ITEM).chain(&super::OF_STASH).copied().chain(["plugin_media", "picks", "changes", "jobs"]).collect();
+        let mut known: Vec<&str> = super::OF_PERFORMER.iter().chain(&super::OF_ITEM).chain(&super::OF_STASH).copied().chain(["plugin_media", "picks", "pairs", "changes", "jobs"]).collect();
         known.sort();
         assert_eq!(all, known);
     }

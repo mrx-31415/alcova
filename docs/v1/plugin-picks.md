@@ -1,6 +1,6 @@
 # Picks: which of two do you prefer
 
-**Design. The first step is built:** Alcova keeps picks. Pairs, the page and the plugins come after, see [Steps](#steps). How someone can choose between two performers, studios or tags, where the choice is kept, and how a
+**Design. The first two steps are built:** Alcova keeps picks, and has the page to choose on with the ladder. The plugins come after, see [Steps](#steps). How someone can choose between two performers, studios or tags, where the choice is kept, and how a
 plugin learns from it. It is made for two plugins: *Matchups*, which asks, and *Curator*, which makes [lists](plugin-recommendations.md)
 and learns.
 
@@ -13,8 +13,8 @@ Plugins still can't read each other's data: picks are Alcova's, and each plugin 
 
 | | Does |
 |---|---|
-| **Alcova** | Shows two things side by side, keeps the picks, hands them to plugins that may have them |
-| **Matchups** | Says which pairs are worth asking, and shows where everyone stands |
+| **Alcova** | Shows two things side by side, keeps the picks, works out where everyone stands, hands picks to plugins that may have them |
+| **Matchups** | Adds the page, and says which pairs are worth asking first |
 | **Curator** | Uses picks for its lists. Can also say which pairs would help it most |
 
 ## A pick
@@ -26,12 +26,13 @@ Plugins still can't read each other's data: picks are Alcova's, and each plugin 
 | `says` | `left`, `right`, or `tie`: both the same |
 | `scene` | The scene both were shown from, or none. See [below](#two-from-one-scene) |
 | `at` | When |
+| `cup` | How many were in the tournament this pick was the final of, or none |
 
 - **Every pick means the same:** *which would you rather see more of?* A client may word it otherwise, a plugin may not. Picks from
   different questions couldn't be counted together.
 - **Leaving a pair out is not a pick.** It only means not now: the pair isn't asked again for 30 days, and no plugin gets to know.
 - The same pair can be picked again later. All picks stay, with their time, and a plugin decides what an old one is worth.
-- A pick doesn't change a rating or a favourite, and isn't sent to Stash.
+- A pick isn't sent to Stash and changes no favourite. Ratings [follow the ladder](#ratings-from-the-ladder), unless someone turns that off.
 
 ### Two from one scene
 
@@ -90,22 +91,91 @@ It is the shape `compare` of [interactive pages](plugin-screens.md#shapes). The 
 | Not now | Button, or S | Button | Button below |
 | Take back the last one | Button, or Z | Button | Button below |
 
-- Each side has the name, the picture and up to four scenes. Performers and studios show scenes of their own, and a tag shows scenes that
+- Each side has the name, the picture and up to four scenes, two of them large under each other, or one on a phone. Performers and studios show scenes of their own, and a tag shows scenes that
   have it and not the other. For two from one scene, that scene shows first.
 - The next pair is loaded before it is needed. A pick is sent behind it, with a `request` of the client's, so that sending it again after
   a lost connection doesn't count twice.
 - SFW mode covers the pictures as anywhere else.
-- **Where everyone stands** is a page the plugin makes from [blocks](plugin-pages.md) that are there.
+- Clips of the scenes play on both sides at once, one scene after another. Sound is off until it is turned on, for each side.
+- **The ladder** is beside the pair, on a small screen below it. After each pick the two move to their new places.
+
+## Modes
+
+The page chooses who meets whom by itself, out of everyone the person lets come up. So there is always a next pair, also without a plugin's.
+What a plugin made ahead comes first in *Mixed*.
+
+| Mode | Asks |
+|---|---|
+| Mixed | Pairs from plugins, then those the person likely knows (favourites, rated, many scenes), against someone close to them |
+| New faces | Who has the fewest picks, against someone close to them, until everyone has three |
+| Quick round | As *Mixed*, for a minute and for points. Picks within four seconds build a combo. The points are kept on the device and mean nothing else |
+| Climb | One against others on the ladder. Each pick halves where their place can be |
+| Hold the crown | The best against ten others, the most dangerous last. Who wins has the crown |
+| Tournament | 8, 16 or 32, and who loses is out. What was picked before isn't asked again, except in the final |
+
+- **Who comes up** is the same in every mode: everyone, favourites or not, rated or not, a gender, those with many scenes, or the filters of the
+  list of performers. The choice is kept on the device.
+- Every pick in every mode is an ordinary pick, and counts the same.
+- Undo goes back into the run the pick was made in.
+- In a tournament, both the same and not now let the one higher on the ladder go on.
+- **A trophy** goes to who wins a final, and to both when they are the same. A final that is left out gives none. It is kept with the pick:
+  Undo takes it back, and it goes along when two are merged. It changes nothing about where someone stands.
+
+### What picking shows
+
+- **Slots:** one for each of the 100 likely known best out of who comes up. Each pick fills a slot by a third. In *New faces* a bar counts everyone instead.
+- **Picks in a row** count until *Not now*. A pick that changes much is told in a line: a new first, a surprise, or a place that is sure now.
+- Moving effects are only decoration, and are left out for those who want less motion. What they say is also there as text.
+
+## The ladder
+
+Alcova works out the order from all picks of a kind, so it is there for every plugin that asks, and stays when one is removed.
+
+- Winning from someone high counts for more than winning from someone low, and the order in which picks were made doesn't matter
+  (a Bradley-Terry model). Both the same counts as half a win for each.
+- With few picks someone stays near the middle, so one lucky win doesn't put anyone on top.
+- Only those with at least one pick are on it. The page says how many of all there are.
+- It has a page of its own: everyone in order, to find, narrow and sort, with who each was picked against. *Start over* there removes all
+  picks of that kind for good, after asking, and the trophies with them. Ratings stay.
+
+### Ratings from the ladder
+
+**Ratings follow the ladder by themselves.** After each pick everyone with three picks or more is rated by their place. That is on until the
+person turns it off, for each kind.
+
+- It starts once ten have three picks or more. With fewer, each pick would move everyone far.
+- It also replaces a rating from before, wherever that came from. Alcova keeps the old one, and a button puts them all back and turns
+  this off.
+- **A rating given by hand from then on stays**, also when it is only taken away, and so does one that changed in Stash.
+- When Undo takes someone's place away, they get the rating from before.
+- The page says so the first time ratings change.
+
+While it is off, a button sets ratings from the ladder once. **It first shows each rating that would change, with what it is now.**
+
+- The first gets 10.0, the last 2.0, and the others go evenly between. Those with fewer than three picks are left out, or another number that
+  someone chooses.
+- A rating that someone gave themselves stays, unless they say otherwise. One that was set from the ladder can change with it.
+- Either all that were shown change or none. When a rating was changed meanwhile, they are shown again first.
+- Alcova keeps what each was, and puts it back when asked. One that was changed by hand since stays.
+- They are ratings like any other. With Stash kept in step they go there too, and the page says so before.
 
 ## Requests
 
-Those with `pairs` aren't there yet.
+All of these are there. How a plugin hands over its pairs isn't yet.
 
 | Request | Does |
 |---|---|
 | `GET /me/pairs?kind=performer` | The next pairs, with what is needed to show them |
-| `POST /me/picks` | Keeps one: `request`, `kind`, `left`, `right`, `says`, `scene` |
-| `POST /me/pairs/skip` | Not now |
+| `POST /me/pairs/from` | Everyone who can come up, what was picked last between every two, and what is put off |
+| `POST /me/pairs/show` | Up to 20 pairs of ids, with what is needed to show them |
+| `POST /me/picks` | Keeps one: `request`, `kind`, `left`, `right`, `says`, `scene`, and `cup` for a final |
+| `POST /me/pairs/skip` | Not now. With `back` it is asked again after all |
+| `GET /me/ladder?kind=performer` | Where everyone stands, best first |
+| `GET /me/ladder/record?kind=performer&id=1` | Everyone this one was picked against, and how often they won |
+| `GET /me/ladder/ratings?kind=performer` | The ratings that would change. `least` is the fewest picks, and `all` also changes those someone gave themselves |
+| `POST /me/ladder/ratings` | Sets them: `kind`, and `changes` with the `id`, what it is `now` and the new `rating` |
+| `DELETE /me/ladder/ratings?kind=performer` | Puts the ones from before back, and turns following off |
+| `PUT /me/ladder/follow` | Whether ratings follow after each pick: `kind` and `on` |
 | `GET /me/picks` | One's own picks, newest first. `kind`, `offset` and `limit` |
 | `DELETE /me/picks/{id}` | Takes one back |
 | `DELETE /me/picks?kind=performer` | Takes all of a kind back. The client asks first |
@@ -156,7 +226,7 @@ which knows what its numbers mean. With `adds = ["picks"]` it hands them on, onc
 | | What | Done when |
 |---|---|---|
 | 1, built | Alcova keeps picks: requests, merging, deleting, undo, access | Tests cover each line of [When things change](#when-things-change) |
-| 2 | Pairs from plugins, and the page `compare`, tried with a made-up plugin | It works with a mouse, a finger and arrow keys alone |
-| 3 | Matchups with performers, then studios | It is useful without Curator |
+| 2, built | The page `compare` with modes, the ladder and ratings from it | It works with a mouse, a finger and arrow keys alone |
+| 3 | Pairs from plugins, and Matchups with performers, then studios | It is useful without Curator |
 | 4 | Curator reads picks, hands over pairs, and passes on those from Stash | The same picks give the same lists as when Curator kept them |
 | 5 | Tags | Curator uses them for its lists |

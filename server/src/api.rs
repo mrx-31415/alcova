@@ -49,7 +49,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::captions::routes())
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(filter_lists)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::stash_find::routes()).merge(crate::plugins::routes()).merge(crate::plugin_api::routes()).merge(crate::better::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::picks::routes()).merge(crate::screens::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::examples::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::unreadable::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::doubles::routes()).merge(crate::performers::routes()).merge(crate::folders::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::stash_find::routes()).merge(crate::plugins::routes()).merge(crate::better::routes()).merge(crate::plugin_api::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::picks::routes()).merge(crate::pairs::routes()).merge(crate::ladder::routes()).merge(crate::screens::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::unreadable::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::doubles::routes()).merge(crate::performers::routes()).merge(crate::examples::routes())
         // Harder takes twice as long for a long list, and makes it a tenth smaller at best.
         .layer(tower_http::compression::CompressionLayer::new().quality(tower_http::CompressionLevel::Precise(3)));
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::visual_api::media()).merge(crate::plugins::media()).merge(crate::better::media()).merge(crate::admin::events_route());
@@ -301,10 +301,11 @@ impl Kind {
     }
 }
 /// Changes something of one's own about something one can see.
-async fn own(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, value: Option<i64>) -> R<StatusCode> {
+async fn own(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, value: Option<i64>) -> R<StatusCode> { own_and(a, who, kind, id, sql, value, |_, _| Ok(())).await }
+async fn own_and(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, value: Option<i64>, then: fn(&rusqlite::Connection, (i64, &str, i64, Option<i64>)) -> Result<()>) -> R<StatusCode> {
     blocking(move || {
         kind.seen(&a, &who, id)?;
-        a.db.write(|c| { let mut q = c.prepare_cached(sql)?; Ok(match value { Some(v) => q.execute(params![who.id, kind.word(), id, v])?, None => q.execute(params![who.id, kind.word(), id])? }) })?;
+        a.db.write(|c| { let mut q = c.prepare_cached(sql)?; match value { Some(v) => q.execute(params![who.id, kind.word(), id, v])?, None => q.execute(params![who.id, kind.word(), id])? }; then(c, (who.id, kind.word(), id, value)) })?;
         // Scenes can be filtered by who in them is a favourite.
         match kind { Kind::Scene => a.changed_mine(who.id, id)?, Kind::Performer => a.mine_moved(who.id), _ => {} }
         Ok(StatusCode::NO_CONTENT)
@@ -318,11 +319,11 @@ struct Rating { /** 1 to 100; a star is 20 */ #[schema(minimum = 1, maximum = 10
 #[utoipa::path(put, path = "/me/ratings/{kind}/{id}", tag = "Me", params(("kind" = Kind, Path), ("id" = i64, Path)), request_body = Rating, responses((status = 204, description = "Rated")))]
 async fn rate(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>, Json(b): Json<Rating>) -> R<StatusCode> {
     if !(1..=100).contains(&b.rating) { return Err(Problem::field("rating", "A rating is 1 to 100")); }
-    own(a, who, kind, id, "INSERT INTO ratings VALUES(?1,?2,?3,?4) ON CONFLICT DO UPDATE SET rating=excluded.rating", Some(b.rating)).await
+    own_and(a, who, kind, id, "INSERT INTO ratings VALUES(?1,?2,?3,?4) ON CONFLICT DO UPDATE SET rating=excluded.rating", Some(b.rating), crate::ladder::by_hand).await
 }
 /// Take my rating away
 #[utoipa::path(delete, path = "/me/ratings/{kind}/{id}", tag = "Me", params(("kind" = Kind, Path), ("id" = i64, Path)), responses((status = 204, description = "No longer rated")))]
-async fn unrate(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own(a, who, kind, id, "DELETE FROM ratings WHERE person_id=?1 AND kind=?2 AND item=?3", None).await }
+async fn unrate(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own_and(a, who, kind, id, "DELETE FROM ratings WHERE person_id=?1 AND kind=?2 AND item=?3", None, crate::ladder::by_hand).await }
 /// Make something a favourite
 #[utoipa::path(put, path = "/me/favorites/{kind}/{id}", tag = "Me", params(("kind" = Kind, Path), ("id" = i64, Path)), responses((status = 204, description = "A favourite now")))]
 async fn favorite(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own(a, who, kind, id, "INSERT INTO favorites VALUES(?1,?2,?3) ON CONFLICT DO NOTHING", None).await }

@@ -130,6 +130,8 @@ async fn list(State(a): S, who: Who, Query(q): Query<Look>) -> R<Json<People>> {
 async fn query(State(a): S, who: Who, Json(q): Json<PeopleQuery>) -> R<Json<People>> { blocking(move || Ok(Json(find(&a, &who, q, 500)?))).await }
 /// Everyone the question lists, in its order.
 pub fn every(a: &App, who: &Who, q: PeopleQuery) -> Result<Vec<i64>> { Ok(find(a, who, PeopleQuery { offset: 0, limit: Some(usize::MAX), ..q }, usize::MAX)?.items.into_iter().map(|p| p.id).collect()) }
+/// The same, with what a card of each has.
+pub fn listed(a: &App, who: &Who, q: PeopleQuery) -> Result<Vec<PersonCard>> { Ok(find(a, who, PeopleQuery { offset: 0, limit: Some(usize::MAX), ..q }, usize::MAX)?.items) }
 fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
     a.db.read(|c| {
         let (rows, my) = (rows(c)?, mine(c, who.viewer.person)?);

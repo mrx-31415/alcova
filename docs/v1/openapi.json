@@ -2788,6 +2788,278 @@
         }
       }
     },
+    "/api/v1/me/ladder": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Where everyone stands by my picks",
+        "description": "All picks count at once: winning from someone high counts for more than from someone low, and those with few picks stay near the middle.",
+        "operationId": "ladder",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Whose ladder",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PickKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ladder"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/ladder/follow": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Let ratings follow my ladder, or not",
+        "description": "On until it is turned off. After each pick everyone with three picks or more is rated by their place, once ten have one. A rating given by hand\nfrom then on stays. Turning it on sets them at once, and turning it off leaves them as they are.",
+        "operationId": "follows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Follows"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/ladder/ratings": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Which ratings my ladder would give",
+        "description": "The first gets 100, the last 20, and the others go evenly between. Nothing is changed: `POST` the ones to set.",
+        "operationId": "plan",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Whose ladder",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PickKind"
+            }
+          },
+          {
+            "name": "least",
+            "in": "query",
+            "description": "Only those with this many picks or more; 1 if left out",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "description": "Also change ratings that weren't set from here",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LadderRatings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Set ratings from my ladder",
+        "description": "All of them or none. What they were is kept, so that `DELETE` can put them back.",
+        "operationId": "rate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRatings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "409": {
+            "description": "One was changed meanwhile"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Put the ratings from before my ladder back",
+        "description": "They stay so: ratings don't follow this ladder by themselves any more until that is turned on again.",
+        "operationId": "unrate",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Whose ladder",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PickKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingsBack"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/ladder/record": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Everyone one was picked against, and how that went",
+        "description": "Who they met most comes first. Those I can't see now are left out.",
+        "operationId": "record",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Whose ladder",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PickKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Met"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/pages/{plugin}/{page}": {
       "get": {
         "tags": [
@@ -2826,6 +3098,180 @@
           },
           "404": {
             "description": "It isn't there"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/pairs": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "What to choose between next",
+        "description": "The best first, and those of several plugins in turn. A pair stays until there is a pick of it (`POST /me/picks`) or it is\nput off, so asking again gives the same ones.",
+        "operationId": "next",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "What to choose between",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PickKind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, up to 20",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairsNext"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/pairs/from": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Everyone I can be asked about, so that a page can choose who meets whom",
+        "description": "Those I can see a scene of, and that fit all that is asked. With what I picked between already.",
+        "operationId": "from",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseFrom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChoicesFrom"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/pairs/show": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "What is needed to show pairs that the page chose itself",
+        "description": "In the order they were asked for. A pair with something I can't see is left out.",
+        "operationId": "show",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowPairs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Pair"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/pairs/skip": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Not now: these two aren't asked for 30 days. It is no pick, and no plugin gets to know",
+        "operationId": "later",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotNow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Put off, or back"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -2916,7 +3362,7 @@
           "Me"
         ],
         "summary": "Say which of two I would rather see more of",
-        "description": "It changes no rating or favourite. The same two can be picked again later: every pick stays.",
+        "description": "Ratings follow the ladder afterwards, unless that is off (`PUT /me/ladder/follow`). The same two can be picked again later: every pick stays.",
         "operationId": "pick",
         "requestBody": {
           "content": {
@@ -12871,6 +13317,88 @@
           }
         }
       },
+      "ChoicesFrom": {
+        "type": "object",
+        "required": [
+          "all",
+          "met",
+          "later"
+        ],
+        "properties": {
+          "all": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choosable"
+            },
+            "description": "Most scenes first"
+          },
+          "later": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "description": "Every two that are put off"
+          },
+          "met": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "description": "Every two I picked between: the lower id, the other one, and the id of who I picked last, or 0 for both the same"
+          }
+        }
+      },
+      "Choosable": {
+        "type": "object",
+        "description": "One that can be asked about",
+        "required": [
+          "id",
+          "name",
+          "scenes",
+          "favorite"
+        ],
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Mine"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "That I can see",
+            "minimum": 0
+          }
+        }
+      },
       "Choose": {
         "type": "object",
         "required": [
@@ -12901,6 +13429,57 @@
           "item": 12,
           "keep": "stash",
           "kind": "scene"
+        }
+      },
+      "ChooseFrom": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only my favourites, or with `false` only those that aren't"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          },
+          "performers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeopleQuery",
+                "description": "For performers: only those that this lists too, as for `/performers/query`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only those with a rating of mine, or with `false` only those without"
+          },
+          "scenes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only those with this many scenes I can see, or more",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "favorite": true,
+          "kind": "performer",
+          "scenes": 3
         }
       },
       "ChooseThen": {
@@ -14958,6 +15537,26 @@
           }
         }
       },
+      "Follows": {
+        "type": "object",
+        "required": [
+          "kind",
+          "on"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "kind": "performer",
+          "on": true
+        }
+      },
       "Found": {
         "type": "object",
         "description": "What a scan found",
@@ -16345,6 +16944,172 @@
           "database"
         ]
       },
+      "Ladder": {
+        "type": "object",
+        "required": [
+          "rungs",
+          "of",
+          "rated",
+          "follows"
+        ],
+        "properties": {
+          "follows": {
+            "type": "boolean",
+            "description": "Ratings follow after each pick"
+          },
+          "of": {
+            "type": "integer",
+            "description": "How many there are to place in all",
+            "minimum": 0
+          },
+          "rated": {
+            "type": "integer",
+            "description": "How many have a rating that was set from here",
+            "minimum": 0
+          },
+          "rungs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LadderRung"
+            },
+            "description": "Best first"
+          }
+        }
+      },
+      "LadderRating": {
+        "type": "object",
+        "description": "A rating that would change",
+        "required": [
+          "id",
+          "name",
+          "place",
+          "rating"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "now": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "place": {
+            "type": "integer",
+            "description": "From 1",
+            "minimum": 0
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LadderRatings": {
+        "type": "object",
+        "required": [
+          "changes",
+          "kept",
+          "few",
+          "to_stash"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LadderRating"
+            }
+          },
+          "few": {
+            "type": "integer",
+            "description": "How many have too few picks",
+            "minimum": 0
+          },
+          "kept": {
+            "type": "integer",
+            "description": "How many keep a rating that wasn't set from here",
+            "minimum": 0
+          },
+          "to_stash": {
+            "type": "boolean",
+            "description": "Ratings go on to Stash with the next sync"
+          }
+        }
+      },
+      "LadderRung": {
+        "type": "object",
+        "description": "One place on the ladder",
+        "required": [
+          "id",
+          "name",
+          "won",
+          "lost",
+          "same",
+          "last",
+          "favorite",
+          "cups"
+        ],
+        "properties": {
+          "cups": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tournaments won. A final that ended the same counts for both",
+            "minimum": 0
+          },
+          "favorite": {
+            "type": "boolean",
+            "description": "One of my favourites"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last": {
+            "type": "string",
+            "description": "The latest results, the newest last: `w`, `l` or `s` for the same",
+            "example": "wwls"
+          },
+          "lost": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Mine"
+          },
+          "same": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "won": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "LastFind": {
         "type": "object",
         "required": [
@@ -17589,6 +18354,49 @@
         },
         "additionalProperties": false
       },
+      "Met": {
+        "type": "object",
+        "description": "Someone they were picked against",
+        "required": [
+          "id",
+          "name",
+          "won",
+          "lost",
+          "same"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lost": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "same": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "won": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often the one asked about won",
+            "minimum": 0
+          }
+        }
+      },
       "Mine": {
         "type": "object",
         "description": "What is the asking person's own",
@@ -17967,6 +18775,14 @@
             "format": "int64",
             "description": "Seconds since 1970"
           },
+          "cup": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "It decided a tournament between this many"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -18246,6 +19062,16 @@
           "says"
         ],
         "properties": {
+          "cup": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "This was the final of a tournament between this many. Who wins it gets a trophy, and both if they are the same",
+            "maximum": 1024,
+            "minimum": 2
+          },
           "kind": {
             "$ref": "#/components/schemas/PickKind"
           },
@@ -18436,6 +19262,37 @@
             "type": "integer",
             "format": "int64"
           }
+        }
+      },
+      "NotNow": {
+        "type": "object",
+        "required": [
+          "kind",
+          "left",
+          "right"
+        ],
+        "properties": {
+          "back": {
+            "type": "boolean",
+            "description": "Ask it again after all"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          },
+          "left": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "right": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "kind": "performer",
+          "left": 1,
+          "right": 2
         }
       },
       "NotSent": {
@@ -19121,6 +19978,33 @@
           "date"
         ]
       },
+      "Pair": {
+        "type": "object",
+        "description": "Two things to choose between",
+        "required": [
+          "left",
+          "right"
+        ],
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/PairSide"
+          },
+          "right": {
+            "$ref": "#/components/schemas/PairSide"
+          },
+          "scene": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Card",
+                "description": "The one both are in, if it is about that. It goes along with the pick"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "PairDevice": {
         "type": "object",
         "required": [
@@ -19134,6 +20018,38 @@
           }
         },
         "additionalProperties": false
+      },
+      "PairSide": {
+        "type": "object",
+        "description": "One of two to choose between",
+        "required": [
+          "id",
+          "name",
+          "scenes"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "description": "Up to four scenes, those without the other one first"
+          }
+        }
       },
       "Paired": {
         "type": "object",
@@ -19175,6 +20091,32 @@
           "device": {
             "type": "string",
             "example": "Living room TV"
+          }
+        }
+      },
+      "PairsNext": {
+        "type": "object",
+        "required": [
+          "pairs",
+          "total",
+          "picked"
+        ],
+        "properties": {
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Pair"
+            }
+          },
+          "picked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many picks of this kind I made"
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many are waiting in all",
+            "minimum": 0
           }
         }
       },
@@ -21306,6 +22248,25 @@
           "rating": 80
         }
       },
+      "RatingsBack": {
+        "type": "object",
+        "required": [
+          "back",
+          "kept"
+        ],
+        "properties": {
+          "back": {
+            "type": "integer",
+            "description": "As they were before",
+            "minimum": 0
+          },
+          "kept": {
+            "type": "integer",
+            "description": "Changed since, so they stay",
+            "minimum": 0
+          }
+        }
+      },
       "ReadAhead": {
         "type": "object",
         "required": [
@@ -23268,6 +24229,29 @@
           },
           {
             "type": "object",
+            "description": "Two to choose between, one pair after another: `/me/pairs`, `/me/picks` and `/me/pairs/skip` with this kind",
+            "required": [
+              "id",
+              "kind",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "compare"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/PickKind"
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Learning from the answers about one thing, and an exam on what was learned. The client asks the plugin itself",
             "required": [
               "id",
@@ -23483,7 +24467,8 @@
           "search",
           "chart",
           "plus",
-          "minus"
+          "minus",
+          "versus"
         ]
       },
       "ScreenMore": {
@@ -23616,7 +24601,8 @@
         "enum": [
           "read",
           "explore",
-          "review"
+          "review",
+          "compare"
         ]
       },
       "ScreenThing": {
@@ -23949,6 +24935,63 @@
           }
         }
       },
+      "SetRating": {
+        "type": "object",
+        "required": [
+          "id",
+          "rating"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "now": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What it was when it was shown. If it isn't that any more, nothing is changed"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetRatings": {
+        "type": "object",
+        "required": [
+          "kind",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetRating"
+            }
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "changes": [
+            {
+              "id": 1,
+              "now": null,
+              "rating": 100
+            }
+          ],
+          "kind": "performer"
+        }
+      },
       "SetUp": {
         "type": "object",
         "required": [
@@ -24157,6 +25200,39 @@
           "name": {
             "type": "string"
           }
+        }
+      },
+      "ShowPairs": {
+        "type": "object",
+        "required": [
+          "kind",
+          "pairs"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "description": "The ids of the left and the right one, up to 20"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "kind": "performer",
+          "pairs": [
+            [
+              1,
+              2
+            ]
+          ]
         }
       },
       "ShownPage": {

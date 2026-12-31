@@ -866,6 +866,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/ladder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where everyone stands by my picks
+         * @description All picks count at once: winning from someone high counts for more than from someone low, and those with few picks stay near the middle.
+         */
+        get: operations["ladder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ladder/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let ratings follow my ladder, or not
+         * @description On until it is turned off. After each pick everyone with three picks or more is rated by their place, once ten have one. A rating given by hand
+         *     from then on stays. Turning it on sets them at once, and turning it off leaves them as they are.
+         */
+        put: operations["follows"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ladder/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which ratings my ladder would give
+         * @description The first gets 100, the last 20, and the others go evenly between. Nothing is changed: `POST` the ones to set.
+         */
+        get: operations["plan"];
+        put?: never;
+        /**
+         * Set ratings from my ladder
+         * @description All of them or none. What they were is kept, so that `DELETE` can put them back.
+         */
+        post: operations["rate"];
+        /**
+         * Put the ratings from before my ladder back
+         * @description They stay so: ratings don't follow this ladder by themselves any more until that is turned on again.
+         */
+        delete: operations["unrate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ladder/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everyone one was picked against, and how that went
+         * @description Who they met most comes first. Those I can't see now are left out.
+         */
+        get: operations["record"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/pages/{plugin}/{page}": {
         parameters: {
             query?: never;
@@ -887,6 +976,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What to choose between next
+         * @description The best first, and those of several plugins in turn. A pair stays until there is a pick of it (`POST /me/picks`) or it is
+         *     put off, so asking again gives the same ones.
+         */
+        get: operations["next"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pairs/from": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Everyone I can be asked about, so that a page can choose who meets whom
+         * @description Those I can see a scene of, and that fit all that is asked. With what I picked between already.
+         */
+        post: operations["from"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pairs/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What is needed to show pairs that the page chose itself
+         * @description In the order they were asked for. A pair with something I can't see is left out.
+         */
+        post: operations["show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pairs/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Not now: these two aren't asked for 30 days. It is no pick, and no plugin gets to know */
+        post: operations["later"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/picks": {
         parameters: {
             query?: never;
@@ -902,7 +1069,7 @@ export interface paths {
         put?: never;
         /**
          * Say which of two I would rather see more of
-         * @description It changes no rating or favourite. The same two can be picked again later: every pick stays.
+         * @description Ratings follow the ladder afterwards, unless that is off (`PUT /me/ladder/follow`). The same two can be picked again later: every pick stays.
          */
         post: operations["pick"];
         /** Take all my picks of a kind back, also those about something I can't see now */
@@ -4294,6 +4461,33 @@ export interface components {
             /** @example hevc */
             value: string;
         };
+        ChoicesFrom: {
+            /** @description Most scenes first */
+            all: components["schemas"]["Choosable"][];
+            /** @description Every two that are put off */
+            later: number[][];
+            /** @description Every two I picked between: the lower id, the other one, and the id of who I picked last, or 0 for both the same */
+            met: number[][];
+        };
+        /** @description One that can be asked about */
+        Choosable: {
+            favorite: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Mine
+             */
+            rating?: number | null;
+            /**
+             * Format: int64
+             * @description That I can see
+             */
+            scenes: number;
+        };
         /**
          * @example {
          *       "field": "title",
@@ -4309,6 +4503,26 @@ export interface components {
             /** @description `stash` brings Stash's value here; `alcova` keeps this one */
             keep: string;
             kind: string;
+        };
+        /**
+         * @example {
+         *       "favorite": true,
+         *       "kind": "performer",
+         *       "scenes": 3
+         *     }
+         */
+        ChooseFrom: {
+            /** @description Only my favourites, or with `false` only those that aren't */
+            favorite?: boolean | null;
+            kind: components["schemas"]["PickKind"];
+            performers?: components["schemas"]["PeopleQuery"] | null;
+            /** @description Only those with a rating of mine, or with `false` only those without */
+            rated?: boolean | null;
+            /**
+             * Format: int64
+             * @description Only those with this many scenes I can see, or more
+             */
+            scenes?: number | null;
         };
         /**
          * @example {
@@ -5056,6 +5270,16 @@ export interface components {
              */
             within: string;
         };
+        /**
+         * @example {
+         *       "kind": "performer",
+         *       "on": true
+         *     }
+         */
+        Follows: {
+            kind: components["schemas"]["PickKind"];
+            on: boolean;
+        };
         /** @description What a scan found */
         Found: {
             /** @default 0 */
@@ -5586,6 +5810,68 @@ export interface components {
          * @enum {string}
          */
         Lack: "photo" | "birthdate" | "database";
+        Ladder: {
+            /** @description Ratings follow after each pick */
+            follows: boolean;
+            /** @description How many there are to place in all */
+            of: number;
+            /** @description How many have a rating that was set from here */
+            rated: number;
+            /** @description Best first */
+            rungs: components["schemas"]["LadderRung"][];
+        };
+        /** @description A rating that would change */
+        LadderRating: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            now?: number | null;
+            /** @description From 1 */
+            place: number;
+            /** Format: int64 */
+            rating: number;
+        };
+        LadderRatings: {
+            changes: components["schemas"]["LadderRating"][];
+            /** @description How many have too few picks */
+            few: number;
+            /** @description How many keep a rating that wasn't set from here */
+            kept: number;
+            /** @description Ratings go on to Stash with the next sync */
+            to_stash: boolean;
+        };
+        /** @description One place on the ladder */
+        LadderRung: {
+            /**
+             * Format: int32
+             * @description Tournaments won. A final that ended the same counts for both
+             */
+            cups: number;
+            /** @description One of my favourites */
+            favorite: boolean;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description The latest results, the newest last: `w`, `l` or `s` for the same
+             * @example wwls
+             */
+            last: string;
+            /** Format: int32 */
+            lost: number;
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Mine
+             */
+            rating?: number | null;
+            /** Format: int32 */
+            same: number;
+            /** Format: int32 */
+            won: number;
+        };
         LastFind: {
             /** Format: int64 */
             at: number;
@@ -6104,6 +6390,23 @@ export interface components {
         Merges: {
             merges: components["schemas"]["Merge"][];
         };
+        /** @description Someone they were picked against */
+        Met: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            lost: number;
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /** Format: int32 */
+            same: number;
+            /**
+             * Format: int32
+             * @description How often the one asked about won
+             */
+            won: number;
+        };
         /** @description What is the asking person's own */
         Mine: {
             favorite: boolean;
@@ -6247,6 +6550,11 @@ export interface components {
              * @description Seconds since 1970
              */
             at: number;
+            /**
+             * Format: int64
+             * @description It decided a tournament between this many
+             */
+            cup?: number | null;
             /** Format: int64 */
             id: number;
             kind: components["schemas"]["PickKind"];
@@ -6355,6 +6663,11 @@ export interface components {
          *     }
          */
         NewPick: {
+            /**
+             * Format: int64
+             * @description This was the final of a tournament between this many. Who wins it gets a trophy, and both if they are the same
+             */
+            cup?: number | null;
             kind: components["schemas"]["PickKind"];
             /** Format: int64 */
             left: number;
@@ -6425,6 +6738,22 @@ export interface components {
             part: number;
             /** Format: int64 */
             scene: number;
+        };
+        /**
+         * @example {
+         *       "kind": "performer",
+         *       "left": 1,
+         *       "right": 2
+         *     }
+         */
+        NotNow: {
+            /** @description Ask it again after all */
+            back?: boolean;
+            kind: components["schemas"]["PickKind"];
+            /** Format: int64 */
+            left: number;
+            /** Format: int64 */
+            right: number;
         };
         /** @description A change that didn't go, for the list under the sync. */
         NotSent: {
@@ -6620,12 +6949,28 @@ export interface components {
          * @enum {string}
          */
         PageUnit: "count" | "share" | "date";
+        /** @description Two things to choose between */
+        Pair: {
+            left: components["schemas"]["PairSide"];
+            right: components["schemas"]["PairSide"];
+            scene?: components["schemas"]["Card"] | null;
+        };
         PairDevice: {
             /**
              * @description What the device is called, for whoever confirms it
              * @example Living room TV
              */
             device: string;
+        };
+        /** @description One of two to choose between */
+        PairSide: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /** @description Up to four scenes, those without the other one first */
+            scenes: components["schemas"]["Card"][];
         };
         Paired: {
             /**
@@ -6649,6 +6994,16 @@ export interface components {
         PairingDevice: {
             /** @example Living room TV */
             device: string;
+        };
+        PairsNext: {
+            pairs: components["schemas"]["Pair"][];
+            /**
+             * Format: int64
+             * @description How many picks of this kind I made
+             */
+            picked: number;
+            /** @description How many are waiting in all */
+            total: number;
         };
         Part: {
             name: string;
@@ -7366,6 +7721,12 @@ export interface components {
              */
             rating: number;
         };
+        RatingsBack: {
+            /** @description As they were before */
+            back: number;
+            /** @description Changed since, so they stay */
+            kept: number;
+        };
         /**
          * @example {
          *       "folders": [
@@ -8065,6 +8426,11 @@ export interface components {
             title: string;
             value: string;
         } | {
+            /** @enum {string} */
+            block: "compare";
+            id: string;
+            kind: components["schemas"]["PickKind"];
+        } | {
             ask: components["schemas"]["ExamRequests"];
             /** @enum {string} */
             block: "exam";
@@ -8140,7 +8506,7 @@ export interface components {
          * @description A picture a page or an action goes with, for each client to draw in its own way
          * @enum {string}
          */
-        ScreenIcon: "alike" | "label" | "history" | "heart" | "moment" | "scene" | "person" | "tag" | "studio" | "collection" | "search" | "chart" | "plus" | "minus";
+        ScreenIcon: "alike" | "label" | "history" | "heart" | "moment" | "scene" | "person" | "tag" | "studio" | "collection" | "search" | "chart" | "plus" | "minus" | "versus";
         ScreenMore: {
             /** @example main.0 */
             block: string;
@@ -8194,7 +8560,7 @@ export interface components {
          * @description What kind of page it is. A client decides how that looks on its screen
          * @enum {string}
          */
-        ScreenShape: "read" | "explore" | "review";
+        ScreenShape: "read" | "explore" | "review" | "compare";
         ScreenThing: {
             /**
              * Format: double
@@ -8336,6 +8702,33 @@ export interface components {
             /** Format: int64 */
             used_at: number;
         };
+        SetRating: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description What it was when it was shown. If it isn't that any more, nothing is changed
+             */
+            now?: number | null;
+            /** Format: int64 */
+            rating: number;
+        };
+        /**
+         * @example {
+         *       "changes": [
+         *         {
+         *           "id": 1,
+         *           "now": null,
+         *           "rating": 100
+         *         }
+         *       ],
+         *       "kind": "performer"
+         *     }
+         */
+        SetRatings: {
+            changes: components["schemas"]["SetRating"][];
+            kind: components["schemas"]["PickKind"];
+        };
         SetUp: {
             /** @description From the link the server printed when it started */
             code: string;
@@ -8455,6 +8848,22 @@ export interface components {
             hard?: boolean;
             id: string;
             name: string;
+        };
+        /**
+         * @example {
+         *       "kind": "performer",
+         *       "pairs": [
+         *         [
+         *           1,
+         *           2
+         *         ]
+         *       ]
+         *     }
+         */
+        ShowPairs: {
+            kind: components["schemas"]["PickKind"];
+            /** @description The ids of the left and the right one, up to 20 */
+            pairs: number[][];
         };
         ShownPage: {
             /**
@@ -11801,6 +12210,204 @@ export interface operations {
             };
         };
     };
+    ladder: {
+        parameters: {
+            query: {
+                /** @description Whose ladder */
+                kind: components["schemas"]["PickKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ladder"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    follows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Follows"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    plan: {
+        parameters: {
+            query: {
+                /** @description Whose ladder */
+                kind: components["schemas"]["PickKind"];
+                /** @description Only those with this many picks or more; 1 if left out */
+                least?: number | null;
+                /** @description Also change ratings that weren't set from here */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadderRatings"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    rate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRatings"];
+            };
+        };
+        responses: {
+            /** @description Set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description One was changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    unrate: {
+        parameters: {
+            query: {
+                /** @description Whose ladder */
+                kind: components["schemas"]["PickKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingsBack"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    record: {
+        parameters: {
+            query: {
+                /** @description Whose ladder */
+                kind: components["schemas"]["PickKind"];
+                id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Met"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     page: {
         parameters: {
             query?: never;
@@ -11823,6 +12430,134 @@ export interface operations {
             };
             /** @description It isn't there */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    next: {
+        parameters: {
+            query: {
+                /** @description What to choose between */
+                kind: components["schemas"]["PickKind"];
+                /** @description At most this many, up to 20 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairsNext"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    from: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseFrom"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoicesFrom"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowPairs"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pair"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    later: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotNow"];
+            };
+        };
+        responses: {
+            /** @description Put off, or back */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
