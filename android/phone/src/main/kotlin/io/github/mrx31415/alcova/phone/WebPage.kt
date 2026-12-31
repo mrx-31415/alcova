@@ -145,9 +145,11 @@ private class Looks(val told: (String, String, Boolean) -> Unit) { @JavascriptIn
             jar.setCookie(origin, "alcova_session=${api.token ?: ""}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${if (api.token == null) 0 else 34_560_000}$end") { web.loadUrl(at) }
             onDispose { act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; (web.parent as? ViewGroup)?.removeView(web); web.destroy() }
         }
-        LifecycleEventEffect(Lifecycle.Event.ON_START) { web.onResume() }
-        // Paused by the page itself, which then also tells the server how far it was.
-        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { web.evaluateJavascript(PAUSE, null) }
+        // Paused by the page itself, which then also tells the server how far it was. Once out of sight that comes too late:
+        // the engine only holds the video then, and lets it go on behind the lock.
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { web.evaluateJavascript(PAUSE, null) }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { web.evaluateJavascript(PAUSE, null); web.onPause() }
+        LifecycleEventEffect(Lifecycle.Event.ON_START) { web.onResume(); if (a.locked) web.evaluateJavascript(PAUSE, null) }
         BackHandler { if (over != null) web.evaluateJavascript("document.exitFullscreen()", null) else web.evaluateJavascript(CLOSE) { if (it != "true") { if (web.canGoBack()) web.goBack() else act.moveTaskToBack(true) } } }
         LaunchedEffect(over != null) {
             val bars = WindowCompat.getInsetsController(act.window, act.window.decorView)
