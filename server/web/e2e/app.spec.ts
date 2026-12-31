@@ -1386,10 +1386,18 @@ test('a device that shows a code is signed in from the account page, and can be 
 test('every setting in the search is on its page', async ({ page }) => {
   test.slow(); await open(page)
   for (const s of PARTS.flatMap(p => p.sections)) for (const x of s.settings) {
-    if (x.sometimes || x.needs === 'portraits' || x.needs === 'lists') continue
+    if (x.sometimes || x.needs === 'portraits' || x.needs === 'lists' || x.needs === 'app') continue
     await page.goto(`/#/settings/${s.id}/${x.id}`)
     const row = page.locator('#s-' + x.id); await expect(row, `${s.id}/${x.id}`).toContainText(x.name, { ignoreCase: true }); await expect(row, `${s.id}/${x.id}`).toBeInViewport()
   }
+  // The phone app has a few of its own, and offers its pages a way to them.
+  await page.addInitScript(() => { Object.assign(window, { AlcovaApp: { own() { document.title = 'its own page' }, newer: () => '9.9.9' } }) }); await page.reload()
+  for (const x of PARTS.flatMap(p => p.sections).flatMap(s => s.settings).filter(x => x.needs === 'app')) {
+    await page.goto('/#/settings/system/' + x.id)
+    await expect(page.locator('#s-' + x.id)).toContainText(x.name); await expect(page.locator('#s-' + x.id)).toBeInViewport()
+  }
+  await expect(page.locator('#s-app-version')).toContainText('Version 9.9.9 of this app is out')
+  await page.locator('#s-app-version').getByRole('button', { name: 'Update' }).click(); await expect(page).toHaveTitle('its own page'); await noSideScroll(page)
 })
 
 test('a theme applies at once, is kept, and an unknown one falls back', async ({ page }) => {
