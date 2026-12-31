@@ -87,11 +87,11 @@ It is the shape `compare` of [interactive pages](plugin-screens.md#shapes). The 
 | | Computer | Phone | TV |
 |---|---|---|---|
 | Pick | Click, or left and right arrow | Tap | Left and right, then OK |
-| The same | Button, or down arrow | Button | Button below |
+| The same | Button, or down arrow | Button | Up |
 | Not now | Button, or S | Button | Button below |
 | Take back the last one | Button, or Z | Button | Button below |
 
-- Each side has the name, the picture and up to four scenes, two of them large under each other, or one on a phone. Performers and studios show scenes of their own, and a tag shows scenes that
+- Each side has the name, the picture and up to four scenes, two of them large under each other, one on a phone, or all four in the TV app. Performers and studios show scenes of their own, and a tag shows scenes that
   have it and not the other. For two from one scene, that scene shows first.
 - The next pair is loaded before it is needed. A pick is sent behind it, with a `request` of the client's, so that sending it again after
   a lost connection doesn't count twice.

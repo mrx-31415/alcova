@@ -24,6 +24,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
 import io.github.mrx31415.alcova.core.Api
@@ -42,7 +44,9 @@ import kotlinx.coroutines.delay
         cover?.let { AsyncImage(api.picture(it, 480), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (films.isEmpty()) LaunchedEffect(scenes, on) { while (on && scenes.size > 1) { delay(4000); at = (at + 1) % scenes.size } }
         else {
-            val player = remember { ExoPlayer.Builder(context).build().apply { volume = 0f; repeatMode = Player.REPEAT_MODE_ALL } }
+            val player = remember { 
+                // Several play beside each other, so each keeps little ready, and where the device has no decoder left it tries a slower one.
+                ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(3000, 8000, 250, 500).build()).build().apply { volume = 0f; repeatMode = Player.REPEAT_MODE_ALL } }
             DisposableEffect(player) { onDispose { player.release() } }
             DisposableEffect(player, scenes) {
                 val l = object : Player.Listener {
