@@ -17,8 +17,9 @@ same field, nothing is overwritten: the person chooses. Nothing writes to Stash 
 |---|---|---|
 | Done | Browse, filter, play and repair a library, copy it from Stash and keep both in sync, and add plugins such as Auto Seek | In 0.3.0 |
 | Now | Find details from the page itself, see which files can't be read, leave Stash for good, and run plugins on a Windows or Mac computer | The first two have issues. Leaving is being tried. Workers for Windows and Mac are in beta |
+| Next | Use Alcova from an app of its own on Android TV, then on an Android phone | Apps can sign in, a TV with a code. The apps are being built |
 | Next | Get recommendations as in Curator, with matchups and Expand | The places for plugins are there. A new server now walks you through setting it up |
-| Later | Find scenes by a picture, use dedicated phone and TV apps, and install plugins by others | Search by picture works for programs, without a page. Others' plugins wait for confinement |
+| Later | Find scenes by a picture, and install plugins by others | Search by picture works for programs, without a page. Others' plugins wait for confinement |
 
 Performance and release quality apply throughout. Start measurements before changing loading or card layout.
 Do not block unrelated work on an experiment. A negative result with measurements closes the experiment.
@@ -64,7 +65,7 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [X13](https://github.com/mrx-31415/alcova/issues/121), [X14](https://github.com/mrx-31415/alcova/issues/122) | One-line setup, delivery of plugins and updates work on Linux. [Workers](v1/workers.md) says what is left of each stage |
 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement, memory caps, and trying the beta for Windows and Mac. Starting with the computer (Linux) and waking are in |
 | **Clients and reviewing** | |
-| [X8](https://github.com/mrx-31415/alcova/issues/44), [X9](https://github.com/mrx-31415/alcova/issues/45) | Phone and TV apps. The web app has to fall short of something specific first |
+| [X8](https://github.com/mrx-31415/alcova/issues/44), [X9](https://github.com/mrx-31415/alcova/issues/45) | Phone and TV apps for Android, the TV first. They share sign-in, data and playback. Editing and administration stay in the web app |
 | [E1](https://github.com/mrx-31415/alcova/issues/84) | What to look for at each stop of the review tour |
 | [X6](https://github.com/mrx-31415/alcova/issues/42) | Parked: release discovery |
 
@@ -145,5 +146,4 @@ Only Build and an explicitly released Gated package authorize planned product ch
 - Select a plugin trust model before others' plugins are listed.
 - Say what a page to search by picture is for.
 - Decide on keeping watched parts (U6) separately, and on a speed check that runs by itself (P6).
-- Decide on native client ownership after the device trials.
 - Choose an enforceable merge policy or accept documented manual checks.

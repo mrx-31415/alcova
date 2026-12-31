@@ -13,6 +13,7 @@ mod log;
 mod doubles;
 mod performers;
 mod pages;
+mod pairing;
 mod people_find;
 mod runs;
 mod filters;

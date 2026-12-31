@@ -34,6 +34,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'name', name: 'Name', words: 'username rename' },
       { id: 'password', name: 'Password', words: 'change choose old new security sign in login' },
       { id: 'devices', name: 'Signed-in devices', words: 'my devices sessions sign out phone computer tv log out' },
+      { id: 'pair', name: 'Sign in a device', words: 'tv app code pair pairing link connect phone television qr' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
     ] },
     { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', settings: [

@@ -58,6 +58,8 @@ pub struct App {
     pub sign_in: AtomicBool,
     pub setup: Mutex<Option<String>>,
     pub guesses: auth::Guesses,
+    /// Devices that show a code to sign in with.
+    pub pairings: crate::pairing::Pairings,
     pub passwords: Semaphore,
     pub tickets: Mutex<HashMap<String, Ticket>>,
     pub plays: Mutex<HashMap<(i64, i64), Play>>,
@@ -111,7 +113,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
+            passwords: Semaphore::new(2), pairings: Default::default(), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
         crate::stash_pictures::changed(&app)?;
         Ok(app)
     }

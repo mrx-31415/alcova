@@ -1362,6 +1362,27 @@ test('settings are searched with the keys alone', async ({ page }) => {
   await expect(page.locator('#s-password input').first()).toBeFocused()
 })
 
+test('a device that shows a code is signed in from the account page, and can be signed out there', async ({ page, request, baseURL }) => {
+  const name = 'TV ' + test.info().project.name + Date.now() % 1e6, ask = async (path: string, data: object) => (await request.post(`${baseURL}/api/v1${path}`, { data, headers: { origin: baseURL! } })).json()
+  const made = await ask('/pairings', { device: name })
+  await page.goto('/#/settings/account/pair'); const row = page.locator('#s-pair'), code = page.getByLabel('Code on the device')
+  await expect(code).toBeFocused(); await code.fill('AAA'); await page.keyboard.press('Enter')
+  await expect(row.getByRole('alert')).toContainText('No device shows this code')
+  // Nothing is signed in by typing the code alone, or by following the device's link.
+  await code.fill(made.code.slice(0, 3).toLowerCase() + ' ' + made.code.slice(3)); await row.getByRole('button', { name: 'Next' }).click()
+  await expect(row).toContainText(name + ' wants to sign in'); await noSideScroll(page)
+  await row.getByRole('button', { name: 'Cancel' }).click(); await expect(code).toHaveValue('')
+  await page.goto(made.link.slice(1)); await expect(row).toContainText(name + ' wants to sign in')
+  expect((await ask('/pairings/claim', { secret: made.secret })).token).toBeNull()
+  await row.getByRole('button', { name: 'Sign in ' + name }).click()
+  await expect(row.getByRole('status')).toContainText(name + ' is signed in as')
+  const { token } = await ask('/pairings/claim', { secret: made.secret }), me = () => page.evaluate(async t => (await fetch('/api/v1/me', { credentials: 'omit', headers: { authorization: 'Bearer ' + t } })).status, token)
+  expect(await me()).toBe(200)
+  await page.reload(); const line = page.locator('#s-devices .lines > div').filter({ hasText: name })
+  await line.getByRole('button', { name: 'Sign out' }).click(); await expect(line).toHaveCount(0)
+  expect(await me()).toBe(401)
+})
+
 test('every setting in the search is on its page', async ({ page }) => {
   test.slow(); await open(page)
   for (const s of PARTS.flatMap(p => p.sections)) for (const x of s.settings) {

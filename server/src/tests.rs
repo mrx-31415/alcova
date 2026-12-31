@@ -522,6 +522,7 @@ impl Client<'_> {
 const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/tags/{id}/look-up", "/tags/X/look-up", "{}"),
     ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
+    ("post", "/sessions/app", "", r#"{"name":"x","password":"y","device":"TV"}"#), ("post", "/pairings", "", r#"{"device":"TV"}"#), ("post", "/pairings/claim", "", r#"{"secret":"none"}"#), ("get", "/pairings/{code}", "/pairings/none", ""), ("post", "/pairings/{code}/confirm", "/pairings/none/confirm", ""),
     ("put", "/me/for-you", "", r#"{"on":false}"#), ("get", "/me/for-you", "", ""), ("get", "/me/pages/{plugin}/{page}", "/me/pages/lister/none", ""), ("post", "/screens/{plugin}/{screen}/query", "/screens/none/none/query", "{}"), ("post", "/screens/{plugin}/{screen}/learn", "/screens/none/none/learn", r#"{"run":1}"#), ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
@@ -822,14 +823,14 @@ async fn strangers_get_nothing() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 20);
     // A worker machine joins with the one-time code of its setup line, before it has a key.
-    let open = ["get /status", "post /setup", "post /sessions", "get /media/{ticket}", "get /work/join/{code}", "post /work/join"];
+    let open = ["get /status", "post /setup", "post /sessions", "post /sessions/app", "post /pairings", "post /pairings/claim", "get /media/{ticket}", "get /work/join/{code}", "post /work/join"];
     for c in CALLS {
         let (path, body) = call(c, 1);
         let m = c.0.to_uppercase();
         let r = Client::new(&a).ask(&m, &path, body.clone()).await;
         if !open.contains(&format!("{} {}", c.0, c.1).as_str()) { assert_eq!((r.status, r.code().as_str()), (StatusCode::UNAUTHORIZED, "sign_in"), "{m} {path}"); }
         let wrong = Client { key: Some("alc_wrong".into()), ..Client::new(&a) }.ask(&m, &path, body).await;
-        assert!(!wrong.status.is_success() || c.1 == "/status", "{m} {path} with a wrong key");
+        assert!(!wrong.status.is_success() || ["/status", "/pairings"].contains(&c.1), "{m} {path} with a wrong key");
         assert!(!String::from_utf8_lossy(&r.body).contains("hidden"));
     }
 }
@@ -1006,6 +1007,55 @@ async fn keys_sessions_and_other_websites() {
     assert_eq!(one.ask("GET", "/me", None).await.status, 401);
     assert_eq!(Client::new(&a).raw("GET", &url, None, &[]).await.status, 404);
     for i in 0..7 { let r = Client::new(&a).ask("POST", "/sessions", Some(json!({"name": "One", "password": "guess"}))).await; assert_eq!(r.code(), if i < 5 { "wrong_password" } else { "wait" }); }
+}
+
+#[tokio::test]
+async fn apps_sign_in_with_a_password_or_a_code() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let (one, two, app) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "two").await, Client::new(&a));
+    let with = |token: &Value| Client { key: Some(token.as_str().unwrap().into()), ..Client::new(&a) };
+    // An app has no website it comes from. Another website does, and stays out.
+    let (phone, tv) = (json!({"name": "One", "password": "password 1", "device": "Phone"}), json!({"device": " Living room TV "}));
+    for (p, b) in [("/sessions/app", &phone), ("/pairings", &tv), ("/pairings/claim", &json!({"secret": "x"}))] {
+        for origin in ["http://evil.example", "null"] { assert_eq!(app.raw("POST", &format!("/api/v1{p}"), Some(b.clone()), &[("origin", origin)]).await.code(), "forbidden", "{p} {origin}"); }
+        assert_ne!(app.raw("POST", &format!("/api/v1{p}"), Some(b.clone()), &[("origin", "")]).await.code(), "forbidden", "{p}");
+    }
+    assert_eq!(app.raw("POST", "/api/v1/sessions", Some(json!({"name": "One", "password": "password 1"})), &[("origin", "")]).await.code(), "forbidden", "a cookie is only for our own pages");
+    // With a password.
+    let r = app.ask("POST", "/sessions/app", Some(phone)).await;
+    assert!(r.cookie.is_none());
+    let phone = with(&r.json()["token"]);
+    assert_eq!(phone.ask("PUT", "/me/ratings/scene/1", Some(json!({"rating": 80}))).await.status, 204);
+    assert_eq!(app.ask("POST", "/sessions/app", Some(json!({"name": "One", "password": "no", "device": "x"}))).await.code(), "wrong_password");
+    for device in ["", " ", "a\nb", &"x".repeat(61)] { assert_eq!(app.ask("POST", "/pairings", Some(json!({"device": device}))).await.json()["error"]["field"], "device", "{device:?}"); }
+    // With a code: nothing until someone confirms it, and then a token, once.
+    let made = app.ask("POST", "/pairings", Some(tv)).await.json();
+    let (code, secret) = (made["code"].as_str().unwrap(), json!({"secret": made["secret"]}));
+    assert_eq!((made["expires_in"].as_i64(), made["link"].as_str().unwrap().ends_with(code)), (Some(600), true));
+    assert_eq!(app.ask("POST", "/pairings/claim", Some(secret.clone())).await.json(), json!({"token": null}));
+    let typed = format!("{}-{}", code[..3].to_lowercase(), &code[3..]);
+    assert_eq!(two.ask("GET", &format!("/pairings/{typed}"), None).await.json()["device"], "Living room TV");
+    let edit = one.ask("POST", "/me/keys", Some(json!({"name": "e", "scope": "edit"}))).await.json();
+    assert_eq!(with(&edit["key"]).ask("POST", &format!("/pairings/{code}/confirm"), None).await.code(), "forbidden", "a key can't hand out more than it has");
+    assert_eq!(two.ask("POST", &format!("/pairings/{typed}/confirm"), None).await.status, 204);
+    assert_eq!(one.ask("POST", &format!("/pairings/{code}/confirm"), None).await.status, 404, "nobody else can take it over");
+    let tv = with(&app.ask("POST", "/pairings/claim", Some(secret.clone())).await.json()["token"]);
+    assert_eq!(app.ask("POST", "/pairings/claim", Some(secret)).await.status, 404);
+    assert_eq!(tv.ask("GET", "/me", None).await.json()["id"], 2);
+    assert_eq!(tv.ask("GET", "/scenes/5", None).await.status, 404, "it sees what that person sees");
+    // It is a device like any other, and what it plays ends with it.
+    let list = two.ask("GET", "/sessions", None).await.json();
+    let row = list.as_array().unwrap().iter().find(|s| s["device"] == "Living room TV").unwrap().clone();
+    let url = tv.ask("POST", "/scenes/1/playback", Some(json!({}))).await.json()["url"].as_str().unwrap().to_string();
+    assert_eq!(app.raw("GET", &url, None, &[]).await.status, 200);
+    assert_eq!(two.ask("DELETE", &format!("/sessions/{}", row["id"].as_str().unwrap()), None).await.status, 204);
+    assert_eq!((tv.ask("GET", "/me", None).await.status.as_u16(), app.raw("GET", &url, None, &[]).await.status.as_u16()), (401, 404));
+    assert_eq!(phone.ask("DELETE", "/sessions/current", None).await.status, 204);
+    assert_eq!(phone.ask("GET", "/me", None).await.status, 401);
+    // The browser's own secret isn't a key, so it can't be used as one if it leaks.
+    let cookie = json!(one.cookie.as_ref().unwrap().split_once('=').unwrap().1);
+    assert_eq!(with(&cookie).ask("GET", "/me", None).await.status, 401);
 }
 
 #[tokio::test]
