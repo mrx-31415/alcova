@@ -16,7 +16,7 @@ use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, oneshot};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -102,18 +102,30 @@ pub fn named(file: Option<&str>, serve: Option<&str>, asked: bool) -> Result<(),
         _ => Err("Only a plugin that adds an api has api and serve".into()),
     }
 }
+/// What was in a file of requests, and the requests in it.
+type Known = (String, Arc<Requests>);
+/// The files that made sense. This is asked several times with every question to a plugin, and to check a long file takes longer
+/// than most answers. What the file says now is compared each time, so nobody gets what it said before.
+static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Known>>> = LazyLock::new(Default::default);
+
 /// The requests a plugin describes, or what is wrong with them.
-pub fn read(folder: &std::path::Path, m: &Manifest) -> Result<Requests, String> {
-    let Some(f) = &m.api else { return Ok(Requests::new()) };
-    let one = || -> Result<Requests> {
+pub fn read(folder: &std::path::Path, m: &Manifest) -> Result<Arc<Requests>, String> {
+    let Some(f) = &m.api else { return Ok(Arc::default()) };
+    let one = || -> Result<Arc<Requests>> {
         let path = folder.join(f);
         ensure!(std::fs::metadata(&path).context("It isn't there")?.len() <= MOST_FILE, "It is larger than {} KB", MOST_FILE >> 10);
-        let all: Requests = serde_json::from_str(&std::fs::read_to_string(&path).context("It can't be read")?)?;
+        let text = std::fs::read_to_string(&path).context("It can't be read")?;
+        if let Some((_, all)) = KNOWN.lock().unwrap().get(&path).filter(|k| k.0 == text) { return Ok(all.clone()) }
+        let all: Requests = serde_json::from_str(&text)?;
         ensure!((1..=MOST).contains(&all.len()), "It must have 1 to {MOST} requests");
         for (n, r) in &all {
             ensure!(plugins::id_fits(n), "The name {n} must be 1 to 40 lowercase letters, digits and dashes");
             r.check().map_err(|e| anyhow::anyhow!("{n}: {e}"))?;
         }
+        let all = Arc::new(all);
+        let mut known = KNOWN.lock().unwrap();
+        known.retain(|p, _| p.exists());
+        known.insert(path, (text, all.clone()));
         Ok(all)
     };
     one().map_err(|e| format!("Its requests in {f}: {e:#}"))
@@ -461,7 +473,7 @@ pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Valu
     let (b, w, p, n) = (a.clone(), who.clone(), id.clone(), name.clone());
     let (m, request, input, person) = blocking(move || {
         let Some(m) = on(&b, &p)? else { return Err(Problem::not_found().into()) };
-        let Some(r) = read(&plugins::folder(&b, &p), &m).unwrap_or_default().remove(&n) else { return Err(Problem::not_found().into()) };
+        let Some(r) = read(&plugins::folder(&b, &p), &m).unwrap_or_default().get(&n).cloned() else { return Err(Problem::not_found().into()) };
         if !r.may(&w) { return Err(Problem::forbidden(if r.reads || w.scope >= Scope::Edit { "This isn't for you to ask" } else { "This key can only read" }).into()) }
         let mut input = input;
         if input.to_string().len() > MOST_BYTES { return Err(Problem::new(StatusCode::PAYLOAD_TOO_LARGE, "invalid", "That is more than 1 MB").into()) }
@@ -517,7 +529,7 @@ pub fn describe(a: &App, who: &Who, all: &mut Value) -> Result<()> {
     for (id, m) in plugins::sync(a)? {
         let Ok(m) = m else { continue };
         if m.api.is_none() || !plugins::adds(a, &id, KIND)? { continue }
-        for (name, r) in read(&plugins::folder(a, &id), &m).unwrap_or_default() {
+        for (name, r) in read(&plugins::folder(a, &id), &m).unwrap_or_default().iter() {
             if !r.may(who) { continue }
             let answer = |d: &str, s: Value| json!({"description": d, "content": {"application/json": {"schema": s}}});
             let mut op = json!({"tags": [m.name], "summary": r.summary, "operationId": format!("{id}.{name}"), "requestBody": {"required": true, "content": {"application/json": {"schema": strict(&r.r#in)}}},

@@ -181,6 +181,26 @@ fn requests_that_make_no_sense_are_refused_with_a_reason() {
     assert!(read(with(deep)).unwrap_err().contains("too deep"));
     assert!(read(with(json!({"type": ["string", "null"], "maxLength": 5, "enum": ["a", null], "description": "V", "example": "a"}))).is_ok());
 }
+#[test]
+fn a_file_of_requests_is_checked_once_and_again_when_it_says_something_else() {
+    let t = tempfile::tempdir().unwrap();
+    let m = plugins::parse_manifest("manifest = 1\nid = \"p\"\nname = \"P\"\nversion = \"1\"\nprotocol = 1\nreads = []\nadds = [\"api\"]\napi = \"a.json\"\nserve = \"s\"").unwrap();
+    let (file, read) = (t.path().join("a.json"), || plugin_api::read(t.path(), &m));
+    let says = |name: &str| std::fs::write(&file, json!({name: {"summary": "X", "for": "everyone"}}).to_string()).unwrap();
+    says("one");
+    let first = read().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &read().unwrap()), "the same file was checked again");
+    // As long as before and saved in the same moment, so neither its size nor its time tells.
+    let at = std::fs::metadata(&file).unwrap().modified().unwrap();
+    says("two");
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+    assert_eq!(read().unwrap().keys().collect::<Vec<_>>(), ["two"]);
+    std::fs::write(&file, "{").unwrap();
+    assert!(read().is_err());
+    says("two"); assert!(read().is_ok());
+    std::fs::remove_file(&file).unwrap();
+    assert!(read().unwrap_err().contains("isn't there"));
+}
 
 /// The example, as someone would write it.
 #[cfg(unix)]
