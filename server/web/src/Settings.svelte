@@ -22,6 +22,7 @@
   import Plugins from './Plugins.svelte'
   import Tabs from './Tabs.svelte'
   import { allowed, findSettings, PARTS } from './lib/settings'
+  import { phoneApp } from './lib/phone-app'
   import { learnPlugins, plugged } from './lib/plugged.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { startTour } from './ReviewTour.svelte'
@@ -105,11 +106,13 @@
 <svelte:window onpointermove={e => (mouse = { x: e.clientX, y: e.clientY })} />
 {#snippet flip(id: string, label: string, help: string, on: boolean, set: (v: boolean) => void)}<div class="set1" id="s-{id}"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => set(!on)}><i></i></button></div>{/snippet}
 {#snippet pick(id: string, label: string, opts: string[][], now: string, set: (v: string) => void, from?: Schemas['Maker'])}<div class="set1" id="s-{id}" class:tall={opts.length > 2} class:plugged={from}><div><h3>{label}{#if from}{#if app.me?.administrator}<a class="by" href="#/settings/plugins" title="Made by the {from.name} plugin"><Icon name="plug" />{from.name}</a>{:else}<small class="by" title="Made by the {from.name} plugin"><Icon name="plug" />{from.name}</small>{/if}{/if}</h3></div><div class="seg" role="group" aria-label={label}>{#each opts as [v, t] (v)}<button aria-pressed={v === now} onclick={() => set(v)}>{t}</button>{/each}</div></div>{/snippet}
+{#snippet ofApp()}{@const newer = phoneApp?.newer?.()}{#if newer}<div class="set1" id="s-app-version"><div><h3>Version {newer} of this app is out</h3><p>Android asks before it is installed.</p></div><button class="do" onclick={() => phoneApp?.own()}>Update</button></div>{/if}<div class="set1" id="s-lock"><div><h3>Lock this app</h3><p>Only on this device. A code or a pattern, asked for whenever Alcova is opened.</p></div><button class="do" onclick={() => phoneApp?.own()}>Set up</button></div>
+  <div class="set1" id="s-which-server"><div><h3>Server</h3><p>This app uses {location.host}.</p></div><button class="do" onclick={() => phoneApp?.own()}>Change</button></div>{/snippet}
 <div class="settings" class:in={!!app.path[1]} class:finding>
   <div class="head">{#if app.path[1]}<a class="sback" href="#/settings" aria-label="All settings"><Icon name="back" /></a>{/if}<h1>Settings</h1></div>
   <nav class="snav" aria-label="Settings" bind:this={menu}>
     {#if typed.trim()}{#if hits.length}<div class="hits">{#each hits as h (h.key)}<a href={h.href} aria-current={h.key === app.path.slice(1).join('/') ? 'page' : undefined} onclick={() => { if (location.hash === h.href && app.path[2]) again(app.path[2]) }}><span>{h.name}<small>{h.under}</small></span></a>{/each}</div>{:else}<p class="none" role="status">Nothing found for “{typed.trim()}”.</p>{/if}
-    {:else}{#each shown as p (p.name)}<div><h4>{p.name}</h4>{#each p.sections as s (s.id)}<a href="#/settings/{s.id}" aria-current={s.id === here ? 'page' : undefined}><Icon name={s.icon} /><span>{s.name}<small class="holds">{s.about}</small></span></a>{/each}</div>{/each}{/if}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a>{#if app.me?.administrator}<br /><a href="#/settings/review-tour">Review tour</a>{/if}</p></nav>
+    {:else}{#each shown as p (p.name)}<div><h4>{p.name}</h4>{#each p.sections as s (s.id)}<a href="#/settings/{s.id}" aria-current={s.id === here ? 'page' : undefined}><Icon name={s.icon} /><span>{s.name}<small class="holds">{s.id === 'system' && phoneApp ? (app.me?.administrator ? 'Signing in, lock, config file, log' : 'Lock and server') : s.about}</small></span></a>{/each}</div>{/each}{/if}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a>{#if app.me?.administrator}<br /><a href="#/settings/review-tour">Review tour</a>{/if}</p></nav>
   <div class="sbody" bind:this={body}><section>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
     {#if here === 'look' && app.path[2] === 'themes'}<SharedThemes />
@@ -150,6 +153,7 @@
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />
     {:else if here === 'system' && app.me?.administrator}<h2>System</h2><p class="scope">For everyone on this server</p>
       <Tabs tabs={[{ key: 'access', name: 'Signing in' }, { key: 'config', name: 'Config file' }, { key: 'log', name: 'Log' }]} at={tab} go={k => (location.hash = '#/settings/system' + (k === 'access' ? '' : '/' + k))} label="System" />
-      <div class="stab" id="part-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">{#if tab === 'config'}<ConfigFile />{:else if tab === 'log'}<Log />{:else}<div class="sets">{@render flip('ask', 'Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}</div>{/if}</div>{/if}
+      <div class="stab" id="part-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">{#if tab === 'config'}<ConfigFile />{:else if tab === 'log'}<Log />{:else}<div class="sets">{@render flip('ask', 'Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}{#if phoneApp}{@render ofApp()}{/if}</div>{/if}</div>
+    {:else if here === 'system' && phoneApp}<h2>System</h2><p class="scope">Only on this device</p><div class="sets">{@render ofApp()}</div>{/if}
   </section></div>
 </div>

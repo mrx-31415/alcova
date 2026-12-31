@@ -1,5 +1,6 @@
 package io.github.mrx31415.alcova.tv
 
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,11 +20,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,13 +34,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -52,25 +51,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import io.github.mrx31415.alcova.core.Api
-import io.github.mrx31415.alcova.core.Claim
-import io.github.mrx31415.alcova.core.Claimed
-import io.github.mrx31415.alcova.core.Found
-import io.github.mrx31415.alcova.core.Nearby
-import io.github.mrx31415.alcova.core.PairDevice
-import io.github.mrx31415.alcova.core.Paired
-import io.github.mrx31415.alcova.core.Problem
-import io.github.mrx31415.alcova.core.say
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import io.github.mrx31415.alcova.core.Looking
+import io.github.mrx31415.alcova.core.can
+import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Ink
+import io.github.mrx31415.alcova.shared.Page
+import io.github.mrx31415.alcova.shared.R
+import io.github.mrx31415.alcova.shared.Round
+import io.github.mrx31415.alcova.shared.Tight
+import io.github.mrx31415.alcova.shared.archivo
+import io.github.mrx31415.alcova.shared.rememberPairing
+import io.github.mrx31415.alcova.shared.rememberServers
+import io.github.mrx31415.alcova.shared.round
 
 @Composable fun Field(value: String, change: (String) -> Unit, hint: String, done: () -> Unit, modifier: Modifier = Modifier, type: KeyboardType = KeyboardType.Text, action: ImeAction = ImeAction.Done) {
     var focused by remember { mutableStateOf(false) }
@@ -80,29 +79,18 @@ import kotlinx.coroutines.withContext
         val to = when (e.key) { Key.DirectionDown -> FocusDirection.Down; Key.DirectionUp -> FocusDirection.Up; else -> null }
         if (to != null && e.type == KeyEventType.KeyDown) focus.moveFocus(to)
         to != null
-    }, singleLine = true, textStyle = TextStyle(Ink.text, 18.sp), cursorBrush = SolidColor(Ink.accent), keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = action, autoCorrectEnabled = false), keyboardActions = KeyboardActions { done() }) { inner ->
-        Box(Modifier.clip(Round).background(Ink.up).border(2.dp, if (focused) Ink.accent else Color.Transparent, Round).padding(horizontal = 18.dp, vertical = 12.dp)) { if (value.isEmpty()) Dim(hint); inner() }
+    }, singleLine = true, textStyle = TextStyle(Ink.text, 17.sp, fontFamily = archivo()), cursorBrush = SolidColor(Ink.accent), keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = action, autoCorrectEnabled = false), keyboardActions = KeyboardActions { done() }) { inner ->
+        Box(Modifier.clip(round(20)).background(Ink.up).border(2.dp, if (focused) Ink.accent else Color.Transparent, round(20)).padding(horizontal = 18.dp, vertical = 12.dp)) { if (value.isEmpty()) Dim(hint); inner() }
     }
 }
 
-@Composable fun Logo() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painterResource(R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+@Composable fun Logo(size: Int = 34) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((size * .28f).dp)) { Image(painterResource(R.drawable.arch), null, Modifier.size(size.dp), colorFilter = ColorFilter.tint(Ink.accent)); Text("Alcova", style = Tight.copy(letterSpacing = 0.em), fontSize = (size * .86f).sp) }
 
 /** Lists the servers at home. Typing an address is for when there is none, or it is elsewhere. */
 @Composable fun AddressPage(before: String, problem: String?, connect: (String) -> Unit) {
     var typing by rememberSaveable { mutableStateOf(problem != null) }
     var typed by rememberSaveable { mutableStateOf(before) }
-    val found = remember { mutableStateListOf<Found>() }
-    var looking by remember { mutableStateOf(true) }
-    var round by remember { mutableIntStateOf(0) }
-    val context = LocalContext.current
-    LaunchedEffect(round) {
-        looking = true; found.clear()
-        // The same one may come both ways. The one that told its name is worth more.
-        fun add(f: Found) { val i = found.indexOfFirst { it.at == f.at }; if (i < 0) found += f else if (f.name != null) found[i] = f }
-        launch { Nearby.announced(context).collect(::add) }
-        launch { delay(3000); looking = false }
-        Nearby.asked { withContext(Dispatchers.Main) { add(it) } }
-    }
+    val s = rememberServers(); val found = s.found; val looking = s.looking
     BackHandler(typing) { typing = false }
     // At the top, as the keyboard covers the lower half.
     Column(Modifier.fillMaxSize().padding(Edge), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
@@ -117,7 +105,7 @@ import kotlinx.coroutines.withContext
             Dim(if (found.isEmpty() && !looking) "Is it running, and is this device on the same network? You can also type its address." else "On the network this device is on")
             // The first one takes the focus: with one server, OK is all it needs.
             for ((n, f) in found.withIndex()) key(f.at) { val at = Api.origin(f.at).substringAfter("://"); Press(f.name?.let { "$it  ·  $at" } ?: at, { connect(f.at.toString()) }, Modifier.testTag("found").remembered(remember { Page.Main() }, "found", n == 0), strong = true) }
-            Press(if (looking) "Looking…" else "Look again", { if (!looking) round++ }, Modifier.remembered(remember { Page.Main() }, "again", true))
+            Press(if (looking) "Looking…" else "Look again", s::again, Modifier.remembered(remember { Page.Main() }, "again", true))
             Press("Type the address", { typing = true })
         }
     }
@@ -125,19 +113,7 @@ import kotlinx.coroutines.withContext
 
 /** Shows a code, and waits until someone confirmed it on their phone. */
 @Composable fun SignInPage(api: Api, device: String, token: (String) -> Unit, other: () -> Unit) {
-    var shown by remember { mutableStateOf<Paired?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(api) {
-        while (true) try {
-            val p = shown ?: api.post<PairDevice, Paired>("/pairings", PairDevice(device)).also { shown = it }
-            problem = null
-            delay(2000)
-            api.post<Claim, Claimed>("/pairings/claim", Claim(p.secret)).token?.let { token(it); return@LaunchedEffect }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            // Too old, or the server started again: another code takes its place.
-            if (e is Problem && e.status == 404) shown = null else { problem = say(e); delay(4000) }
-        }
-    }
+    val p = rememberPairing(api, device, token); val shown = p.shown; val problem = p.problem
     Row(Modifier.fillMaxSize().padding(Edge), Arrangement.spacedBy(56.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         Column(Modifier.widthIn(max = 460.dp), Arrangement.spacedBy(16.dp)) {
             Logo(); Heading("Sign in with your phone")

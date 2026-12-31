@@ -10,7 +10,7 @@ Alcova itself is under the [GNU Affero General Public License, version 3 or late
 | zlib | Zlib | https://zlib.net |
 | SQLite | Public domain | https://sqlite.org |
 | libwebp | BSD-3-Clause | https://chromium.googlesource.com/webm/libwebp |
-| Archivo, the font | [OFL-1.1](server/web/public/fonts/LICENSES.txt) | https://github.com/Omnibus-Type/Archivo |
+| Archivo, the font, also in the Android apps | [OFL-1.1](server/web/public/fonts/LICENSES.txt) | https://github.com/Omnibus-Type/Archivo |
 | Scalar, the API explorer | MIT | https://github.com/scalar/scalar |
 | Svelte | MIT | https://github.com/sveltejs/svelte |
 | Rust libraries | MIT, Apache-2.0 and similar | listed in `Cargo.lock` |

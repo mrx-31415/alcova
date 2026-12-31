@@ -54,7 +54,7 @@ reach() {
     cargo llvm-cov report -p alcova --ignore-filename-regex 'tests\.rs$' --fail-under-lines "$(cat scripts/coverage-floor)" )
 }
 # The apps for Android. On its own, as few changes touch them.
-android() { say "Apps for Android"; ( cd android && ./gradlew --console=plain --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q :core:testDebugUnitTest :tv:lintRelease :tv:assembleRelease ); }
+android() { say "Apps for Android"; ( cd android && ./gradlew --console=plain --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q :core:testDebugUnitTest :shared:lintRelease :tv:lintRelease :phone:lintRelease :tv:assembleRelease :phone:assembleRelease ); }
 
 case "${1:-}" in
   '') web; others; program; server; browsers; reach ;;

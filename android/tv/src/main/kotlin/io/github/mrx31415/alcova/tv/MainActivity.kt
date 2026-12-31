@@ -12,15 +12,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Door
+import io.github.mrx31415.alcova.shared.Page
+import io.github.mrx31415.alcova.shared.Tab
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -30,7 +37,7 @@ class MainActivity : ComponentActivity() {
         // Made here, as it puts on the chosen theme: while drawing would be too late for what is drawn already.
         val alcova = alcova
         setContent {
-            Look {
+            Look(alcova) {
                 Box(Modifier.fillMaxSize()) { App(alcova); alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } } }
             }
             // The list of apps used last shows a picture of each.
@@ -38,6 +45,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onStop() { super.onStop(); alcova.away() }
+    // Android says that it stopped some seconds later, and someone may be back by then.
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); alcova.away() }
 
     /** While a code is asked for no button reaches what lies under it. */
     @SuppressLint("RestrictedApi") // Android's own method for this. Only the library's copy in between is marked as internal.
@@ -74,6 +83,7 @@ class MainActivity : ComponentActivity() {
                         is Page.Main -> MainPage(a, d.api, p)
                         is Page.Scene -> ScenePage(a, d.api, p)
                         is Page.Some -> SomePage(a, d.api, p)
+                        is Page.Made -> MadePage(a, d.api, p)
                         is Page.Seen -> SeenPage(a, d.api, p)
                         is Page.Play -> PlayPage(a, d.api, p, { a.asking == null }) { a.back() }
                     }

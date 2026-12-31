@@ -33,11 +33,7 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
-    implementation(project(":core"))
-    implementation(libs.compose.foundation)
-    implementation(libs.activity)
+    implementation(project(":shared"))
     implementation(libs.tv)
-    implementation(libs.coil)
-    implementation(libs.coil.okhttp)
     implementation(libs.qr)
 }

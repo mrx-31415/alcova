@@ -1,9 +1,9 @@
 package io.github.mrx31415.alcova.core
 
 import android.content.Context
+import java.io.File
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.io.File
 
 /** Which server, and this device's token for it. In the app's private storage, which is left out of backups. */
 class Keep(context: Context) {
@@ -25,6 +25,8 @@ class Keep(context: Context) {
 
     /** The code that opens the app, not as it is but so that it can be recognised. */
     var lock: String? get() = p.getString("lock", null); set(v) { p.edit().apply { if (v == null) remove("lock") else putString("lock", v) }.apply() }
+    /** It is a pattern to draw, not a code to type. */
+    var pattern: Boolean get() = p.getBoolean("pattern", false); set(v) { p.edit().putBoolean("pattern", v).apply() }
     /** Wrong codes in a row, and until when no other is taken. Kept, or starting the app again would be a way around it. */
     var wrong: Int get() = p.getInt("wrong", 0); set(v) { p.edit().putInt("wrong", v).apply() }
     var waitUntil: Long get() = p.getLong("wait", 0); set(v) { p.edit().putLong("wait", v).apply() }

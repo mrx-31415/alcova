@@ -1,5 +1,6 @@
 package io.github.mrx31415.alcova.core
 
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -13,7 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 
 class CoreTest {
     private fun answer(body: String, code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
@@ -67,6 +67,7 @@ class CoreTest {
         l.need(16); assertEquals("The server can't be reached", l.problem)
         broken = false; l.need(16); assertNull(l.problem); assertEquals(24L, l[24]?.id)
         val n = asked.size; l.need(24); assertEquals("nothing past the end", n, asked.size)
+        asked.clear(); l.again(); assertEquals("the beginning and what was seen last", listOf(0, 20), asked.sorted()); assertEquals(3L, l[3]?.id)
     }
 
     @Test fun whatIsWatchedIsReported() {
@@ -77,8 +78,19 @@ class CoreTest {
         assertNull("a pause isn't watching", w.tick(60_000, true, 11.0))
         assertEquals(Watched(7, 12.0, 2.0, false), w.apply { tick(61_000, true, 12.0) }.report(12.0))
         assertNull(w.report(12.0))
+        assertEquals("moved while paused", Watched(7, 90.0, 0.0, false), w.report(90.0, true)); assertNull(w.report(90.4, true))
+        assertNull("only opened", Watching(7, 0.0).report(0.0, true))
         // A short look from the start doesn't lose where one was.
         val again = Watching(7, 300.0); again.tick(0, true, 0.0); again.tick(5_000, true, 5.0); assertNull(again.report(5.0))
+    }
+
+    @Test fun aPerformerInWords() {
+        assertEquals("16 Oct 2023", day("2023-10-16")); assertEquals("Oct 2023", day("2023-10")); assertEquals("2023", day("2023"))
+    }
+
+    @Test fun aPatternJoinsWhatLiesBetween() {
+        assertEquals("1", joined("", '1')); assertEquals("123", joined("1", '3')); assertEquals("159", joined("1", '9')); assertEquals("16", joined("1", '6'))
+        assertEquals("2513", joined("251", '3')); assertEquals("12", joined("12", '1'))
     }
 
     @Test fun serversAtHomeAreFound() = runBlocking {
@@ -115,9 +127,12 @@ class CoreTest {
     }
 
     @Test fun themesComeFromTheWebApp() {
+        assertEquals("fells", Theme.of(null).painting(false)); assertEquals("daybreak", Theme.of(null).painting(true)); assertEquals(1075, Theme.focus("fells")); assertNull(Theme.of("contrast").painting(false))
+        assertTrue("only one is drawn", Theme.all.count { it.painting(false) == null } == 2)
         assertEquals("aurora", Theme.of(null).id); assertEquals("aurora", Theme.of("gone").id)
         assertEquals(Theme.all.size, Theme.all.map { it.id }.toSet().size)
         assertEquals(0xff0b1222, Theme.of("aurora").dark.bg); assertEquals(10, Theme.of("aurora").corner)
+        assertEquals("half see-through ones too", 0xd9131d33, Theme.of("aurora").dark.glass); assertEquals(80, Theme.of("aurora").tight); assertEquals(.833f, Theme.of("aurora").round); assertTrue(Theme.of("neon").capitals && !Theme.of("aurora").capitals)
         assertEquals("written short there", 0xff000000, Theme.of("midnight").dark.bg); assertEquals(0xffffffff, Theme.of("aurora").light.panel)
         fun light(c: Long) = (c shr 16 and 255) + (c shr 8 and 255) + (c and 255)
         for (t in Theme.all) { assertTrue(t.id, light(t.dark.bg) < light(t.dark.text)); assertTrue(t.id, light(t.light.bg) > light(t.light.text)) }
@@ -172,6 +187,28 @@ class CoreTest {
         assertEquals("Waiting for 3 other scenes", f("""{"plugin":"P","looking":"waiting","ahead":3}"""))
         assertEquals("The machine that runs P is asleep or off, so this waits", f("""{"plugin":"P","looking":"waiting","held":"asleep"}"""))
         assertEquals("1 moment to add, in a browser", f("""{"plugin":"P","looking":"done","moments":[{"id":1,"seconds":2,"label":"x"}]}"""))
+    }
+
+    @Test fun aPageOfAPlugin() {
+        val p = json.decodeFromString<ShownPage>("""{"by":"P","at":1,"scenes":[{"id":7,"title":"A"}],"page":{"id":"i","name":"Insights","sections":[{"title":"One","blocks":[
+            {"block":"bars","unit":"share","series":["a","b"],"rows":[{"thing":{"kind":"performer","id":3,"name":"Ann"},"values":[0.5,0.25]}]},
+            {"block":"from-next-year","what":{"ever":[1]}},
+            {"block":"lines","unit":"count","points":["x","y"],"rows":[{"label":"L","values":[1,null]}]},
+            {"block":"scenes","scenes":[{"id":7,"note":"n"}]}]}]}}""")
+        val s = p.page.sections.single()
+        // What a newer server can do more leaves no hole, and spoils nothing.
+        assertEquals(4, s.blocks.size); assertEquals(3, s.known.size)
+        val bars = s.known[0] as Block.Bars; assertEquals("Ann", bars.rows[0].name); assertEquals("performers", bars.rows[0].thing!!.field); assertEquals(.5, bars.most, 0.0)
+        val lines = s.known[1] as Block.Lines; assertEquals("L", lines.rows[0].name); assertEquals(listOf(1.0, null), lines.rows[0].values)
+        assertEquals(1.0, Block.Bars(rows = emptyList()).most, 0.0)
+    }
+
+    @Test fun numbersAndReasonsInWords() {
+        assertEquals(listOf("50%", "2.5%", "0%"), listOf(.5, .025, 0.0).map(Measure.Share::say))
+        assertEquals("12,345", Measure.Count.say(12345.0)); assertEquals("1 Jan 1970", Measure.Date.say(0.0))
+        fun r(why: String, name: String) = Reason(why, Ref(1, name))
+        assertEquals("♥\uFE0E Ann, like Bob, Cay", listOf(r("favorite_performer", "Ann"), r("like_performer", "Bob"), r("tag", "Cay"), r("tag", "Dee")).say())
+        assertEquals("Like Bob", listOf(r("like_scene", "Bob")).say()); assertEquals(null, emptyList<Reason>().say())
     }
 
     @Test fun timesAndSteps() {

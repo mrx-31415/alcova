@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "alcova-android"
-include(":core", ":tv")
+include(":core", ":shared", ":tv", ":phone")

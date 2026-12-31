@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { Schemas } from './api'
 import { rows } from './plugins'
 import { findSettings, moved, named, PARTS, type Need } from './settings'
-const ALL: Need[] = ['administrator', 'portraits', 'lists', 'signing-in'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
+const ALL: Need[] = ['administrator', 'portraits', 'lists', 'signing-in', 'app'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
 const pages = Object.values(import.meta.glob('../*.svelte', { query: '?raw', import: 'default', eager: true })) as string[]
 const sections = PARTS.flatMap(p => p.sections)
 
@@ -45,6 +45,11 @@ describe('finding a setting', () => {
     expect(keys('moving portraits', [])).toEqual([])
     expect(keys('sign out', [])).not.toContain('account/sign-out')
     expect(keys('sign out')[0]).toBe('account/sign-out')
+    expect(keys('pattern lock')).toEqual(['system/lock'])
+    expect(keys('pattern lock', ['administrator'])).toEqual([])
+    // In the phone app everyone has the part of System that is about it.
+    expect(keys('pattern lock', ['app'])).toEqual(['system/lock'])
+    for (const q of ['config', 'log', 'ask for a password']) expect(keys(q, ['app']).filter(k => k.startsWith('system'))).toEqual([])
   })
 })
 

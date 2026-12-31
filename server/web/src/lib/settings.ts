@@ -1,8 +1,8 @@
 /** Every settings page and what is on it, for the menu and for finding one setting. A new setting gets a line here. */
-export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in'
+export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in' | 'app'
 /** `words` are its help, its choices and what else people call it. `id` is the row on the page: id="s-…". */
 export type Setting = { id: string; name: string; words: string; needs?: Need; /** Only on the page in some states, such as once a database has a key. */ sometimes?: true }
-export type Section = { id: string; name: string; icon: string; /** What is on it, in a few words */ about: string; words: string; needs?: Need; /** Not in the menu, which links to it elsewhere. */ unlisted?: true; settings: Setting[] }
+export type Section = { id: string; name: string; icon: string; /** What is on it, in a few words */ about: string; words: string; /** Any one of several is enough. */ needs?: Need | Need[]; /** Not in the menu, which links to it elsewhere. */ unlisted?: true; settings: Setting[] }
 export const PARTS: { name: string; sections: Section[] }[] = [
   { name: 'Yours', sections: [
     { id: 'look', name: 'Look', icon: 'mode', about: 'Colours, theme, cards and size', words: 'appearance style design display', settings: [
@@ -103,10 +103,12 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'vectors', name: 'Visual index', words: 'folder location vectors embeddings search by picture' },
       { id: 'archive', name: 'Copies of Stash', words: 'folder location database archive backup' },
     ] },
-    { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log', words: 'server', needs: 'administrator', settings: [
-      { id: 'ask', name: 'Ask for a password', words: 'signing in require sign in login security everyone' },
-      { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port' },
-      { id: 'log', name: 'Log', words: 'logs errors problems messages debug' },
+    { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log', words: 'server', needs: ['administrator', 'app'], settings: [
+      { id: 'ask', name: 'Ask for a password', words: 'signing in require sign in login security everyone', needs: 'administrator' },
+      { id: 'lock', name: 'Lock this app', words: 'code pin pattern private phone android', needs: 'app' },
+      { id: 'which-server', name: 'Server', words: 'address another other change phone android app', needs: 'app' },
+      { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port', needs: 'administrator' },
+      { id: 'log', name: 'Log', words: 'logs errors problems messages debug', needs: 'administrator' },
     ] },
     { id: 'review-tour', name: 'Review tour', icon: 'show', about: 'A walk through the main screens', words: 'guide walk through start', needs: 'administrator', unlisted: true, settings: [] },
   ] },
@@ -132,7 +134,7 @@ export function named<T extends { name: string; words?: string }>(typed: string,
   return !asked.length ? [] : all.map(x => { const own = asked.map(w => fits(w, x.name, x.words ?? '')); return { x, score: own.every(Boolean) ? own.reduce((a, b) => a + b, 0) : 0 } })
     .filter(f => f.score).sort((a, b) => b.score - a.score).map(f => f.x)
 }
-export const allowed = (x: { needs?: Need }, have: readonly Need[]) => !x.needs || have.includes(x.needs)
+export const allowed = (x: { needs?: Need | Need[] }, have: readonly Need[]) => !x.needs || [x.needs].flat().some(n => have.includes(n))
 /** A plugin that is here, with its settings. Their ids are those of the rows on the page. */
 export type Plugged = { id: string; name: string; words: string; settings: { id: string; name: string; words: string }[] }
 /** The settings with every typed word, best first. The section may supply some of the words, not all, or its name would list everything in it. */

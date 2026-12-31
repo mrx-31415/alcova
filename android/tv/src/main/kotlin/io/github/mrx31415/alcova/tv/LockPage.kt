@@ -16,11 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Asking
+import io.github.mrx31415.alcova.shared.Behind
+import io.github.mrx31415.alcova.shared.Ink
+import kotlinx.coroutines.flow.first
 
 /** What a button adds to a code. Null for one that has no part in it. */
 fun codeOf(key: Int): Char? = when (key) {
@@ -34,7 +38,8 @@ private fun sign(c: Char) = when (c) { 'U' -> "↑"; 'D' -> "↓"; 'L' -> "←";
 /** Lies over everything. It takes no focus: the buttons come from MainActivity. */
 @Composable fun LockPage(a: Alcova, asking: Asking, leave: () -> Unit) {
     BackHandler { if (!a.backInCode()) leave() }
-    Column(Modifier.fillMaxSize().background(Ink.bg).testTag("lock"), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    Box(Modifier.fillMaxSize().background(Ink.bg)) { Behind(a) }
+    Column(Modifier.fillMaxSize().testTag("lock"), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Logo()
         Heading(when { asking is Asking.Open -> "Press your code, then OK"; (asking as Asking.New).first == null -> "Choose a code"; else -> "Press it once more, then OK" })
         if (asking is Asking.New && asking.first == null) Dim("${io.github.mrx31415.alcova.core.Lock.SHORTEST} to ${io.github.mrx31415.alcova.core.Lock.LONGEST} arrows or digits, then OK. Such as up, up, left, down")

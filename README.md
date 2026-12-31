@@ -43,9 +43,10 @@ One app that adapts to what you hold. On a phone the menu sits by your thumb, an
 the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back.
 On an iPhone or iPad, [add it to the Home Screen](docs/guide.md#put-it-on-a-home-screen) and it opens like an app.
 
-Android TV has an app of its own from 0.5.0 on. Download `alcova-tv-….apk` from the [releases](https://github.com/mrx-31415/alcova/releases) and
-install it on the TV. It finds Alcova at home by itself, and you sign in with a code on your phone. Once a day it asks GitHub whether there is a newer
-version, which you can turn off in its settings. An app for Android phones is on the [roadmap](docs/roadmap.md#open-issues).
+Android TVs and Android phones have an app of their own from 0.5.0 on. Download `alcova-tv-….apk` or `alcova-phone-….apk` from the
+[releases](https://github.com/mrx-31415/alcova/releases) and install it. It finds Alcova at home by itself. You sign in with a code: on a TV with your phone, and
+on a phone in its browser. The phone app has everything the web app has, and can be locked with a code or a pattern. The TV app is for watching, made for a remote. Once a day they ask
+GitHub whether there is a newer version, which you can turn off.
 
 Several people can use it, each with their own ratings, favourites and history, and one switch makes the screen safe for work.
 
@@ -197,7 +198,7 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
-announce = false                         # not found by the TV app; it tells your network the computer's name and port if left out
+announce = false                         # not found by the apps; it tells your network the computer's name and port if left out
 timings = true                           # keeps how long requests take, to find what is slow; see below
 
 [folders]                                 # where the files Alcova makes are kept, if not in its own folder
