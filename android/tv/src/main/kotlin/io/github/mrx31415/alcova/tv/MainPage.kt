@@ -161,8 +161,8 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
 
 @Composable private fun Home(a: Alcova, api: Api, page: Page, open: (Card) -> Unit) {
   val list = rememberLazyListState(); val any = !a.unfinished.isNullOrEmpty()
-  // What comes in above would stay out of sight.
-  LaunchedEffect(any) { if (any && page.focus?.startsWith("new-") != true) list.scrollToItem(0) }
+  // What comes in above would stay out of sight. Someone further down, or coming back to there, stays.
+  LaunchedEffect(any) { if (any && listOf("new-", "row-").none { page.focus?.startsWith(it) == true }) list.scrollToItem(0) }
   LazyColumn(state = list, contentPadding = PaddingValues(bottom = Edge), verticalArrangement = Arrangement.spacedBy(26.dp)) {
     a.problem?.let { p -> item("problem") { Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$p.", color = Ink.bad); Press("Try again", a::refresh) } } }
     val on = a.unfinished.orEmpty()
@@ -170,6 +170,11 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     val new = a.newest
     if (new != null) item("new") { Shelf("Added last") {
         items(minOf(new.total ?: 5, new.query.limit), { it }) { i -> LaunchedEffect(i, new[i] != null) { a.ahead(new, i + 4..i + 9) }; SceneCard(api, new[i], Modifier.width(248.dp).remembered(page, "new-$i"), open) }
+    } }
+    // The row is part of the key, as a scene can be in several.
+    for (r in a.rows) item("row-${r.id}") { Shelf(r.name) {
+        itemsIndexed(r.scenes, { _, c -> c.id }) { i, c -> LaunchedEffect(i) { a.ahead(i + 4..i + 9) { r.scenes.getOrNull(it) } }; SceneCard(api, c, Modifier.width(248.dp).remembered(page, "row-${r.id}-${c.id}"), open) }
+        if (r.total > r.scenes.size) item("all") { Press("All %,d".format(r.total), { a.all(r) }, Modifier.padding(top = 48.dp).remembered(page, "row-${r.id}-all")) }
     } }
     if (new?.total == 0) item("none") { Dim("No scenes yet. Add folders with videos in Alcova's settings, in a browser.", Modifier.padding(horizontal = Edge)) }
   }

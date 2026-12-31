@@ -123,6 +123,11 @@ class CoreTest {
         for (t in Theme.all) { assertTrue(t.id, light(t.dark.bg) < light(t.dark.text)); assertTrue(t.id, light(t.light.bg) > light(t.light.text)) }
     }
 
+    @Test fun suggestionsBecomeAPage() {
+        val s = json.decodeFromString<Suggestions>("""{"total":3,"offset":1,"revision":7,"lane":"a","lanes":[{"id":"a","name":"Best bets","about":"","total":3}],"by":null,"items":[{"scene":{"id":4,"title":"x"},"reasons":[{"why":"new"}]}]}""")
+        assertEquals(3, s.page().total); assertEquals(1, s.page().offset); assertEquals(listOf(4L), s.page().items.map { it.id }); assertEquals("Best bets", s.lanes.single().name)
+    }
+
     @Test fun timesAndSteps() {
         assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
         assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)
