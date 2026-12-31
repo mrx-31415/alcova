@@ -188,12 +188,12 @@
     <section class="mline" aria-label="Library and settings">
       {#if app.me?.can_edit}<a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
       <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
-      <a href="#/settings/help" onclick={shut}><Icon name="help" /><span>Help</span></a>
     </section>
     <!-- What these change shows behind the menu, so it stays open. -->
     <div class="qset">
       <div class="seg" role="group" aria-label="Colours">{#each MODES as [k, name, title] (k)}<button aria-pressed={device.mode === k} {title} onclick={() => device.set('mode', k)}>{name}</button>{/each}</div>
       <button class="sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}>SFW</button>
+      <a href="#/settings/help" aria-label="Help" title="Help" onclick={shut}><Icon name="help" /></a>
     </div>
   </div>
   {#if tour.at >= 0}<Tour />{/if}

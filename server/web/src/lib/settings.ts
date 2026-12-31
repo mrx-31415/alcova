@@ -37,7 +37,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'pair', name: 'Sign in a device', words: 'tv app code pair pairing link connect phone television qr' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
     ] },
-    { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', settings: [
+    { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', unlisted: true, settings: [
       { id: 'tour', name: 'Quick tour', words: 'help guide start introduction look around where things are' },
       { id: 'pages', name: 'How pages work', words: 'help tutorial guide learn explain filters matching moments duplicates tidy tags background work stash move edit' },
       { id: 'guide', name: 'The guide', words: 'help manual documentation instructions steps' },

@@ -38,7 +38,7 @@
         way: [{ tap: () => (app.panel && !wide() ? seen('#side .top .x') : null), maybe: true }, { run: () => { app.panel = false; unfilter() } }, { tap: '#all,#dsearch' }, { tap: '#fq', type: text }] },
       { id: 'sfw', at: bar ? '#bar .sfwb' : '#menu .sfwb', live: true, title: 'Someone walking in?', ready: () => { app.finding = false; device.set('sfw', true) }, way: [{ tap: '#fx', maybe: true }, ...(bar ? [] : menuWay), { tap: () => (device.sfw ? null : seen(eye)), maybe: true }],
         says: 'SFW mode covers pictures and names at once, as it does now. Try it: press ' + (bar ? 'the eye to see them again.' + (points ? ' Alt S does the same.' : '') : 'SFW, here in the menu, to see them again.') },
-      { id: 'menu', at: '#menu .mline', way: [{ tap: () => (device.sfw !== sfwBefore ? seen(eye) : null), maybe: true }, ...menuWay], title: app.me?.can_edit ? 'Library and Settings' : 'Settings', says: (app.me?.can_edit ? 'Both are in the menu. Library has new scenes that wait for a match, and tidying up. ' : 'They are in the menu. ') + 'You can take this tour again under Help.' },
+      { id: 'menu', at: '#menu .mline', way: [{ tap: () => (device.sfw !== sfwBefore ? seen(eye) : null), maybe: true }, ...menuWay], title: app.me?.can_edit ? 'Library and Settings' : 'Settings', says: (app.me?.can_edit ? 'Both are in the menu. Library has new scenes that wait for a match, and tidying up. ' : 'They are in the menu. ') + 'The ? at the bottom of the menu is Help, where you can take this tour again.' },
     ]
   }
   /** Whether something of the page lies over it, such as a video that stays at the top. */

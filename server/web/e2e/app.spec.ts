@@ -1191,7 +1191,7 @@ test('scene autoplay is remembered and a denied attempt leaves Play usable', asy
 
 test('a favourite shows at once, a slow server is waited for, and one that says no is told', async ({ page }) => {
   await open(page); await page.locator('#main .card a.cover, #main .card .cover').first().click()
-  const heart = page.getByRole('button', { name: 'Favourite' }), note = page.locator('.saving'); await expect(heart).toBeVisible()
+  const heart = page.getByRole('button', { name: 'Favourite', exact: true }), note = page.locator('.saving'); await expect(heart).toBeVisible()
   const was = await heart.getAttribute('aria-pressed'), other = String(was !== 'true'); let let_go = () => {}
   await page.route('**/api/v1/me/favorites/**', async r => { await new Promise<void>(done => (let_go = done)); await r.fulfill({ status: 204 }) })
   await heart.click(); await expect(heart).toHaveAttribute('aria-pressed', other); await expect(note).toHaveText('Saving…')
@@ -1204,7 +1204,7 @@ test('a favourite shows at once, a slow server is waited for, and one that says 
 test('ratings and favourites are kept', async ({ page }, info) => {
   const id = 40 + info.parallelIndex
   await open(page, '/'); await page.goto(`/#/scene/${id}`)
-  const rating = page.getByRole('slider', { name: 'My rating' }), heart = page.getByRole('button', { name: 'Favourite' })
+  const rating = page.getByRole('slider', { name: 'My rating' }), heart = page.getByRole('button', { name: 'Favourite', exact: true })
   // A rating can be typed to a tenth.
   if ((await rating.inputValue()) !== '73') {
     await page.locator('.rate .score').click(); const f = page.getByRole('textbox', { name: 'My rating out of 10' }); await f.fill('7.3')
@@ -2513,7 +2513,7 @@ test('performers are listed, found and rated, and each has a page with their sce
   // Every kind of client runs at once against the same server, so each rates someone of its own.
   const id = 1 + info.parallelIndex
   await page.goto(`/#/performer/${id}`); const name = await page.locator('.id h1').textContent()
-  const rating = page.getByRole('slider', { name: 'My rating' }), heart = page.getByRole('button', { name: 'Favourite' })
+  const rating = page.getByRole('slider', { name: 'My rating' }), heart = page.getByRole('button', { name: 'Favourite', exact: true })
   // Tapping the fourth star gives 8 of 10.
   if ((await rating.inputValue()) !== '80') {
     const stars = page.locator('.stars5'), b = (await stars.boundingBox())!, position = { x: b.width * 0.79, y: b.height / 2 }
@@ -3874,9 +3874,13 @@ test('quick settings in the menu change colours and SFW mode, and leave it open'
   if (phone(page)) await page.setViewportSize({ width: 360, height: 640 })
   expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0)
   // Settings is a line like the others, right under Library.
-  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings', 'Help'])
+  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings'])
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu2-${test.info().project.name}.png` })
   await menu.getByRole('link', { name: 'Settings' }).click(); await expect(menu).toBeHidden()
+  // Help is a button of the menu, so Settings doesn't list it as well. Looking for it there still finds it.
+  await expect(page.locator('.snav').getByRole('link', { name: /^Look/ })).toBeVisible(); await expect(page.locator('.snav').getByRole('link', { name: /^Help/ })).toHaveCount(0)
+  await page.getByLabel('Find a setting').fill('help'); await expect(page.locator('.snav .hits a[href^="#/settings/help"]').first()).toBeVisible()
+  await page.getByRole('button', { name: /^Menu/ }).click(); await menu.getByRole('link', { name: 'Help', exact: true }).click(); await expect(menu).toBeHidden(); await expect(page.locator('.sbody h2')).toHaveText('Help')
 })
 
 test('a plugin has one line in the menu, under its own name', async ({ page }) => {
@@ -3898,7 +3902,7 @@ test('settings that moved open by their old address, and System has tabs', async
 test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
   await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
-  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(7)
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(6)
 })
 
 test('the menu says in how many scenes a plugin’s moments wait, counted when it opens', async ({ page }) => {
