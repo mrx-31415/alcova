@@ -1,5 +1,6 @@
 package io.github.mrx31415.alcova.phone
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -21,9 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.core.graphics.drawable.toDrawable
 import io.github.mrx31415.alcova.shared.Alcova
 import io.github.mrx31415.alcova.shared.Door
+import io.github.mrx31415.alcova.shared.Ink
 
 private const val OWN = "io.github.mrx31415.alcova.OWN"
 
@@ -45,6 +49,9 @@ class MainActivity : ComponentActivity() {
                 Box(if (alcova.asking != null) Modifier.clearAndSetSemantics {} else Modifier) { if (alcova.door !is Door.In) Behind(alcova); App(alcova) { own = true }; (alcova.door as? Door.In)?.let { if (own) OwnPage(alcova, it.api) { own = false } } }
                 alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } }
             } }
+            // Under a lock Android has no picture to show while the app comes back, only this colour.
+            val bg = Ink.bg.toArgb()
+            LaunchedEffect(bg) { window.setBackgroundDrawable(bg.toDrawable()); if (Build.VERSION.SDK_INT >= 33) setTaskDescription(ActivityManager.TaskDescription.Builder().setBackgroundColor(bg).build()) }
             // The list of apps used last shows a picture of each.
             LaunchedEffect(alcova.locked) {
                 if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!alcova.locked)
