@@ -3874,9 +3874,13 @@ test('quick settings in the menu change colours and SFW mode, and leave it open'
   if (phone(page)) await page.setViewportSize({ width: 360, height: 640 })
   expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0)
   // Settings is a line like the others, right under Library.
-  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings', 'Help'])
+  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings'])
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu2-${test.info().project.name}.png` })
   await menu.getByRole('link', { name: 'Settings' }).click(); await expect(menu).toBeHidden()
+  // Help is a button of the menu, so Settings doesn't list it as well. Looking for it there still finds it.
+  await expect(page.locator('.snav').getByRole('link', { name: /^Look/ })).toBeVisible(); await expect(page.locator('.snav').getByRole('link', { name: /^Help/ })).toHaveCount(0)
+  await page.getByLabel('Find a setting').fill('help'); await expect(page.locator('.snav .hits a[href^="#/settings/help"]').first()).toBeVisible()
+  await page.getByRole('button', { name: /^Menu/ }).click(); await menu.getByRole('link', { name: 'Help', exact: true }).click(); await expect(menu).toBeHidden(); await expect(page.locator('.sbody h2')).toHaveText('Help')
 })
 
 test('a plugin has one line in the menu, under its own name', async ({ page }) => {
