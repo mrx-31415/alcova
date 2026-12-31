@@ -16962,6 +16962,7 @@
           "has_password",
           "settings",
           "made_by",
+          "stuck",
           "pages",
           "screens",
           "timings"
@@ -17021,6 +17022,13 @@
                 "type": "null"
               }
             ]
+          },
+          "stuck": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NeedsYou"
+            },
+            "description": "Plugins that stand still until something is done under Plugins. Empty for all but administrators"
           },
           "timings": {
             "type": "boolean",
@@ -17640,6 +17648,40 @@
             "items": {
               "$ref": "#/components/schemas/Ref"
             }
+          }
+        }
+      },
+      "NeedsYou": {
+        "type": "object",
+        "description": "A plugin that was turned on and stands still until an administrator does something.",
+        "required": [
+          "plugin",
+          "name",
+          "adds",
+          "problem"
+        ],
+        "properties": {
+          "adds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it makes when it runs",
+            "example": [
+              "better-picture"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Sharper pictures"
+          },
+          "plugin": {
+            "type": "string",
+            "example": "sharper-pictures"
+          },
+          "problem": {
+            "type": "boolean",
+            "description": "It can't be used as it is. Otherwise a new version asks for more than was allowed"
           }
         }
       },

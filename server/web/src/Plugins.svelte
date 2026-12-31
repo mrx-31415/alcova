@@ -16,7 +16,7 @@
   read().catch(e => (wrong = (e as Error).message))
   const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); open[id] = true; all = all!.map(x => (x.id === id ? p : x))
     // Settings that need a plugin show or hide with it.
-    if (change.on != null && app.me) { const m = await api.get<Schemas['Me']>('/me'); app.me.made_by = m.made_by; app.me.screens = m.screens } }, done)
+    if (change.on != null && app.me) await app.plugins() }, done)
   const more = (p: Plugin) => extra(p.asks, p.granted)
 
   // Where they come from. The page shows what was read last, and never waits for a source.
@@ -37,12 +37,12 @@
       note = had ? `${now.name} is ${now.version} now${now.state === 'on' ? ', and still on' : ''}.` : `${now.name} is installed. Look at what it asks for, then turn it on.`
     }); getting = ''
   }
-  const again = async () => { const [, s] = await Promise.all([read(), api.get<Schemas['PluginSources']>('/plugin-sources')]); from = s }
+  const again = async () => { const [, s] = await Promise.all([read(), api.get<Schemas['PluginSources']>('/plugin-sources'), app.plugins()]); from = s }
   const back = (p: Plugin) => save(async () => { const now = await api.post<Plugin>(`/plugins/${p.id}/back`, {}); await again(); note = `${now.name} is back at ${now.version}.` })
   const uninstall = (p: Plugin) => save(async () => {
     if (p.state === 'on') await api.put('/plugins/' + p.id, { on: false })
     await api.delete('/plugins/' + p.id); sure = ''; await again(); note = `${p.name ?? p.id} is uninstalled.`
-    if (app.me) { const m = await api.get<Schemas['Me']>('/me'); app.me.made_by = m.made_by; app.me.screens = m.screens }
+    await app.plugins()
   })
   const sortName = (s?: string | null) => SORTS.find(([k]) => k === s)?.[1] ?? 'Scenes'
   function chosen(p: Plugin) {

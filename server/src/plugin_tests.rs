@@ -389,11 +389,21 @@ async fn a_clip_is_made_kept_and_shown_like_the_photo() {
     assert!(clip_of(&member, 1).await.is_object());
 
     // A new version that asks for more waits, and shows nothing, until the administrator agrees.
+    assert_eq!(admin.ask("GET", "/me", None).await.json()["stuck"], json!([]));
     install(&a, "fake", &manifest("fake", "0.3.0", "gpu = true"));
+    // Administrators hear of it with whatever they open next, and nobody else does.
+    let m = admin.ask("GET", "/me", None).await.json();
+    assert_eq!((&m["stuck"], &m["made_by"]), (&json!([{"plugin": "fake", "name": "Fake portraits", "adds": ["portrait-clip"], "problem": false}]), &json!([])));
+    assert_eq!(member.ask("GET", "/me", None).await.json()["stuck"], json!([]));
     let p = admin.ask("GET", "/plugins", None).await.json();
     assert_eq!((p[0]["state"].as_str(), p[0]["asks"]["gpu"].as_bool(), p[0]["granted"]["gpu"].as_bool()), (Some("waiting"), Some(true), Some(false)));
     assert!(clip_of(&member, 1).await.is_null());
     assert_eq!(turn_on(&admin, Value::Null).await["state"], "on");
+    // One that can't be read any more stands still too.
+    install(&a, "fake", "manifest = 1");
+    assert_eq!(admin.ask("GET", "/me", None).await.json()["stuck"], json!([{"plugin": "fake", "name": "fake", "adds": [], "problem": true}]));
+    install(&a, "fake", &manifest("fake", "0.3.0", "gpu = true"));
+    assert_eq!(admin.ask("GET", "/me", None).await.json()["stuck"], json!([]));
     run(&a);
     assert!(clip_of(&member, 1).await.is_object());
 

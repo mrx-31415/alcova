@@ -124,7 +124,7 @@
   // On wide screens the menu opens under the Menu button, wherever that is. On phones it sits above the dock.
   const place = (e: ToggleEvent) => {
     const m = e.currentTarget as HTMLElement, b = document.querySelector<HTMLElement>('.menub')
-    if (e.newState === 'open') checks()
+    if (e.newState === 'open') { checks(); if (app.me?.administrator) app.plugins() }
     if (e.newState !== 'open' || !b?.offsetParent) { m.style.left = m.style.top = ''; return }
     const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
@@ -141,7 +141,7 @@
 {:else}
   <header id="bar">
     {#if working}<a class="logo working" href="#/settings/work" aria-label="Alcova, work is running" title="Background work is running"><Logo /></a>{:else}<a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>{/if}
-    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a><a class="wide2" href="#/collections" aria-current={app.page === 'collections' || app.page === 'collection' ? 'page' : undefined}><Icon name="collection" /><span>Collections</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>Menu</span></button></nav>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a><a class="wide2" href="#/collections" aria-current={app.page === 'collections' || app.page === 'collection' ? 'page' : undefined}><Icon name="collection" /><span>Collections</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>Menu</span>{#if app.me?.stuck.length}<i class="newn dot" aria-label="A plugin needs you"></i>{/if}</button></nav>
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder={bar.asks} aria-label={bar.asks} autocomplete="off" bind:value={() => bar.words, v => bar.type(v)} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
@@ -168,11 +168,12 @@
     <button id="dsearch" onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
     <button id="dfilter" onclick={filter}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>
     {#if working}{@render workLink(true)}{/if}
-    <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
+    <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.stuck.length}<i class="newn dot" aria-label="A plugin needs you"></i>{:else if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
   </nav>
   {#if app.finding}<Find />{/if}
   <OfferMenu />
   <div id="menu" popover onbeforetoggle={place}>
+    {#if app.me?.stuck.length}<section aria-label="Needs you">{#each app.me.stuck as p (p.plugin)}<a href="#/settings/plugins/{p.plugin}" onclick={shut}><Icon name="work" /><span>{p.name} {p.problem ? 'has a problem' : 'needs your OK'}</span><i class="newn dot"></i></a>{/each}</section>{/if}
     <section class="browse" class:narrow2={!!lister} aria-label="Browse"><h2>Browse</h2><div>
       {#if !lister}<a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>{/if}
       <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>

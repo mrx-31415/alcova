@@ -194,15 +194,16 @@ async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode
 // Me -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Interactive pages of plugins */ screens: Vec<crate::screens::MyScreen>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
+struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Plugins that stand still until something is done under Plugins. Empty for all but administrators */ stuck: Vec<crate::plugins::NeedsYou>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Interactive pages of plugins */ screens: Vec<crate::screens::MyScreen>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
 /// Who am I, and what may I do?
 #[utoipa::path(get, path = "/me", tag = "Me", responses((status = 200, body = Me)))]
 async fn me(State(a): S, who: Who) -> R<Json<Me>> {
     blocking(move || {
-        let (made_by, screens) = crate::plugins::makers(&a)?;
+        let (made_by, screens, mut stuck) = crate::plugins::makers(&a)?;
+        if !who.admin { stuck.clear() }
         let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
         let setup = if who.admin { a.db.read(crate::guide::now)? } else { None };
-        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, timings: a.config.timings, setup }))?))
+        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, stuck, pages, screens, timings: a.config.timings, setup }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]

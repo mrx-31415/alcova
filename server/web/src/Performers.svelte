@@ -55,7 +55,7 @@
   const many = $derived(picks.many)
   // As wide as a card is at each size, so the picture it loads is sharp on a dense screen too, and no larger than it has to be.
   const wide = $derived({ small: '(max-width:760px) 30vw, 150px', medium: '(max-width:760px) 46vw, 220px', large: '(max-width:760px) 80vw, 300px' }[device.size])
-  const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture'))
+  const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture') || !!app.stuck('better-picture'))
   let improving = $state(false), improved = $state(0)
   const ask = $derived(selected.whole ? { query: body() } : { performers: selected.picked })
   async function refresh() { if (!app.me?.can_edit) return; try { run = await api.get<Schemas['PeopleFindState']>('/performers/find-details'); carry('performers', run?.last?.run) } catch { /* shown again with the next change */ } }

@@ -4677,3 +4677,20 @@ test('covers are made sharper on a scene and for a selection, whatever their siz
   await box.getByRole('button', { name: 'Start' }).click(); await expect(box).toHaveCount(0); expect(asked.pop()).toMatchObject({ changed: true })
   old = false; await again(); await expect(box.getByText('They are sharper already')).toBeVisible(); await expect(box.getByRole('checkbox')).toHaveCount(0); await expect(box.getByRole('button', { name: 'Start' })).toBeDisabled()
 })
+
+test('a plugin whose new version asks for more is easy to notice, and Improve says what it waits for', async ({ page }) => {
+  let stuck: object[] = [{ plugin: 'sharper', name: 'Sharper', adds: ['better-picture'], problem: false }]
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(); await route.fulfill({ response: r, json: { ...await r.json(), stuck } }) })
+  await open(page)
+  const button = page.getByRole('button', { name: /^Menu/ }), menu = page.locator('#menu')
+  await expect(button.getByLabel('A plugin needs you')).toBeVisible(); await noSideScroll(page)
+  await button.click(); await expect(menu.getByRole('region', { name: 'Needs you' }).getByRole('link')).toHaveText('Sharper needs your OK')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stuck-${test.info().project.name}.png` })
+  await menu.getByRole('link', { name: 'Sharper needs your OK' }).click(); await expect(page).toHaveURL(/#\/settings\/plugins\/sharper$/); await expect(menu).toBeHidden()
+  // Where someone wants to use it, it says the same.
+  await page.goto('/#/scene/4'); await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+  await expect(page.locator('#edit .needs')).toContainText('The new version of Sharper needs your OK first.'); await expect(page.locator('#edit .needs a')).toHaveAttribute('href', '#/settings/plugins/sharper'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stuck-edit-${test.info().project.name}.png` })
+  // Nothing stands still any more: the menu notices when it opens.
+  stuck = []; await page.goto('/#/tags'); await page.locator('#edit').waitFor({ state: 'detached' }); await button.click(); await expect(menu.getByRole('region', { name: 'Needs you' })).toHaveCount(0); await expect(button.getByLabel('A plugin needs you')).toHaveCount(0)
+})

@@ -138,7 +138,7 @@
   // Choosing several, and finding their details together.
   let finding = $state(false), collecting = $state(false), scanning = $state(false), scans = $state(0)
   const scanner = $derived(app.me?.made_by.find(m => m.kind === 'moments')?.name)
-  const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture'))
+  const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture') || !!app.stuck('better-picture'))
   let improving = $state(false), improved = $state(0)
   let run = $state<Schemas['FindState'] | null>(null), said = $state('')
   const picks = selection('scenes', () => items, () => total, () => shownQuery === asked ? { query: asked, turn } : null)
