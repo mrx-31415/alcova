@@ -31,7 +31,6 @@ import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
 import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.MyPage
-import io.github.mrx31415.alcova.core.PeopleQuery
 import io.github.mrx31415.alcova.core.Problem
 import io.github.mrx31415.alcova.core.Row as Rowed
 import io.github.mrx31415.alcova.core.Scene
@@ -57,7 +56,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
 /** What differs from app to app, and the connection in use. */
-abstract class AlcovaApp(/** What its file is called in a release */ val file: String, val version: String, /** Where its new versions are. Null if something else sees to that, such as a store */ val releases: String?) : Application(), SingletonImageLoader.Factory {
+abstract class AlcovaApp(/** What its file is called in a release */ val file: String, val version: String, /** Where its new versions are. Null if something else sees to that, such as a store */ val releases: String?, /** Whether it draws the lists itself, so they are loaded. The web pages load their own */ val lists: Boolean = true) : Application(), SingletonImageLoader.Factory {
     /** Pictures go through it too, as they need the token. */
     @Volatile var http = OkHttpClient()
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -83,7 +82,7 @@ class Results(val asked: String, val hits: Hits, val moments: MomentPage?)
 /** The code is being pressed: to open the app, or to choose one, twice. */
 sealed interface Asking { data object Open : Asking; data class New(val first: String? = null, val pattern: Boolean = false) : Asking }
 
-enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Performers("Performers"), Search("Search"), Plugins("Plugins"), Settings("Settings") }
+enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Search("Search"), Plugins("Plugins"), Settings("Settings") }
 
 /** A page. With a remote it also remembers what had the focus, so Back returns to it. */
 sealed class Page {
@@ -166,13 +165,14 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     private fun enter(api: Api) {
         forget()
         door = Door.In(api); keep.entered = true
+        if (!getApplication<AlcovaApp>().lists) return
         unfinished = keep.last("on"); rows = keep.last("rows") ?: emptyList()
         newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), keep.last("new"), { later { keep.remember("new", it) } }) { api.post("/scenes/query", it) }
         sorted("date", true)
         refresh()
         me = keep.last("me")
     }
-    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; people = null; found = null; me = null; typed = ""; problem = null }
+    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; typed = ""; problem = null }
 
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return
@@ -235,9 +235,6 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         val api = (door as? Door.In)?.api ?: return
         go(Page.Some(name, Listing(viewModelScope, SceneQuery.with("performers", id)) { api.post("/scenes/query", it) }.also { it.need(0) }, id))
     }
-    /** Performers, as many as were scrolled to. */
-    var people by mutableStateOf<Crowd?>(null); private set
-    fun people(q: PeopleQuery = PeopleQuery()) { val api = (door as? Door.In)?.api ?: return; people = Crowd(api, viewModelScope, q).also { it.more() } }
     /** The scenes with something a plugin named, or the scene itself. */
     fun open(t: Thing) { t.field?.let { if (it == "performers") person(t.id, t.name) else some(t.name, SceneQuery.with(it, t.id)) } ?: if (t.kind == "scene") go(Page.Scene(Full(t.id, t.name))) else Unit }
     private fun later(work: () -> Unit) { viewModelScope.launch(Dispatchers.IO) { work() } }
@@ -274,13 +271,6 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(Theme.of(keep.theme)); private set
     var light by mutableStateOf(keep.light); private set
     fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
-
-    /** Someone turned through a video, so they know how. */
-    fun turned() { keep.turns++ }
-    val knowsTurning get() = keep.turns >= 2
-
-    var painted by mutableStateOf(keep.painted); private set
-    fun paint(on: Boolean) { painted = on; keep.painted = on }
 
     val update = Update(app as AlcovaApp, keep, viewModelScope)
 

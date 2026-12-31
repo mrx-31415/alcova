@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- The wheel in the player ticks. -->
+    <!-- The pages tick when a finger turns through a video. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- For its own new versions, which Android asks about each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -11,7 +11,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/keep"
         android:icon="@mipmap/icon"
-        android:label="Alcova web trial"
+        android:label="@string/app"
         android:theme="@style/AlcovaWeb"
         android:usesCleartextTraffic="true">
         <activity

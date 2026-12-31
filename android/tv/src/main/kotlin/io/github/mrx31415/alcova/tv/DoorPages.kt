@@ -60,7 +60,6 @@ import com.google.zxing.qrcode.QRCodeWriter
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Looking
 import io.github.mrx31415.alcova.core.can
-import io.github.mrx31415.alcova.core.signed
 import io.github.mrx31415.alcova.shared.Alcova
 import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.Page

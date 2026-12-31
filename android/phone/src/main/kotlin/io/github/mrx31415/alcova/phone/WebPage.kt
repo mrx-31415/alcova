@@ -102,15 +102,16 @@ new MutationObserver(tell).observe(r,{attributes:true,attributeFilter:['data-the
 private const val DRAWN = """(()=>{if(window.alcovaDrawn)return;window.alcovaDrawn=1;const from=Date.now();let last=from;const see=new MutationObserver(()=>{last=Date.now()});see.observe(document.body,{childList:true,subtree:true});
 const look=()=>{const now=Date.now(),inView=i=>{const b=i.getBoundingClientRect();return b.width>0&&b.bottom>0&&b.top<innerHeight};
 if(now-from>4000||(now-last>200&&document.querySelector('#app')?.childElementCount&&[...document.images].every(i=>i.complete||!inView(i)))){see.disconnect();requestAnimationFrame(()=>requestAnimationFrame(()=>AlcovaApp.drawn()))}else setTimeout(look,60)};look()})()"""
-/** Android's Back closes what lies over the page first, as it does in a browser. */
-private const val CLOSE = """(()=>{const d=[...document.querySelectorAll('dialog[open]')].pop();if(!d)return false;if(d.requestClose)d.requestClose();else if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true})()"""
+/** Android's Back closes what lies over the page first: a window, the menu or the filter. */
+private const val CLOSE = """(()=>{const d=[...document.querySelectorAll('dialog[open]')].pop();if(!d){const p=document.querySelector('[popover=auto]:popover-open,[popover=""]:popover-open');if(p){p.hidePopover();return true}const v=document.querySelector('html.open #veil');if(v&&getComputedStyle(v).display!=='none'){v.click();return true}return false}if(d.requestClose)d.requestClose();else if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true})()"""
 private const val PAUSE = "document.querySelectorAll('video').forEach(v=>v.pause())"
 private const val WIDE = "(()=>{const v=document.querySelector(':fullscreen video');return !!v&&v.videoWidth>v.videoHeight})()"
 
 /** What the pages may ask of the app: see lib/phone-app.ts. */
-private class Asked(val open: () -> Unit, val seen: () -> Unit, val told: (String, String, Boolean) -> Unit) {
+private class Asked(val new: () -> String?, val open: () -> Unit, val seen: () -> Unit, val told: (String, String, Boolean) -> Unit) {
     @JavascriptInterface fun looks(color: String, theme: String, light: Boolean) = told(color, theme, light)
     @JavascriptInterface fun own() = open()
+    @JavascriptInterface fun newer(): String? = new()
     @JavascriptInterface fun drawn() = seen()
 }
 
@@ -147,7 +148,7 @@ private const val BACK = 15_000L
             settings.allowFileAccess = false; settings.allowContentAccess = false
             // The room for Android's bars is made around it.
             ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> WindowInsetsCompat.CONSUMED }
-            addJavascriptInterface(Asked({ post { own() } }, { post { waiting = false } }) { c, t, light -> post {
+            addJavascriptInterface(Asked({ a.update.found?.version }, { post { own() } }, { post { waiting = false } }) { c, t, light -> post {
                 Regex("[0-9.]+").findAll(c).map { it.value.toFloat() }.toList().takeIf { it.size >= 3 && c.startsWith("rgb") }?.let { (r, g, b) -> behind = Color(r / 255, g / 255, b / 255) }
                 // The lock looks the same.
                 if (t.isNotEmpty() && (Theme.of(t) != a.theme || light != a.light)) a.wear(Theme.of(t), light)
@@ -244,6 +245,12 @@ private fun picture(act: Activity, web: WebView, got: (ImageBitmap) -> Unit) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Press(if (a.locked && !a.drawn) "Change the code" else "Lock with a code", { a.newCode() }); Press(if (a.locked && a.drawn) "Change the pattern" else "Lock with a pattern", { a.newCode(true) })
             if (a.locked) Press("Remove the lock", a::unlock)
+        }
+        val u = a.update; val part = u.part
+        Heading("New versions", Modifier.padding(top = 8.dp)); Dim("Alcova for Android ${u.version}" + (u.found?.let { ". Version ${it.version} is out" } ?: "") + (u.note?.let { ". $it" } ?: "") + ".")
+        if (u.own) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            u.found?.let { Press(if (part != null) "Downloading, ${(part * 100).toInt()}%" else "Install ${it.version}", u::install, strong = true) }
+            Press("Look for new versions: " + if (u.on) "on" else "off", { u.turn(!u.on) })
         }
         Heading("Server", Modifier.padding(top = 8.dp)); Dim(Api.origin(api.base))
         if (api.token != null) Press("Sign out", { close(); a.signOut() }); Press("Another server", { close(); a.otherServer() })

@@ -84,7 +84,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
 
 @Composable fun MainPage(a: Alcova, api: Api, page: Page.Main) = Column(Modifier.fillMaxSize()) {
     val menu = remember { FocusRequester() }; val focus = LocalFocusManager.current
-    val tabs = a.tabs - Tab.Performers; val at = tabs.indexOf(a.tab).coerceAtLeast(0)
+    val tabs = a.tabs; val at = tabs.indexOf(a.tab).coerceAtLeast(0)
     // The web app's bar: the name, and the pages.
     Row(Modifier.padding(start = Edge - 20.dp, end = Edge - 20.dp, top = 20.dp, bottom = 10.dp).fillMaxWidth().clip(round(26)).background(Ink.glass).border(1.dp, Ink.line, round(26)).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         Logo(22)
@@ -112,7 +112,6 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                     a.scenes?.let { Grid(a, it, api, page, "scenes", "No scenes yet", open) }
                 }
                 // Not on TV yet.
-                Tab.Performers -> {}
                 Tab.Search -> Column {
                     Field(a.typed, { a.typed = it }, "Title, performer, studio or tag", a::search, Modifier.padding(horizontal = Edge, vertical = 6.dp).width(480.dp)
                         // Or the keyboard would open on the way back to something that was found.

@@ -44,7 +44,8 @@ the browser: text gets larger, and the arrow keys on the remote are enough to br
 
 Android TVs and Android phones have an app of their own from 0.5.0 on. Download `alcova-tv-….apk` or `alcova-phone-….apk` from the
 [releases](https://github.com/mrx-31415/alcova/releases) and install it. It finds Alcova at home by itself. You sign in with a code: on a TV with your phone, and
-on a phone in its browser. Once a day it asks GitHub whether there is a newer version, which you can turn off in its settings. The apps are for watching. Editing stays in the browser.
+on a phone in its browser. The phone app has everything the web app has, and can be locked with a code or a pattern. The TV app is for watching, made for a remote. Once a day they ask
+GitHub whether there is a newer version, which you can turn off.
 
 Several people can use it, each with their own ratings, favourites and history, and one switch makes the screen safe for work.
 

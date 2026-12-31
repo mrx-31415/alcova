@@ -42,7 +42,6 @@ import io.github.mrx31415.alcova.core.can
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.source
 import java.io.IOException
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,10 +66,6 @@ class Playing internal constructor(context: Context, private val api: Api, priva
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 500, 1500).build())
         // Other sound stops while it plays, and it stops for a call or when headphones are pulled out.
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).setHandleAudioBecomingNoisy(true).build()
-    /** The frame where a finger is, over the video until that is there too. */
-    val frames = Frames(api, id, scope)
-    /** A finger holds it somewhere. */
-    var held by mutableStateOf(false); private set
     var scene by mutableStateOf<Scene?>(null); private set
     var length by mutableDoubleStateOf(0.0); private set
     var position by mutableDoubleStateOf(page.at); private set
@@ -117,7 +112,6 @@ class Playing internal constructor(context: Context, private val api: Api, priva
             if (isPlaying) lost = 0 else if (!player.playWhenReady) tell(watching?.report(player.currentPosition / 1000.0))
         }
         override fun onPlaybackStateChanged(state: Int) { busy = state == Player.STATE_BUFFERING; if (state == Player.STATE_READY && aim == null) jumping = false; if (state == Player.STATE_ENDED) { tell(watching?.report(length)); ended() } }
-        override fun onRenderedFirstFrame() { if (!held) frames.clear() }
         override fun onVideoSizeChanged(size: VideoSize) { if (size.height > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height }
         override fun onPlayerError(e: PlaybackException) {
             val at = player.currentPosition / 1000.0; busy = false
@@ -136,19 +130,9 @@ class Playing internal constructor(context: Context, private val api: Api, priva
         tell(watching?.tick(android.os.SystemClock.elapsedRealtime(), player.isPlaying, position)); delay(250)
     } }
     // The video follows once the button or finger rests, so a long way is one jump.
-    internal suspend fun jump() { val t = aim ?: return; if (held) return; delay(350); player.seekTo((t * 1000).toLong()); position = t; aim = null }
+    internal suspend fun jump() { val t = aim ?: return; delay(350); player.seekTo((t * 1000).toLong()); position = t; aim = null }
 
     fun seek(to: Double) { if (length > 0) { jumping = true; aim = to.coerceIn(0.0, (length - 1).coerceAtLeast(0.0)) } }
-    /** A finger is there. The video itself waits until it lets go. */
-    fun look(to: Double) { if (length > 0) { val t = to.coerceIn(0.0, (length - 1).coerceAtLeast(0.0)); val small = abs(t - at) < 10; held = true; jumping = true; aim = t; frames.to(t, small) } }
-    /** The finger let go: on to there, or back to the video. */
-    fun settle(keep: Boolean) {
-        val t = aim; held = false; frames.stop(); aim = null
-        if (!keep || t == null) { frames.clear(); jumping = false; return }
-        player.seekTo((t * 1000).toLong()); position = t; page.at = t
-        // Normally the video takes over with its first frame there.
-        scope.launch { delay(2500); if (!held) frames.clear() }
-    }
     fun move(by: Double) = seek(at + by)
     /** Goes there and plays, also if it was paused. */
     fun go(to: Double) { seek(to); player.play() }

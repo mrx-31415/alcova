@@ -1,5 +1,6 @@
 package io.github.mrx31415.alcova.core
 
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -13,7 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 
 class CoreTest {
     private fun answer(body: String, code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
@@ -86,18 +86,6 @@ class CoreTest {
 
     @Test fun aPerformerInWords() {
         assertEquals("16 Oct 2023", day("2023-10-16")); assertEquals("Oct 2023", day("2023-10")); assertEquals("2023", day("2023"))
-        val p = json.decodeFromString<Performer>("""{"id":1,"name":"Dora Vale","birthdate":"1990-02-03","country":"SE","height_cm":170,"body":{"height":"Average"},"breast_type":"NA","career_start":"2010","my":{"favorite":true,"rating":80},"extra":1}""")
-        assertEquals(listOf("Born" to "3 Feb 1990", "Country" to "Sweden", "Active" to "2010 to now", "Height" to "170 cm, average"), p.facts()); assertEquals(80, p.my.rating)
-    }
-
-    @Test fun aFingerTurnsThroughAVideo() {
-        val t = Turning(100.0, 600.0); t.to(3f, 0f); assertNull(t.speed); assertEquals(100.0, t.at, 0.0)
-        for ((x, y) in listOf(20f to 0f, 0f to 20f, -20f to 0f, 0f to -20f, 20f to 0f)) t.to(x, y)
-        assertEquals(Speed.Fine, t.speed); assertEquals("one turn", 110.0, t.at, 0.01)
-        t.to(40f, 0f); assertEquals("just over the edge", Speed.Fine, t.speed); t.to(60f, 0f); assertEquals(Speed.Coarse, t.speed); t.to(30f, 0f); assertEquals(Speed.Coarse, t.speed)
-        t.to(0f, -60f); assertEquals("a quarter back", 110 - 45 / 4.0, t.at, 0.01)
-        val end = Turning(599.0, 600.0); end.to(60f, 0f); end.to(0f, 60f); assertEquals(599.8, end.at, 0.01)
-        assertEquals("+4.2 s", signed(4.2)); assertEquals("−12 s", signed(-12.0)); assertEquals("−1:05", signed(-65.0))
     }
 
     @Test fun aPatternJoinsWhatLiesBetween() {

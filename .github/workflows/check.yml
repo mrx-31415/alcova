@@ -151,7 +151,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 2 }
       - run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- android server/web/src/themes.css server/web/src/app.css server/web/src/lib/themes.ts; then echo "Nothing changed in the apps"; exit; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- android server/web/src/themes.css server/web/src/app.css server/web/src/lib/themes.ts server/web/src/lib/paintings.ts server/web/src/backdrops; then echo "Nothing changed in the apps"; exit; fi
           JAVA_HOME="$JAVA_HOME_17_X64" scripts/check.sh android
   linux:
     if: github.event.pull_request.draft != true && (inputs.only == '' || inputs.only == 'linux' || github.event_name != 'workflow_dispatch')

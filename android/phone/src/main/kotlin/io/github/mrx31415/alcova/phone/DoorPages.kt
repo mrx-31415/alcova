@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -23,17 +24,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Looking
 import io.github.mrx31415.alcova.core.can
-import io.github.mrx31415.alcova.core.signed
 import io.github.mrx31415.alcova.shared.Alcova
 import io.github.mrx31415.alcova.shared.Ink
+import io.github.mrx31415.alcova.shared.Tight
 import io.github.mrx31415.alcova.shared.rememberPairing
 import io.github.mrx31415.alcova.shared.rememberServers
 
-@Composable fun Logo() = Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Image(painterResource(io.github.mrx31415.alcova.shared.R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+@Composable fun Logo() = Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Image(painterResource(io.github.mrx31415.alcova.shared.R.drawable.arch), null, Modifier.size(34.dp), colorFilter = ColorFilter.tint(Ink.accent)); Text("Alcova", style = Tight.copy(letterSpacing = 0.em), fontSize = 29.sp) }
 
 /** Lists the servers at home. Typing an address is for when there is none, or it is elsewhere. */
 @Composable fun AddressPage(before: String, problem: String?, connect: (String) -> Unit) {
