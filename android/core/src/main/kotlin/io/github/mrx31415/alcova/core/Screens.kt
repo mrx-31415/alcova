@@ -9,13 +9,17 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 
 // Pages of plugins where someone chooses. The server works out what shows and what a press does, an app only draws it and
 // says what was pressed: see docs/v1/plugin-screens.md.
 
 /** A page in the menu, and what it offers to do elsewhere. */
-@Serializable data class MyScreen(val plugin: String, val id: String, val name: String, val offers: List<Offer> = emptyList())
+@Serializable data class MyScreen(val plugin: String, val id: String, val name: String, /** read, explore, review or compare. Null on an older server */ val shape: String? = null, val offers: List<Offer> = emptyList()) {
+    /** Pages to answer about pictures, and what goes with them, are for a browser. */
+    val fits get() = shape != "review" && shape != "read"
+}
 /** Opens the page with `set` as a list of one time. The places are player and moment, and more on a newer server. */
 @Serializable data class Offer(val name: String, val places: List<String> = emptyList(), val set: String)
 /** A time in a scene, or a stretch of it. */
@@ -42,6 +46,8 @@ import kotlinx.serialization.json.encodeToJsonElement
 /** A filter someone kept under a name, in a browser. */
 @Serializable data class SavedFilter(val page: String, val name: String, val query: JsonObject = JsonObject(emptyMap())) {
     val named get() = (query["filter"] as? JsonObject)?.takeIf { page == "scenes" }?.let { NamedFilter(name, it) }
+    /** All of it as a list of scenes takes it, with its words and order. Null if it is for something else, or newer than this app. */
+    val scenes get() = if (page != "scenes") null else runCatching { json.decodeFromJsonElement<SceneQuery>(query).copy(offset = 0, limit = 60) }.getOrNull()
 }
 @Serializable data class ChosenTime(val scene: Long, val at: Double, val to: Double? = null, val title: String, val picture: String, /** Why it doesn't count yet */ val problem: String? = null) { val time get() = SceneTime(scene, at, to) }
 @Serializable data class ScreenThing(val scene: Card, val at: Double? = null, val picture: String? = null)

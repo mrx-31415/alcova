@@ -1,5 +1,16 @@
 package io.github.mrx31415.alcova.tv
 
+import androidx.tv.material3.Tab
+import androidx.tv.material3.TabDefaults
+import androidx.tv.material3.TabRow
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,3 +149,15 @@ val Edge = 48.dp
 /** A whole row that can be pressed, without a colour of its own until it has the focus. */
 @Composable fun Wide(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Surface(onClick, Modifier.padding(horizontal = Edge - 12.dp).fillMaxWidth().then(modifier), shape = ClickableSurfaceDefaults.shape(Round), scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Ink.panel, contentColor = Ink.text, focusedContentColor = Ink.text), border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Ink.accent), shape = Round))) { content() }
+
+/** Names in a row, of which one is on. Having the focus is what turns one on. */
+@Composable fun Pills(names: List<String>, at: Int, onAt: (Int) -> Unit, page: Page, key: String, modifier: Modifier = Modifier, me: FocusRequester = remember { FocusRequester() }) =
+    // The focus comes to the one that is on, not to whichever name is nearest.
+    TabRow(at, modifier.focusProperties { onEnter = { runCatching { me.requestFocus() } } }.focusGroup(), separator = { Spacer(Modifier.width(4.dp)) },
+        indicator = { places, focused -> places.getOrNull(at)?.let { p -> Box(Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomStart).offset(x = animateDpAsState(p.left).value).width(animateDpAsState(p.right - p.left).value).height(p.bottom - p.top).zIndex(-1f).background(if (focused) Ink.accent else Ink.up, round(20))) } }) {
+        names.forEachIndexed { i, n -> Tab(i == at, { onAt(i) }, Modifier.testTag("$key-$i").remembered(page, "$key-$i", i == at).then(if (i == at) Modifier.focusRequester(me) else Modifier),
+            colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.dim, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(n, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) } }
+    }
+
+/** For someone without a picture. */
+@Composable fun Initials(name: String, size: Int) = Box(Modifier.fillMaxSize().background(Ink.up), Alignment.Center) { Text(name.split(' ').filter(String::isNotEmpty).take(2).joinToString("") { it.take(1) }, style = Tight, color = Ink.dim, fontSize = size.sp) }

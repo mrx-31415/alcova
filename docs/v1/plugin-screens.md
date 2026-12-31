@@ -115,6 +115,8 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 - In `where`, `"$age"` becomes the value of that choice, and `{"days_ago": 30}` the time that many days ago.
 - `player` is wherever a client has room for it beside a video. The web app has it near the title, so the player's own bar stays short. The TV app
   has it where OK is held down, in the player and on a moment. So don't say in a text where to press.
+- `GET /me` says the `shape` of each page. The TV app leaves out `review` and `read`, as answering about pictures and what goes with it is for a browser.
+  A plugin whose pages are all `compare` is one page there, with a choice of what to compare and how.
 - The TV app draws `text`, `chosen`, `filter`, `choice`, `moments`, `scenes` and `compare`. The phone app shows the web pages, and so has all of them.
 - `start` shows in place of `main` while a visual search has nothing to look for.
 - A stretch counts as the middle of its frames, and what is unlike counts half as much as what is like. Scenes something was

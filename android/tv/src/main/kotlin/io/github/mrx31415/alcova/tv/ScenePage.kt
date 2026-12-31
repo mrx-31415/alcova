@@ -50,9 +50,9 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Cast
-import io.github.mrx31415.alcova.core.SceneQuery
 import io.github.mrx31415.alcova.core.SceneTime
 import io.github.mrx31415.alcova.core.day
+import io.github.mrx31415.alcova.core.outOfTen
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.time
 import io.github.mrx31415.alcova.shared.Alcova
@@ -94,8 +94,8 @@ import kotlinx.coroutines.CancellationException
                     Text(heading(x.title), style = Tight, fontSize = 40.sp, lineHeight = 42.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 run {
-                    Row { Dim(listOfNotNull(x.duration?.let(::time), x.height?.let { if (it >= 2000) "4K" else "${it}p" }, x.my.plays.takeIf { it > 0 }?.let { if (it == 1) "watched once" else "watched $it times" }).joinToString("  ·  ")); x.my.rating?.let { Text("   ★ $it/10", color = Ink.third, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) } }
-                    if (x.cast.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) { itemsIndexed(x.cast, { _, c -> c.id }) { _, c -> Who(api, c, { a.some(c.name, SceneQuery.with("performers", c.id)) }, Modifier.remembered(page, "who-${c.id}")) } }
+                    Row { Dim(listOfNotNull(x.duration?.let(::time), x.height?.let { if (it >= 2000) "4K" else "${it}p" }, x.my.plays.takeIf { it > 0 }?.let { if (it == 1) "watched once" else "watched $it times" }).joinToString("  ·  ")); x.my.rating?.let { Text("   ★ ${outOfTen(it)}", color = Ink.third, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) } }
+                    if (x.cast.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) { itemsIndexed(x.cast, { _, c -> c.id }) { _, c -> Who(api, c, { a.person(c.id, c.name, c.picture) }, Modifier.remembered(page, "who-${c.id}")) } }
                     x.details?.let { Dim(it, lines = if (x.moments.isEmpty()) 4 else 2) }
                     if (x.tags.isNotEmpty()) Dim(x.tags.joinToString("  ·  ") { it.name }, lines = 1)
                     x.duration?.let { d -> tracks?.let { t -> Strip(t, d, Modifier.padding(top = 4.dp)) } }

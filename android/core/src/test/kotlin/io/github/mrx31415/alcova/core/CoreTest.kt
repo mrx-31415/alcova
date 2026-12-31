@@ -4,6 +4,10 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -225,22 +229,52 @@ class CoreTest {
 
     @Test fun whoMeetsWhom() {
         fun world(n: Int) = World((1L..n).map { Contender(it, "P$it", scenes = (1 + it * 7 % 20).toInt(), favorite = it % 5 == 1L, rating = if (it % 4 == 1L) 60 else null) })
-        fun play(start: Run, w: World, most: Int): List<Two> { var r = start; val l = ArrayList<Two>(); while (l.size < most) { val t = r.ask(w) ?: break; l += t; r = r.after(t, Says.Left) }; return l }
-        for (fresh in listOf(false, true)) {
-            val w = world(40).copy(met = setOf(1L to 6L), later = setOf(1L to 11L)); val l = play(Run(fresh), w, 60)
+        fun play(start: Run, w: World, most: Int): List<Two> { var r = start; val l = ArrayList<Two>(); while (l.size < most) { val t = r.ask(w) ?: break; l += t; r = r.after(w, t, Says.Left) }; return l }
+        for (mode in listOf(Mode.Mixed, Mode.New)) {
+            val w = world(40).copy(met = mapOf((1L to 6L) to 1L), later = setOf(1L to 11L)); val l = play(Run.Open(mode), w, 60)
             assertEquals(60, l.map { it.key }.toSet().size); assertTrue((1L to 6L) !in l.map { it.key } && (1L to 11L) !in l.map { it.key })
             l.zipWithNext { a, b -> assertTrue(listOf(a.left, a.right).none { it == b.left || it == b.right }) }
         }
-        assertEquals(6, play(Run(), world(4), 100).size); assertEquals(null, Run().ask(world(1)))
+        assertEquals(6, play(Run.Open(), world(4), 100).size); assertEquals(null, Run.Open().ask(world(1)))
         // What a plugin made comes first, if both are there.
-        assertEquals(listOf(Two(3, 4), Two(7, 8)), play(Run(), world(20).copy(given = listOf(Two(99, 1), Two(3, 4), Two(4, 5), Two(7, 8))), 2))
-        val placed = world(12).copy(ladder = (1L..4).map { Rung(it, "P$it", won = 5) }); assertTrue(play(Run(true), placed, 4).all { it.left > 4 || it.right > 4 })
+        assertEquals(listOf(Two(3, 4), Two(7, 8)), play(Run.Open(), world(20).copy(given = listOf(Two(99, 1), Two(3, 4), Two(4, 5), Two(7, 8))), 2))
         // The web app throws the same dice.
         assertEquals(0.543658594833687, Run.dice(1, 2, 3), 1e-12)
         val was = Ladder((1L..5).map { Rung(it, "P$it", won = 4) }); val now = Ladder(listOf(5L, 1L, 2L, 3L, 4L).map { Rung(it, "P$it", won = 5) })
-        assertEquals("P5 is your new #1", tells(was, now, Two(1, 5), Says.Right)); assertEquals(null, tells(was, was, Two(1, 2), Says.Left))
-        val third = Ladder(listOf(Rung(9, "A", won = 3), Rung(8, "B", lost = 1))); assertEquals("A has a place now: #1", tells(Ladder(third.rungs), third, Two(9, 8), Says.Left))
+        assertEquals(Told("P5 is your new #1", true), tells(was, now, Two(1, 5), Says.Right)); assertEquals(null, tells(was, was, Two(1, 2), Says.Left))
+        val third = Ladder(listOf(Rung(9, "A", won = 3), Rung(8, "B", lost = 1))); assertEquals(Told("A has a place now: #1"), tells(Ladder(third.rungs), third, Two(9, 8), Says.Left))
         assertEquals(Two(8, 9), Pair2(PairSide(9, "A"), PairSide(8, "B")).facing(Two(8, 9)).two)
+    }
+
+    /** What server/web/src/lib/matchups.ts asks in the same place, with the same answers. */
+    @Test fun everyModeAsksWhatTheWebAppAsks() {
+        val start = World((1L..40L).map { Contender(it, "P$it", scenes = (1 + it * 7 % 20).toInt(), favorite = it % 5 == 1L, rating = if (it % 4 == 1L) 60 + it.toInt() else null) },
+            listOf(7L to 4, 3L to 3, 22L to 2, 14L to 3, 9L to 1, 31L to 3).map { (id, n) -> Rung(id, "P$id", won = n) }, mapOf((3L to 7L) to 7L, (14L to 22L) to 0L, (1L to 21L) to 21L, (5L to 6L) to 5L), setOf(1L to 11L), listOf(Two(2, 8)))
+        val says = listOf(Says.Left, Says.Right, Says.Right, Says.Tie, Says.Left, Says.Later, Says.Right, Says.Left)
+        fun play(from: Run): Pair<String, Run> { var w = start; var r = from; val l = ArrayList<String>(); for (i in 0 until 20) { val t = r.ask(w) ?: break; l += "${t.left}-${t.right}"; val s = says[i % 8]; w = w.knows(t, s); r = r.after(w, t, s) }; return l.joinToString(" ") to r }
+        assertEquals("2-8 5-1 16-21 11-36 13-17 26-6 37-33 29-25 1-22 21-5 16-11 13-36 6-17 37-26 25-33 29-1 3-21 5-11 16-36 13-6", play(Run.Open()).first)
+        assertEquals("4-14 39-3 22-28 7-36 37-29 31-38 8-30 15-14 17-3 13-22 7-11 10-18 23-27 35-40 4-31 17-14 3-21 7-33 29-22 23-2", play(Run.Open(Mode.New)).first)
+        val climb = play(Run.climb(start, 20)); assertEquals("20-14 20-3 22-20", climb.first); assertTrue(climb.second.over)
+        val crown = play(Run.crown(start)); assertEquals("7-6 7-26 26-25 25-1 25-33 25-16 25-36 36-11 36-37 36-21", crown.first); assertEquals(21L, (crown.second as Run.Crown).id)
+        val cup = play(Run.cup(start, 16)); assertEquals("7-37 33-29 25-21 3-11 16-36 6-26 17-13 5-1 7-29 21-3 16-6 13-5 6-13 7-6", cup.first); assertEquals(listOf(7L), (cup.second as Run.Cup).round)
+        val luck = play(Run.cup(start, 8, 5)); assertEquals("7-21 16-1 22-8 10-12 7-1 8-10 7-8", luck.first); assertEquals(listOf(8L), (luck.second as Run.Cup).round)
+    }
+
+    @Test fun aQuickRound() {
+        var r = Round(0); repeat(3) { r = r.scored(0, Says.Left) }
+        assertEquals(150 + 150 + 300, r.score); assertEquals("Hot", r.name); assertEquals(75, r.scored(2000, Says.Tie).gained)
+        assertEquals(0, r.scored(100, Says.Later).combo); assertEquals(100, r.scored(9000, Says.Right).gained)
+        assertTrue(r.copy(done = true).record); assertFalse(r.copy(done = true, high = 600).record)
+    }
+
+    @Test fun whoComesUpAndWhoSomeoneIs() {
+        assertEquals("Everyone", Among().say()); assertEquals("Favourites  ·  Women  ·  10+ scenes", Among(Among.Base.Loved, "FEMALE", 10).say())
+        assertEquals("""{"kind":"performer","favorite":false,"scenes":1,"performers":{"tags":[3],"gender":["MALE"]}}""", json.encodeToString(Among(Among.Base.Others, "MALE", filter = buildJsonObject { putJsonArray("tags") { add(3) }; put("sort", "age") }).asks("performer")))
+        assertNull(Among(gender = "MALE").asks("studio").performers)
+        assertEquals("7.5/10", outOfTen(75)); assertEquals("8/10", outOfTen(80))
+        val p: Performer = json.decodeFromString("""{"id":1,"name":"One","country":"SE","age":40,"height_cm":170,"bust":34,"cup":"C","waist":25,"hips":35,"breast_type":"NA","career_start":"2010-01-01","body":{},"my":{"favorite":true},"new_field":1}""")
+        assertEquals(listOf("40 years", "Sweden", "170 cm"), p.quick); assertEquals(listOf("Active" to "2010 to now", "Measurements" to "34C-25-35"), p.facts)
+        assertEquals("my.rating", SavedFilter("scenes", "Best", buildJsonObject { put("sort", "my.rating"); put("seed", 5_000_000_000) }).scenes?.sort); assertNull(SavedFilter("tags", "x").scenes)
     }
 
     @Test fun numbersAndReasonsInWords() {

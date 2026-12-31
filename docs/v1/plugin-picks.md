@@ -86,7 +86,7 @@ It is the shape `compare` of [interactive pages](plugin-screens.md#shapes). The 
 
 | | Computer | Phone | TV |
 |---|---|---|---|
-| Pick | Click, or left and right arrow | Tap | Left and right, then OK |
+| Pick | Click, or left and right arrow | Tap | Left or right, at once |
 | The same | Button, or down arrow | Button | Up |
 | Not now | Button, or S | Button | Button below |
 | Take back the last one | Button, or Z | Button | Button below |

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Block
+import io.github.mrx31415.alcova.core.MyPage
 import io.github.mrx31415.alcova.core.Named
 import io.github.mrx31415.alcova.core.asScene
 import io.github.mrx31415.alcova.core.say
@@ -49,14 +50,17 @@ import kotlin.math.min
 import kotlinx.coroutines.flow.first
 
 /** A page a plugin made: it gave data, and everything seen here is drawn by Alcova. Up and down go through it, also past what can't be pressed. */
-@Composable fun MadePage(a: Alcova, api: Api, page: Page.Made) {
-    val m = rememberMade(api, page.of); val p = m.shown; val cards = m.cards
-    LazyColumn(Modifier.fillMaxSize().testTag("made"), contentPadding = PaddingValues(vertical = Edge), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item("head") { Reads(page, "head", first = true) { Title(p?.page?.name ?: page.of.name); p?.let { Dim("Made by ${it.by}. Only you see this.") }; p?.page?.about?.let { Dim(it) } } }
+@Composable fun MadePage(a: Alcova, api: Api, page: Page.Made) = MadePart(a, api, page, page.of, true)
+/** The same with or without its name above, as part of a plugin's own page. */
+@Composable fun MadePart(a: Alcova, api: Api, page: Page, of: MyPage, alone: Boolean) {
+    val m = rememberMade(api, of); val p = m.shown; val cards = m.cards
+    LazyColumn(Modifier.fillMaxSize().testTag("made"), contentPadding = PaddingValues(top = if (alone) Edge else 8.dp, bottom = Edge), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (alone) item("head") { Reads(page, "head", first = true) { Title(p?.page?.name ?: of.name); p?.let { Dim("Made by ${it.by}. Only you see this.") }; p?.page?.about?.let { Dim(it) } } }
+        else p?.page?.about?.let { item("head") { Reads(page, "${of.id}-head") { Dim(it) } } }
         m.problem?.let { item("problem") { Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", m::again, Modifier.remembered(page, "again")) } } }
         p?.page?.sections?.forEachIndexed { n, s ->
             if (s.title != null || s.about != null) item("s$n") { Column(Modifier.padding(start = Edge, end = Edge, top = 22.dp, bottom = 4.dp)) { s.title?.let { Heading(it) }; s.about?.let { Dim(it) } } }
-            s.known.forEachIndexed { k, b -> val at = "b$n-$k"; when (b) {
+            s.known.forEachIndexed { k, b -> val at = "${of.id}-$n-$k"; when (b) {
                 is Block.Text -> item(at) { Reads(page, at) { Text(b.text, fontSize = 16.sp, lineHeight = 23.sp) } }
                 is Block.Numbers -> item(at) { Reads(page, at) { Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) { for (x in b.numbers) Column { Dim(x.label); Text(x.unit.say(x.value), style = Tight, fontSize = 30.sp) } } } }
                 is Block.Bars -> {

@@ -49,7 +49,7 @@ import io.github.mrx31415.alcova.shared.round
 
 class Option(val label: String, /** The one in use */ val now: Boolean = false, val act: () -> Unit)
 /** A short list over the page, to choose one from. */
-class Menu(val title: String, val options: List<Option>)
+class Menu(val title: String, val options: List<Option>, /** Where the focus begins */ val start: Int = options.indexOfFirst { it.now }.coerceAtLeast(0))
 class Menus { var open by mutableStateOf<Menu?>(null) }
 val LocalMenus = staticCompositionLocalOf { Menus() }
 
@@ -63,7 +63,7 @@ val OK = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
     LaunchedEffect(m) { if (m != null) under = page to page.focus else under?.let { (p, was) -> under = null; p.focus = was; p.returning++ } }
     if (m == null) return
     BackHandler { menus.open = null }
-    val start = m.options.indexOfFirst { it.now }.coerceAtLeast(0); val first = remember(m) { FocusRequester() }
+    val start = m.start; val first = remember(m) { FocusRequester() }
     // The menu may open while OK is held down. Letting go of it, or holding on, isn't a choice.
     var fresh by remember(m) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color(0x99000000)).onPreviewKeyEvent { e ->

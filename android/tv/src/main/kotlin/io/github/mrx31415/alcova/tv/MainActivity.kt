@@ -87,6 +87,9 @@ class MainActivity : ComponentActivity() {
                         is Page.Some -> SomePage(a, d.api, p)
                         is Page.Screen -> ScreenPage(a, d.api, p)
                         is Page.Made -> MadePage(a, d.api, p)
+                        is Page.Person -> PersonPage(a, d.api, p)
+                        is Page.Plugin -> PluginPage(a, d.api, p)
+                        is Page.Compare -> ComparePage(a, d.api, p)
                         is Page.Seen -> SeenPage(a, d.api, p)
                         is Page.Play -> PlayPage(a, d.api, p, { a.asking == null }) { a.back() }
                     }
