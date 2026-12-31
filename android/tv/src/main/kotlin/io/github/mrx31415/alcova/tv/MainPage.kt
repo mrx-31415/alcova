@@ -67,7 +67,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     TabRow(a.tab.ordinal, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp),
         indicator = { places, focused -> places.getOrNull(a.tab.ordinal)?.let { TabRowDefaults.PillIndicator(it, focused, activeColor = Ink.accent, inactiveColor = Ink.up) } }) {
         for (t in Tab.entries) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
-            colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.text, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(t.label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontSize = 16.sp) }
+            colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.text, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(if (t == Tab.Settings && a.update.found != null) "${t.label}  •" else t.label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontSize = 16.sp, lineHeight = 22.sp) }
     }
     val open: (Card) -> Unit = { a.go(Page.Scene(it.asScene())) }
     // Far down a list the menu is a long way up. So Left goes there when nothing is further to the left.
@@ -96,7 +96,13 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                     Looks(a, page)
                     Column(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp)) {
                         Heading(a.person?.let { "Signed in as $it" } ?: "Alcova")
-                        Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.\nAlcova for TV ${androidx.compose.ui.platform.LocalContext.current.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName }}")
+                        Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.")
+                        val u = a.update; val part = u.part
+                        Dim("Alcova for TV ${u.version}" + (u.found?.let { ". Version ${it.version} is out" } ?: "") + (u.note?.let { ". $it" } ?: ""))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            u.found?.let { Press(if (part != null) "Downloading, ${(part * 100).toInt()}%" else "Install ${it.version}", u::install, Modifier.remembered(page, "install"), strong = true) }
+                            Press("Look for new versions: " + if (u.on) "on" else "off", { u.turn(!u.on) }, Modifier.remembered(page, "look"))
+                        }
                         Dim(if (a.locked) "Alcova asks for your code whenever it is opened." else "A code of arrows or digits can keep children out. If you forget it, only clearing Alcova's data in this device's own settings helps.")
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Press(if (a.locked) "Change the code" else "Lock with a code", a::newCode, Modifier.remembered(page, "lock"))

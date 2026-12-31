@@ -40,8 +40,11 @@ Alcova is a separate project with its own code and its own taste.
 ![Alcova on a TV with a remote, on a laptop with a mouse and on a phone by touch, all in use](docs/images/devices.webp)
 
 One app that adapts to what you hold. On a phone the menu sits by your thumb, and holding a cover plays its preview. On a TV, open Alcova in
-the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back. Apps for Android and Android TV are on the
-[roadmap](docs/roadmap.md#open-issues).
+the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back.
+
+Android TV has an app of its own from 0.5.0 on. Download `alcova-tv-….apk` from the [releases](https://github.com/mrx-31415/alcova/releases) and
+install it on the TV. It finds Alcova at home by itself, and you sign in with a code on your phone. Once a day it asks GitHub whether there is a newer
+version, which you can turn off in its settings. An app for Android phones is on the [roadmap](docs/roadmap.md#open-issues).
 
 Several people can use it, each with their own ratings, favourites and history, and one switch makes the screen safe for work.
 

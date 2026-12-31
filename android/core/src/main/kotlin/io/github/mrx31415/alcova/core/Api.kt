@@ -69,7 +69,7 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
     }
 }
 
-private suspend fun Call.wait(): Response = suspendCancellableCoroutine { c ->
+internal suspend fun Call.wait(): Response = suspendCancellableCoroutine { c ->
     c.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) { if (c.isActive) c.resumeWithException(e) }
