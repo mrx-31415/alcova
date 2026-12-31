@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -31,7 +32,7 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
         val r = chain.request()
         val ours = r.url.scheme == base.scheme && r.url.host == base.host && r.url.port == base.port
         chain.proceed(if (!ours) r else r.newBuilder().apply { if (token != null) header("Authorization", "Bearer $token") else header("Origin", origin(base)) }.build())
-    }).build()
+    }).dispatcher(Dispatcher().apply { maxRequestsPerHost = 12 }).build()
 
     fun at(path: String): HttpUrl = requireNotNull(base.resolve(path)) { "not an address: $path" }
     /** A cover or photo. It never changes, so it is kept. */

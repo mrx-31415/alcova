@@ -23,12 +23,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Scene
 import io.github.mrx31415.alcova.core.say
@@ -43,7 +45,9 @@ import kotlinx.coroutines.CancellationException
     val x = s
     Box(Modifier.fillMaxSize()) {
         if (x?.cover != null) Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(.72f).fillMaxHeight()) {
-            AsyncImage(api.picture(x.cover!!, 1440), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            // The server has this width ready. A larger one it would have to make first.
+            val context = LocalContext.current; val small = api.picture(x.cover!!, 480)
+            AsyncImage(ImageRequest.Builder(context).data(api.picture(x.cover!!, 960)).placeholderMemoryCacheKey(small).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Ink.bg, Ink.bg.copy(alpha = .55f), Ink.bg.copy(alpha = .1f)))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.bg.copy(alpha = 0f), .55f to Ink.bg.copy(alpha = .1f), 1f to Ink.bg)))
         }

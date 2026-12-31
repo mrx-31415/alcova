@@ -46,12 +46,12 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                 Row(Modifier.padding(horizontal = Edge, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     for ((label, sort, desc) in ORDERS) Press(label, { a.sorted(sort, desc) }, Modifier.remembered(page, "sort-$sort"), strong = a.scenes?.query?.sort == sort)
                 }
-                a.scenes?.let { Grid(it, api, page, "scenes", "No scenes yet", open) }
+                a.scenes?.let { Grid(a, it, api, page, "scenes", "No scenes yet", open) }
             }
             Tab.Search -> Column {
                 Field(a.typed, { a.typed = it }, "Title, performer, studio or tag", a::search, Modifier.padding(horizontal = Edge, vertical = 6.dp).width(480.dp).remembered(page, "search"), action = ImeAction.Search)
                 LaunchedEffect(a.typed) { delay(350); a.search() }
-                a.found?.let { Grid(it, api, page, "found", "Nothing found for “${it.query.q}”", open) }
+                a.found?.let { Grid(a, it, api, page, "found", "Nothing found for “${it.query.q}”", open) }
             }
             Tab.Settings -> Column(Modifier.padding(horizontal = Edge, vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
                 Heading(a.person?.let { "Signed in as $it" } ?: "Alcova")
@@ -73,7 +73,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     if (on.isNotEmpty()) item("on") { Shelf("Continue watching") { itemsIndexed(on, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "on-${c.id}"), open) } } }
     val new = a.newest
     if (new != null) item("new") { Shelf("Added last") {
-        items(minOf(new.total ?: 5, new.query.limit), { it }) { i -> SceneCard(api, new[i], Modifier.width(248.dp).remembered(page, "new-$i"), open) }
+        items(minOf(new.total ?: 5, new.query.limit), { it }) { i -> LaunchedEffect(i, new[i] != null) { a.ahead(new, i + 4..i + 9) }; SceneCard(api, new[i], Modifier.width(248.dp).remembered(page, "new-$i"), open) }
     } }
     if (new?.total == 0) item("none") { Dim("No scenes yet. Add folders with videos in Alcova's settings, in a browser.", Modifier.padding(horizontal = Edge)) }
   }
@@ -84,11 +84,11 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), content = content)
 }
 
-@Composable private fun Grid(l: Listing, api: Api, page: Page, name: String, none: String, open: (Card) -> Unit) = key(l) {
+@Composable private fun Grid(a: Alcova, l: Listing, api: Api, page: Page, name: String, none: String, open: (Card) -> Unit) = key(l) {
     LaunchedEffect(l) { l.need(0) }
     l.problem?.let { Row(Modifier.padding(horizontal = Edge, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", { l.need(0) }) } }
     if (l.total == 0) Dim("$none.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
     LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().testTag(name), contentPadding = PaddingValues(start = Edge, end = Edge, top = 12.dp, bottom = Edge), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        items(l.total ?: if (l.problem == null) 8 else 0, { it }) { i -> LaunchedEffect(i) { l.need(i) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i"), open) } }
+        items(l.total ?: if (l.problem == null) 8 else 0, { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 12..i + 23) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i"), open) } }
     }
 }

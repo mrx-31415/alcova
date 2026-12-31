@@ -7,12 +7,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ImageRequest
+import coil3.size.Size
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
 import io.github.mrx31415.alcova.core.Keep
@@ -22,6 +25,8 @@ import io.github.mrx31415.alcova.core.Status
 import io.github.mrx31415.alcova.core.say
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -121,6 +126,8 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             try { unfinished = api.get("/me/continue?limit=20"); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
         newest?.need(0)
+        // While someone looks at Home, the first screens of Scenes get ready.
+        viewModelScope.launch { delay(1200); scenes?.let { it.need(0); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
     }
     fun sorted(sort: String, desc: Boolean) {
         val api = (door as? Door.In)?.api ?: return
@@ -131,6 +138,16 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         val q = typed.trim()
         if (q == found?.query?.q) return
         found = if (q.isEmpty()) null else Listing(viewModelScope, SceneQuery(q = q)) { api.post("/scenes/query", it) }.also { it.need(0) }
+    }
+
+    private val asked = HashSet<String>()
+    /** Gets covers before their cards are on the screen. Fetching and unpacking them takes a moment, which would show as empty cards. */
+    fun ahead(l: Listing, places: IntRange) {
+        val api = (door as? Door.In)?.api ?: return
+        val app = getApplication<Application>()
+        for (i in places) l[i]?.cover?.let { if (asked.add(it)) SingletonImageLoader.get(app).enqueue(ImageRequest.Builder(app).data(api.picture(it, 480)).size(Size.ORIGINAL).build()) }
+        // By then the first ones have left the memory, and are asked for again if someone comes back.
+        if (asked.size > 400) asked.clear()
     }
 
     fun go(p: Page) { pages += p }
