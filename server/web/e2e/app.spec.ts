@@ -1414,6 +1414,21 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   await page.evaluate(() => { localStorage.removeItem('theme') })
 })
 
+test('it can go on a Home Screen, and what is around the page has its colour', async ({ page }) => {
+  await open(page)
+  const about = await page.locator('link[rel=manifest]').getAttribute('href'), answer = await page.request.get(about!)
+  expect(answer.headers()['content-type']).toContain('application/manifest+json')
+  const app = await answer.json(); expect(app).toMatchObject({ name: 'Alcova', display: 'standalone', start_url: '/' })
+  for (const src of [await page.locator('link[rel=apple-touch-icon]').getAttribute('href'), ...app.icons.map((i: { src: string }) => i.src)]) expect((await page.request.get(src)).headers()['content-type']).toBe('image/png')
+  const same = () => page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content === getComputedStyle(document.documentElement).backgroundColor)
+  await expect.poll(same).toBe(true)
+  const dark = await page.locator('meta[name=theme-color]').getAttribute('content')
+  await page.evaluate(() => { localStorage.mode = 'light' }); await page.reload()
+  await expect(page.locator('meta[name=theme-color]')).not.toHaveAttribute('content', dark!)
+  await expect.poll(same).toBe(true)
+  await page.evaluate(() => { localStorage.removeItem('mode') })
+})
+
 test('your own theme is made, kept, refused when broken, and removed', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')

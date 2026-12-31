@@ -65,6 +65,8 @@
   app.enter()
   history.scrollRestoration = 'manual'
   $effect(() => { root.dataset.page = app.page === 'tags' && app.path[1] ? 'tidy' : app.page; root.classList.toggle('open', app.panel && (app.page === 'scenes' || app.page === 'moments' || listed !== 'scenes')) })
+  // What a phone draws around the page, such as the bar with the time, gets the page's colour.
+  $effect(() => { void [device.dark, device.theme, device.custom]; document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).backgroundColor) })
   $effect(() => { q = app.view.q })
   const type = () => { clearTimeout(wait); wait = window.setTimeout(() => { if (app.page === 'scenes' || app.page === 'moments') { app.view.q = q.trim(); app.changed() } else app.words(q.trim()) }, 160) }
   /** What the search in the bar looks through: the list on the page, else the scenes. */
