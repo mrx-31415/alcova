@@ -75,10 +75,14 @@ private const val CLOSE = """(()=>{const d=[...document.querySelectorAll('dialog
 private const val PAUSE = "document.querySelectorAll('video').forEach(v=>v.pause())"
 private const val WIDE = "(()=>{const v=document.querySelector(':fullscreen video');return !!v&&v.videoWidth>v.videoHeight})()"
 
-private class Looks(val told: (String, String, Boolean) -> Unit) { @JavascriptInterface fun looks(color: String, theme: String, light: Boolean) = told(color, theme, light) }
+/** What the pages may ask of the app: see lib/phone-app.ts. */
+private class Asked(val open: () -> Unit, val told: (String, String, Boolean) -> Unit) {
+    @JavascriptInterface fun looks(color: String, theme: String, light: Boolean) = told(color, theme, light)
+    @JavascriptInterface fun own() = open()
+}
 
 /** The web app itself. */
-@SuppressLint("SetJavaScriptEnabled") @Composable fun WebPage(a: Alcova, api: Api) {
+@SuppressLint("SetJavaScriptEnabled") @Composable fun WebPage(a: Alcova, api: Api, own: () -> Unit) {
     val act = LocalActivity.current!!; val origin = Api.origin(api.base)
     var at by rememberSaveable(origin) { mutableStateOf("$origin/") }
     var turn by remember { mutableIntStateOf(0) }
@@ -98,7 +102,7 @@ private class Looks(val told: (String, String, Boolean) -> Unit) { @JavascriptIn
             settings.allowFileAccess = false; settings.allowContentAccess = false
             // The room for Android's bars is made around it.
             ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> WindowInsetsCompat.CONSUMED }
-            addJavascriptInterface(Looks { c, t, light -> post {
+            addJavascriptInterface(Asked({ post { own() } }) { c, t, light -> post {
                 Regex("[0-9.]+").findAll(c).map { it.value.toFloat() }.toList().takeIf { it.size >= 3 && c.startsWith("rgb") }?.let { (r, g, b) -> behind = Color(r / 255, g / 255, b / 255) }
                 // The lock looks the same.
                 if (t.isNotEmpty() && (Theme.of(t) != a.theme || light != a.light)) a.wear(Theme.of(t), light)

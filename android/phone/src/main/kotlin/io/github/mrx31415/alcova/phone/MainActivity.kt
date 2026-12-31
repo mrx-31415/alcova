@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(alcova.light) { val c = android.graphics.Color.TRANSPARENT; val s = if (alcova.light) SystemBarStyle.light(c, c) else SystemBarStyle.dark(c); enableEdgeToEdge(s, s) }
             Look { Box {
                 // Under the lock nothing can be read out either.
-                Box(if (alcova.asking != null) Modifier.clearAndSetSemantics {} else Modifier) { if (alcova.door !is Door.In) Behind(alcova); App(alcova); (alcova.door as? Door.In)?.let { if (own) OwnPage(alcova, it.api) { own = false } } }
+                Box(if (alcova.asking != null) Modifier.clearAndSetSemantics {} else Modifier) { if (alcova.door !is Door.In) Behind(alcova); App(alcova) { own = true }; (alcova.door as? Door.In)?.let { if (own) OwnPage(alcova, it.api) { own = false } } }
                 alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } }
             } }
             // The list of apps used last shows a picture of each.
@@ -57,12 +57,12 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() { super.onUserLeaveHint(); alcova.away() }
 }
 
-@Composable fun App(a: Alcova) {
+@Composable fun App(a: Alcova, own: () -> Unit) {
     when (val d = a.door) {
         Door.Opening -> Box(Modifier.fillMaxSize())
         is Door.Address -> AddressPage(d.typed, d.problem, a::connect)
         is Door.Trouble -> Middle { Heading("No connection"); Dim("${d.problem}."); Press("Try again", { a.open() }, strong = true); Press("Another server", a::otherServer) }
         is Door.SignIn -> SignInPage(d.api, a.device, { a.signedIn(d.api, it) }, a::otherServer)
-        is Door.In -> WebPage(a, d.api)
+        is Door.In -> WebPage(a, d.api, own)
     }
 }
