@@ -12,7 +12,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -46,15 +46,36 @@ impl Spent {
     }
     fn database(&self) -> Duration { self.database.iter().map(|(a, b)| *b - *a).sum() }
 }
-tokio::task_local! { static REQUEST: Arc<Trace>; }
+tokio::task_local! { static REQUEST: Arc<Trace>; static PERSON: (); }
 thread_local! {
     static HERE: RefCell<Option<Arc<Trace>>> = const { RefCell::new(None) };
     /// Questions that aren't answered to the end yet.
     static OPEN: RefCell<Vec<(Instant, String)>> = const { RefCell::new(vec![]) };
+    /// Whether this thread now works for someone who waits for it.
+    static FOR_PERSON: Cell<bool> = const { Cell::new(false) };
+    /// How long it stood in line since it began, which isn't work.
+    static STOOD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+/// What is done in here is for someone who waits for it, also on the threads of `blocking`.
+pub async fn for_person<T>(f: impl Future<Output = T>) -> T { PERSON.scope((), f).await }
+pub fn for_a_person() -> bool { FOR_PERSON.get() }
+/// Does this for someone who waits for it.
+pub fn as_a_person<T>(f: impl FnOnce() -> T) -> T {
+    // Also when it panics, as the thread is used again.
+    struct Before(bool);
+    impl Drop for Before { fn drop(&mut self) { FOR_PERSON.set(self.0); } }
+    let _before = Before(FOR_PERSON.replace(true));
+    f()
+}
+/// Counts time in line as waiting for the request this thread works for.
+pub fn waited(d: Duration) {
+    HERE.with_borrow(|h| if let Some(t) = h { t.0.lock().unwrap().waited += d; STOOD.set(STOOD.get() + d); });
 }
 
 /// Does this on a thread that may wait, and counts it for the request it is for.
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, tokio::task::JoinError> {
+    let person = PERSON.try_with(|_| ()).is_ok();
+    let f = move || if person { as_a_person(f) } else { f() };
     let Ok(t) = REQUEST.try_with(Arc::clone) else { return tokio::task::spawn_blocking(f).await };
     let asked = Instant::now();
     tokio::task::spawn_blocking(move || {
@@ -63,7 +84,7 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
         struct Leave(Instant);
         impl Drop for Leave { fn drop(&mut self) {
             OPEN.with_borrow_mut(Vec::clear);
-            if let Some(t) = HERE.with_borrow_mut(Option::take) { t.0.lock().unwrap().worked += self.0.elapsed(); }
+            if let Some(t) = HERE.with_borrow_mut(Option::take) { t.0.lock().unwrap().worked += self.0.elapsed().saturating_sub(STOOD.take()); }
         } }
         t.0.lock().unwrap().waited += began - asked;
         HERE.set(Some(t));
