@@ -44,6 +44,7 @@ import kotlinx.coroutines.CancellationException
     var tries by remember { mutableStateOf(0) }
     LaunchedEffect(tries) { try { s = api.get("/scenes/${page.scene.id}"); page.scene = s; whole = true; problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) } }
     val x = s
+    val tracks = rememberTracks(a, api, x.id, false)
     Box(Modifier.fillMaxSize()) {
         if (x.cover != null) Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(.72f).fillMaxHeight()) {
             // The server has this width ready. A larger one it would have to make first.
@@ -60,12 +61,14 @@ import kotlinx.coroutines.CancellationException
                     if (x.cast.isNotEmpty()) Text(x.cast.joinToString(", ") { it.name }, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     x.details?.let { Dim(it, lines = if (x.moments.isEmpty()) 4 else 2) }
                     if (x.tags.isNotEmpty()) Dim(x.tags.joinToString("  ·  ") { it.name }, lines = 1)
+                    x.duration?.let { d -> tracks?.let { t -> Strip(t, d, Modifier.padding(top = 4.dp)) } }
                     if (x.missing) Text("The file isn't there. Is its disk connected?", color = Ink.bad)
                     else Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
                         val on = x.my.resumeAt
                         if (on <= 0 && page.focus == "start") page.focus = "play"
                         if (on > 0) { Press("Continue at ${time(on)}", { a.go(Page.Play(x.id, on)) }, Modifier.remembered(page, "play", true), strong = true); Press("From the start", { a.go(Page.Play(x.id, 0.0)) }, Modifier.remembered(page, "start")) }
                         else Press("Play", { a.go(Page.Play(x.id, 0.0)) }, Modifier.remembered(page, "play", true), strong = true)
+                        a.seeker?.let { Press(it.name, { a.go(Page.Seen(x)) }, Modifier.remembered(page, "seen")) }
                     }
                 }
                 problem?.let { Text("$it.", color = Ink.bad); Press("Try again", { tries++ }, Modifier.remembered(page, "again", true)) }

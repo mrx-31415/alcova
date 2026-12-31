@@ -12,15 +12,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -75,6 +78,8 @@ import io.github.mrx31415.alcova.core.Moment
 import io.github.mrx31415.alcova.core.Playback
 import io.github.mrx31415.alcova.core.Problem
 import io.github.mrx31415.alcova.core.Scene
+import io.github.mrx31415.alcova.core.Track
+import io.github.mrx31415.alcova.core.Tracks
 import io.github.mrx31415.alcova.core.Watched
 import io.github.mrx31415.alcova.core.Watching
 import io.github.mrx31415.alcova.core.can
@@ -94,7 +99,7 @@ import kotlinx.coroutines.launch
 private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 @OptIn(UnstableApi::class)
-@Composable fun PlayPage(api: Api, page: Page.Play, may: () -> Boolean, leave: () -> Unit) {
+@Composable fun PlayPage(a: Alcova, api: Api, page: Page.Play, may: () -> Boolean, leave: () -> Unit) {
     val life = LocalLifecycleOwner.current.lifecycle
     val id = page.id; val from = remember { page.at }
     val context = LocalContext.current; val scope = rememberCoroutineScope()
@@ -117,6 +122,9 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     var pick by remember { mutableStateOf<Int?>(null) }
     val moments = remember(scene) { scene?.moments.orEmpty().sortedBy { it.seconds } }
     val sheet = sheet(api, scene?.sprites)
+    /** What a plugin saw, and which row and stretch of it is chosen while it is shown. */
+    val tracks = rememberTracks(a, api, id, false); val rows = remember(tracks) { tracks?.seen.orEmpty() }
+    var lane by remember { mutableStateOf<Int?>(null) }; var block by remember { mutableIntStateOf(0) }
     val me = remember { FocusRequester() }
 
     fun tell(w: Watched?) { if (w != null) reports.launch { runCatching { api.post<Watched, Counted>("/me/plays", w) } } }
@@ -172,11 +180,21 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     fun move(by: Double) { if (length > 0) { jumping = true; aim = ((aim ?: position) + by).coerceIn(0.0, (length - 1).coerceAtLeast(0.0)) } }
     fun toggle() { if (problem != null) { way = 0; lost = 0; begin(position) } else if (player.playWhenReady) player.pause() else player.play() }
     fun moment(next: Boolean) { val t = aim ?: position; moments.let { l -> if (next) l.firstOrNull { it.seconds > t + 1 } else l.lastOrNull { it.seconds < t - 3 } }?.let { jumping = true; aim = it.seconds } }
-    BackHandler { if (pick != null) pick = null else if (shown && playing) shown = false else leave() }
+    fun row(i: Int) { lane = i; block = rows[i].at(position) }
+    BackHandler { if (lane != null) lane = null else if (pick != null) pick = null else if (shown && playing) shown = false else leave() }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).onKeyEvent { e ->
         val far = step(e.nativeKeyEvent.repeatCount).toDouble(); val first = e.nativeKeyEvent.repeatCount == 0
         val p = pick
-        val act: (() -> Unit)? = if (p != null && e.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) ({
+        val here = lane?.let(rows::getOrNull)
+        val act: (() -> Unit)? = if (here != null && e.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) ({
+            when (e.key) {
+                Key.DirectionLeft -> block = (block - 1).coerceAtLeast(0)
+                Key.DirectionRight -> block = (block + 1).coerceAtMost((here.starts.size - 1).coerceAtLeast(0))
+                Key.DirectionUp -> if (lane == 0) lane = null else row(lane!! - 1)
+                Key.DirectionDown -> if (lane!! < rows.lastIndex) row(lane!! + 1)
+                else -> if (first) here.starts.getOrNull(block)?.let { jumping = true; aim = it; lane = null; player.play() }
+            }
+        }) else if (p != null && e.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) ({
             when (e.key) {
                 Key.DirectionLeft -> pick = (p - 1).coerceAtLeast(0)
                 Key.DirectionRight -> pick = (p + 1).coerceAtMost(moments.lastIndex)
@@ -190,20 +208,20 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             Key.MediaRewind -> ({ move(-30.0) }); Key.MediaFastForward -> ({ move(30.0) })
             Key.MediaPrevious -> ({ moment(false) }); Key.MediaNext -> ({ moment(true) })
             Key.DirectionUp -> ({ if (moments.isNotEmpty()) pick = moments.indexOfLast { it.seconds <= position + .5 }.coerceAtLeast(0) })
-            Key.DirectionDown -> ({})
+            Key.DirectionDown -> ({ if (rows.isNotEmpty() && length > 0) row(rows.indexOfFirst { it.on(position) }.coerceAtLeast(0)) })
             else -> null
         }
         if (act != null && e.type == KeyEventType.KeyDown) { touched++; act() }
         act != null
     }.focusable().testTag("player")) {
         AndroidView({ SurfaceView(it).also(player::setVideoSurfaceView) }, Modifier.align(Alignment.Center).aspectRatio(ratio, ratio < 16f / 9))
-        if (shown || aim != null || problem != null || pick != null) Controls(api, scene, moments, pick, aim ?: position, length, playing, busy, problem, sheet.takeIf { jumping })
+        if (shown || aim != null || problem != null || pick != null || lane != null) Controls(api, scene, moments, pick, tracks, rows, lane, block, aim ?: position, length, playing, busy, problem, sheet.takeIf { jumping })
     }
 }
 
-@Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
+@Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, tracks: Tracks?, rows: List<Track>, lane: Int?, block: Int, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
     Text(s?.title ?: "", Modifier.padding(Edge), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    val word = problem?.let { "$it. Press OK to try again" } ?: if (busy) "Loading…" else if (!playing) "Paused" else null
+    val word = problem?.let { "$it. Press OK to try again" } ?: if (busy) "Loading…" else if (!playing && lane == null) "Paused" else null
     if (word != null) Text(word, Modifier.align(Alignment.Center).clip(Round).background(Color(0xb3000000)).padding(horizontal = 22.dp, vertical = 12.dp), color = if (problem != null) Ink.playBad else Color.White, fontSize = 18.sp)
     Column(Modifier.align(Alignment.BottomStart).padding(Edge), Arrangement.spacedBy(12.dp)) {
         if (pick != null) {
@@ -219,11 +237,18 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                 }
             }
         }
+        if (lane != null) {
+            val list = rememberLazyListState((lane - 2).coerceAtLeast(0))
+            LaunchedEffect(lane) { list.animateScrollToItem((lane - 2).coerceAtLeast(0)) }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 236.dp).clip(Round).background(Color(0xc0000000)).padding(horizontal = 16.dp).testTag("lanes"), list, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(rows, { _, r -> r.label }) { i, r -> Lane(r, length, Color.White, Color(0x55ffffff), Ink.playAccent, Modifier.alpha(if (i == lane) 1f else .6f), at, if (i == lane) block else null) }
+            }
+        }
         val part = if (length > 0) (at / length).toFloat().coerceIn(0f, 1f) else 0f
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (sheet != null && pick == null) {
+                if (sheet != null && pick == null && lane == null) {
                     val show = 220.dp
                     Tile(sheet, part, Modifier.offset(x = (wide * part - show / 2).coerceIn(0.dp, wide - show)).width(show).aspectRatio(sheet.width.toFloat() / sheet.height).clip(Round).testTag("frame"))
                 }
@@ -233,12 +258,14 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                     if (length > 0) s?.moments?.forEach { Box(Modifier.offset(x = wide * (it.seconds / length).toFloat().coerceIn(0f, 1f)).width(3.dp).height(12.dp).background(Ink.playMoment)) }
                     Box(Modifier.offset(x = wide * part - 8.dp).size(16.dp).clip(CircleShape).background(Color.White))
                 }
+                if (tracks != null && length > 0) Strip(tracks, length, empty = Color(0x33ffffff), other = Ink.playAccent)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("${time(at)} / ${time(length)}", Modifier.testTag("time"), color = Color.White, fontSize = 16.sp)
             s?.moments?.filter { it.seconds <= at + .5 }?.maxByOrNull { it.seconds }?.let { Text(it.title, color = Ink.playMoment, fontSize = 16.sp) }
-            if (moments.isNotEmpty()) Text(if (pick == null) "↑ Moments" else "OK goes there", color = Color(0xffc8d3ea), fontSize = 14.sp)
+            val hint = if (pick != null || lane != null) "OK goes there" else listOfNotNull("↑ Moments".takeIf { moments.isNotEmpty() }, "↓ What happens".takeIf { rows.isNotEmpty() }).joinToString("   ")
+            if (hint.isNotEmpty()) Text(hint, color = Color(0xffc8d3ea), fontSize = 14.sp)
         }
     }
 }
