@@ -3,7 +3,7 @@ import { on, Problem } from './api'
 /** What every page says about changes on their way: that one takes a moment, and that one didn't work. */
 const SOON = 300, SHOWN = 500, READ = 8000
 // These say so themselves, or are no change of someone's: a plugin's steps, and what was watched.
-const QUIET = /^\/(plugins\/[^/]+\/api|screens|me\/(plays|picks|pairs)|setup)(\/|$)/
+const QUIET = /^\/(plugins\/[^/]+\/(api|start)|screens|me\/(plays|picks|pairs)|setup)(\/|$)/
 class Saving {
   /** Changes that take longer than a moment */ slow = $state(0)
   /** What went wrong last */ wrong = $state('')

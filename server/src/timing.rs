@@ -36,7 +36,7 @@ const PAGES: usize = 60;
 #[derive(Default)]
 pub struct Trace(Mutex<Spent>);
 #[derive(Default)]
-struct Spent { waited: Duration, worked: Duration, /** Times something was asked of the database, which can be inside each other */ database: Vec<(Instant, Instant)>, queries: Vec<(String, Duration)> }
+struct Spent { /** Its address, if that says more than the pattern */ called: Option<String>, waited: Duration, worked: Duration, /** Times something was asked of the database, which can be inside each other */ database: Vec<(Instant, Instant)>, queries: Vec<(String, Duration)> }
 impl Spent {
     /// A question that starts another one, for each row it gets, counts once.
     fn asked(&mut self, from: Instant, to: Instant) {
@@ -67,6 +67,8 @@ pub fn as_a_person<T>(f: impl FnOnce() -> T) -> T {
     let _before = Before(FOR_PERSON.replace(true));
     f()
 }
+/// Tells requests with the same pattern apart, as plugins answer very different ones. Only for a name out of a short list.
+pub fn called(path: String) { HERE.with_borrow(|h| if let Some(t) = h { t.0.lock().unwrap().called = Some(path); }); }
 /// Counts time in line as waiting for the request this thread works for.
 pub fn waited(d: Duration) {
     HERE.with_borrow(|h| if let Some(t) = h { t.0.lock().unwrap().waited += d; STOOD.set(STOOD.get() + d); });
@@ -172,10 +174,11 @@ pub async fn follow(State(a): S, req: Request, next: Next) -> Response {
     // Only the pattern of the address is kept: `/scenes/{id}`.
     let Some(path) = req.extensions().get::<MatchedPath>().map(|p| p.as_str().trim_start_matches("/api/v1").to_string()) else { return next.run(req).await };
     if path == "/events" || path.starts_with("/work/") || path.starts_with("/server/timings") { return next.run(req).await; }
-    let (kind, trace, from) = (format!("{} {path}", req.method()), Arc::new(Trace::default()), Instant::now());
+    let (method, trace, from) = (req.method().clone(), Arc::new(Trace::default()), Instant::now());
     let mut r = REQUEST.scope(trace.clone(), next.run(req)).await;
     let all = from.elapsed();
-    let s = std::mem::take(&mut *trace.0.lock().unwrap());
+    let mut s = std::mem::take(&mut *trace.0.lock().unwrap());
+    let kind = format!("{method} {}", s.called.take().unwrap_or(path));
     let database = s.database();
     let own = s.worked.saturating_sub(database);
     let header = format!("wait;dur={}, db;dur={}, own;dur={}, total;dur={}", ms(s.waited), ms(database), ms(own), ms(all));

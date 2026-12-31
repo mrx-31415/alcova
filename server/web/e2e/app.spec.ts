@@ -3881,8 +3881,10 @@ test('quick settings in the menu change colours and SFW mode, and leave it open'
 
 test('a plugin has one line in the menu, under its own name', async ({ page }) => {
   await open(page)
-  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'recommendations', plugin: 'lister', name: 'Lister' }], pages: [{ plugin: 'lister', id: 'insights', name: 'Insights' }, { plugin: 'other', id: 'one', name: 'One' }, { plugin: 'other', id: 'two', name: 'Two' }] } }) })
-  await page.reload(); await page.getByRole('button', { name: /^Menu/ }).click()
+  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'recommendations', plugin: 'lister', name: 'Lister' }], pages: [{ plugin: 'lister', id: 'insights', name: 'Insights' }, { plugin: 'other', id: 'one', name: 'One' }, { plugin: 'other', id: 'two', name: 'Two' }], screens: [{ plugin: 'other', id: 'three', name: 'Three', icon: 'chart' }, { plugin: 'other', id: 'four', name: 'Four', icon: 'chart' }] } }) })
+  // Its program gets ready while someone chooses, once for all its pages. That it takes a while is nobody's concern.
+  const started: string[] = []; await page.route(/\/api\/v1\/plugins\/[^/]+\/start$/, async r => { started.push(r.request().url().split('/').at(-2)!); await new Promise(ok => setTimeout(ok, 1500)); await r.fulfill({ status: 204 }) })
+  await page.reload(); await page.getByRole('button', { name: /^Menu/ }).click(); await expect.poll(() => started).toEqual(['other']); await page.waitForTimeout(600); await expect(page.locator('.saving')).toBeHidden()
   await expect(page.locator('#menu').getByRole('region', { name: 'Plugins' }).getByRole('link')).toHaveText(['Lister', 'One'])
 })
 

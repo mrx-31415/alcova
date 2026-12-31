@@ -124,10 +124,12 @@
   /** In how many scenes something a plugin found waits for an answer. */
   let toCheck = $state(0)
   const checks = async () => { if (app.me?.can_edit && app.me.made_by.some(m => m.kind === 'moments')) try { toCheck = (await api.get<Schemas['FoundWaiting']>('/moments/found?limit=0')).total } catch { /* the next time it opens counts again */ } }
+  /** Programs of plugins rest when nobody asks them anything. Whoever opens the menu may open one next, so they get ready meanwhile. */
+  const ready = () => { for (const p of new Set(app.me?.screens.map(s => s.plugin))) api.post(`/plugins/${p}/start`, {}).catch(() => { /* the page says so if it doesn't work there either */ }) }
   // On wide screens the menu opens under the Menu button, wherever that is. On phones it sits above the dock.
   const place = (e: ToggleEvent) => {
     const m = e.currentTarget as HTMLElement, b = document.querySelector<HTMLElement>('.menub')
-    if (e.newState === 'open') checks()
+    if (e.newState === 'open') { checks(); ready() }
     if (e.newState !== 'open' || !b?.offsetParent) { m.style.left = m.style.top = ''; return }
     const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
