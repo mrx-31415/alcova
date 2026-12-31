@@ -214,13 +214,33 @@ class CoreTest {
         val on = s.with(json.decodeFromString("""{"name":"Alike","main":[{"block":"moments","id":"main.0","things":[{"scene":{"id":8,"title":"B"},"at":9.0},{"scene":{"id":9,"title":"C"},"at":1.0}]}]}"""), "main.0").main[0] as ScreenBlock.Many
         assertEquals(listOf(8L, 9L), on.things.map { it.scene.id }); assertEquals(null, on.next); assertEquals("More", on.actions[0].name)
         // The server refuses what it doesn't know, so nothing empty goes along but what it can leave out.
-        assertEquals("""{"values":{"like":[{"scene":7,"at":1.5}]},"press":{"block":"main.0","action":0,"thing":{"scene":8,"at":2.0}},"draws":["text","chosen","filter","choice","moments","scenes"]}""", json.encodeToString(AskScreen(s.values.with("age", null), Pressed("main.0", 0, SceneTime(8, 2.0)))))
+        assertEquals("""{"values":{"like":[{"scene":7,"at":1.5}]},"press":{"block":"main.0","action":0,"thing":{"scene":8,"at":2.0}},"draws":["text","chosen","filter","choice","moments","scenes","compare"]}""", json.encodeToString(AskScreen(s.values.with("age", null), Pressed("main.0", 0, SceneTime(8, 2.0)))))
         assertEquals("""{"like":[{"scene":7,"at":1.235,"to":2.0}]}""", Offer("More", listOf("player"), "like").opens(SceneTime.of(7, 1.23456, 2.0)).toString())
         assertEquals(SceneTime(7, 5.0), SceneTime.of(7, 5.0, 5.0))
         val f = json.decodeFromString<List<SavedFilter>>("""[{"id":1,"page":"scenes","name":"F","query":{"filter":{"field":"my.plays","op":"eq","value":0}}},{"id":2,"page":"scenes","name":"G","query":{"sort":"date"}},{"id":3,"page":"performers","name":"H","query":{"filter":{}}}]""").mapNotNull { it.named }
         assertEquals(listOf("F"), f.map { it.name }); assertEquals("""{"name":"F","filter":{"field":"my.plays","op":"eq","value":0}}""", f[0].value().toString())
         val me = json.decodeFromString<Me>("""{"id":1,"name":"A","screens":[{"plugin":"p","id":"alike","name":"Alike","icon":"alike","offers":[{"name":"More","places":["player","from-next-year"],"set":"like"}]}]}""")
         assertEquals("More", me.offers("player").single().second.name); assertTrue(me.offers("moment").isEmpty())
+    }
+
+    @Test fun whoMeetsWhom() {
+        fun world(n: Int) = World((1L..n).map { Contender(it, "P$it", scenes = (1 + it * 7 % 20).toInt(), favorite = it % 5 == 1L, rating = if (it % 4 == 1L) 60 else null) })
+        fun play(start: Run, w: World, most: Int): List<Two> { var r = start; val l = ArrayList<Two>(); while (l.size < most) { val t = r.ask(w) ?: break; l += t; r = r.after(t, Says.Left) }; return l }
+        for (fresh in listOf(false, true)) {
+            val w = world(40).copy(met = setOf(1L to 6L), later = setOf(1L to 11L)); val l = play(Run(fresh), w, 60)
+            assertEquals(60, l.map { it.key }.toSet().size); assertTrue((1L to 6L) !in l.map { it.key } && (1L to 11L) !in l.map { it.key })
+            l.zipWithNext { a, b -> assertTrue(listOf(a.left, a.right).none { it == b.left || it == b.right }) }
+        }
+        assertEquals(6, play(Run(), world(4), 100).size); assertEquals(null, Run().ask(world(1)))
+        // What a plugin made comes first, if both are there.
+        assertEquals(listOf(Two(3, 4), Two(7, 8)), play(Run(), world(20).copy(given = listOf(Two(99, 1), Two(3, 4), Two(4, 5), Two(7, 8))), 2))
+        val placed = world(12).copy(ladder = (1L..4).map { Rung(it, "P$it", won = 5) }); assertTrue(play(Run(true), placed, 4).all { it.left > 4 || it.right > 4 })
+        // The web app throws the same dice.
+        assertEquals(0.543658594833687, Run.dice(1, 2, 3), 1e-12)
+        val was = Ladder((1L..5).map { Rung(it, "P$it", won = 4) }); val now = Ladder(listOf(5L, 1L, 2L, 3L, 4L).map { Rung(it, "P$it", won = 5) })
+        assertEquals("P5 is your new #1", tells(was, now, Two(1, 5), Says.Right)); assertEquals(null, tells(was, was, Two(1, 2), Says.Left))
+        val third = Ladder(listOf(Rung(9, "A", won = 3), Rung(8, "B", lost = 1))); assertEquals("A has a place now: #1", tells(Ladder(third.rungs), third, Two(9, 8), Says.Left))
+        assertEquals(Two(8, 9), Pair2(PairSide(9, "A"), PairSide(8, "B")).facing(Two(8, 9)).two)
     }
 
     @Test fun numbersAndReasonsInWords() {

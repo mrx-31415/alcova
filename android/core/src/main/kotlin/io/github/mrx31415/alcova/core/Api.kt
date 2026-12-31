@@ -43,6 +43,9 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
     suspend inline fun <reified T> get(path: String): T = json.decodeFromString(ask("GET", path, null))
     suspend inline fun <reified B, reified T> post(path: String, body: B): T = json.decodeFromString(ask("POST", path, json.encodeToString(body)))
 
+    /** Where the answer says nothing. */
+    suspend inline fun <reified B> nothing(path: String, body: B) { ask("POST", path, json.encodeToString(body)) }
+
     @PublishedApi internal suspend fun ask(method: String, path: String, body: String?): String {
         val call = http.newCall(Request.Builder().url(at("/api/v1$path")).method(method, body?.toRequestBody("application/json".toMediaType()) ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null).build())
         return withContext(Dispatchers.IO) {

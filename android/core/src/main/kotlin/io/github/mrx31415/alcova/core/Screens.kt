@@ -61,10 +61,11 @@ import kotlinx.serialization.json.encodeToJsonElement
     @Serializable @SerialName("choice") data class Choice(override val id: String, val title: String, val value: String, val of: List<String>, val now: String) : ScreenBlock
     @Serializable @SerialName("moments") data class Moments(override val id: String, override val things: List<ScreenThing> = emptyList(), override val actions: List<ScreenAction> = emptyList(), override val next: Int? = null, override val problem: String? = null) : Many
     @Serializable @SerialName("scenes") data class Scenes(override val id: String, override val things: List<ScreenThing> = emptyList(), override val actions: List<ScreenAction> = emptyList(), override val next: Int? = null, override val problem: String? = null) : Many
+    @Serializable @SerialName("compare") data class Compare(override val id: String, /** performer, studio or tag */ val kind: String) : ScreenBlock
     @Serializable data class Unknown(override val id: String = "") : ScreenBlock
     companion object {
         /** What the apps draw. The server makes something simpler of the rest, or leaves it out. */
-        val DRAWS = listOf("text", "chosen", "filter", "choice", "moments", "scenes")
+        val DRAWS = listOf("text", "chosen", "filter", "choice", "moments", "scenes", "compare")
     }
 }
 

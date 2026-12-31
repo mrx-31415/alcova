@@ -37,6 +37,10 @@ class Screening(private val scope: CoroutineScope, private val api: Api, val of:
     private var asking: Job? = null
     private var going: Job? = null
 
+    private var matching: Matching? = null
+    /** Two to choose between, if the page is for that. It goes on where it was. */
+    fun matching(kind: String) = matching?.takeIf { it.kind == kind } ?: Matching(scope, api, kind).also { matching = it }
+
     init { again() }
 
     fun again() {

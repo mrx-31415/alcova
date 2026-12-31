@@ -65,6 +65,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /** A plugin's page where someone chooses: what they chose on the left, what comes of it beside that. */
 @Composable fun ScreenPage(a: Alcova, api: Api, page: Page.Screen) {
     val s = page.now; val shown = s.shown; val menus = LocalMenus.current
+    shown?.main?.firstNotNullOfOrNull { it as? ScreenBlock.Compare }?.let { return ComparePart(a, api, page, remember(it.kind) { s.matching(it.kind) }, shown.name) }
     val controls = shown?.controls.orEmpty().filter { it !is ScreenBlock.Unknown && (it !is ScreenBlock.Chosen || it.times.isNotEmpty()) }
     val me = remember { FocusRequester() }; val grid = rememberLazyGridState()
     var held by remember { mutableStateOf(false) }; var seen by remember { mutableIntStateOf(s.turn) }

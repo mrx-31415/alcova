@@ -26,7 +26,7 @@ import kotlinx.serialization.json.putJsonArray
 @Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0)
 @Serializable data class Card(
     val id: Long, val title: String, val cover: String? = null, val date: String? = null, val duration: Double? = null, val height: Int? = null,
-    val missing: Boolean = false, val studio: Ref? = null, val performers: List<Ref> = emptyList(), val my: Mine = Mine(),
+    val missing: Boolean = false, val studio: Ref? = null, val performers: List<Ref> = emptyList(), val my: Mine = Mine(), /** Has a short clip of itself */ @SerialName("has_preview") val preview: Boolean = false,
 )
 @Serializable data class SceneQuery(val q: String = "", val sort: String = "date", val desc: Boolean = true, val offset: Int = 0, val limit: Int = 60, val seed: Int = 0, val filter: JsonObject? = null) {
     companion object {
