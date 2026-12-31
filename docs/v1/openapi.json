@@ -2840,6 +2840,185 @@
         }
       }
     },
+    "/api/v1/me/picks": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "My picks, newest first",
+        "description": "Names come from `/names`. Those about something you can't see now aren't there, and come back when you can.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only picks between these",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PickKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Leave out this many of the newest",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, up to 500",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPicks"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Say which of two I would rather see more of",
+        "description": "It changes no rating or favourite. The same two can be picked again later: every pick stays.",
+        "operationId": "pick",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPick"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickKept"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Take all my picks of a kind back, also those about something I can't see now",
+        "operationId": "clear",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Picks between these go",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PickKind"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "None are left"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/picks/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Take one of my picks back",
+        "operationId": "take_back",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/plays": {
       "post": {
         "tags": [
@@ -17772,6 +17951,69 @@
           }
         }
       },
+      "MyPick": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "left",
+          "right",
+          "says",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          },
+          "left": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "right": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "says": {
+            "$ref": "#/components/schemas/PickSays"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene both were shown from"
+          }
+        }
+      },
+      "MyPicks": {
+        "type": "object",
+        "required": [
+          "total",
+          "picks"
+        ],
+        "properties": {
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyPick"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "MyScreen": {
         "type": "object",
         "description": "An interactive page of a plugin that is on",
@@ -17993,6 +18235,53 @@
           "name",
           "no"
         ]
+      },
+      "NewPick": {
+        "type": "object",
+        "required": [
+          "request",
+          "kind",
+          "left",
+          "right",
+          "says"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PickKind"
+          },
+          "left": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "request": {
+            "type": "string",
+            "description": "Your own name for it, up to 64 characters. Sending the same again changes nothing"
+          },
+          "right": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "says": {
+            "$ref": "#/components/schemas/PickSays"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene both were shown from, if that is what was asked"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "kind": "performer",
+          "left": 1,
+          "request": "b1f0",
+          "right": 2,
+          "says": "left",
+          "scene": null
+        }
       },
       "NewScene": {
         "type": "object",
@@ -20183,6 +20472,35 @@
           }
         ],
         "description": "Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used."
+      },
+      "PickKept": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PickKind": {
+        "type": "string",
+        "description": "What a pick can be between. Both sides are of the same kind",
+        "enum": [
+          "performer",
+          "studio",
+          "tag"
+        ]
+      },
+      "PickSays": {
+        "type": "string",
+        "enum": [
+          "left",
+          "right",
+          "tie"
+        ]
       },
       "PictureProgress": {
         "type": "object",

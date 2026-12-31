@@ -103,6 +103,7 @@ A query is a tree, and also what a saved filter stores:
 | | |
 |---|---|
 | `PUT /me/ratings/{kind}/{id}`, `PUT /me/favorites/{kind}/{id}` | A rating is 1 to 100, shown as out of 10 with one decimal, so 73 is 7.3. `DELETE` takes it away |
+| `GET`, `POST /me/picks`, `DELETE /me/picks/{id}` | Which of two performers, studios or tags I would rather see more of, for [plugins to learn from](plugin-picks.md). `DELETE /me/picks?kind=tag` takes all of a kind back |
 | `GET /me/for-you` | Scenes you haven't watched, best first, at most 500, each with reasons as data: a favourite or well-rated performer, studio or tag. In parts with `offset` and `limit`; another `revision` means the order changed and earlier parts don't fit |
 | `PUT /me/for-you` | Say yes or no to a plugin making lists for you. No deletes them ([lists](plugin-recommendations.md)) |
 | `GET /me/pages/{plugin}/{page}` | A page a plugin made for you, as blocks to draw, with the cards of its scenes. `GET /me` lists them ([pages](plugin-pages.md)) |

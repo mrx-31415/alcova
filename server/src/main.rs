@@ -14,6 +14,7 @@ mod log;
 mod doubles;
 mod performers;
 mod pages;
+mod picks;
 mod pairing;
 mod people_find;
 mod runs;
@@ -104,6 +105,8 @@ mod plugin_tests;
 mod found_tests;
 #[cfg(test)]
 mod recommend_tests;
+#[cfg(test)]
+mod pick_tests;
 #[cfg(test)]
 mod source_tests;
 #[cfg(test)]

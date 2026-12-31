@@ -887,6 +887,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/picks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My picks, newest first
+         * @description Names come from `/names`. Those about something you can't see now aren't there, and come back when you can.
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Say which of two I would rather see more of
+         * @description It changes no rating or favourite. The same two can be picked again later: every pick stays.
+         */
+        post: operations["pick"];
+        /** Take all my picks of a kind back, also those about something I can't see now */
+        delete: operations["clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/picks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take one of my picks back */
+        delete: operations["take_back"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plays": {
         parameters: {
             query?: never;
@@ -6199,6 +6241,30 @@ export interface components {
              */
             rating?: number | null;
         };
+        MyPick: {
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            at: number;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["PickKind"];
+            /** Format: int64 */
+            left: number;
+            /** Format: int64 */
+            right: number;
+            says: components["schemas"]["PickSays"];
+            /**
+             * Format: int64
+             * @description The scene both were shown from
+             */
+            scene?: number | null;
+        };
+        MyPicks: {
+            picks: components["schemas"]["MyPick"][];
+            total: number;
+        };
         /** @description An interactive page of a plugin that is on */
         MyScreen: {
             icon?: components["schemas"]["ScreenIcon"] | null;
@@ -6278,6 +6344,31 @@ export interface components {
         };
         /** @enum {string} */
         NewPeople: "full" | "name" | "no";
+        /**
+         * @example {
+         *       "kind": "performer",
+         *       "left": 1,
+         *       "request": "b1f0",
+         *       "right": 2,
+         *       "says": "left",
+         *       "scene": null
+         *     }
+         */
+        NewPick: {
+            kind: components["schemas"]["PickKind"];
+            /** Format: int64 */
+            left: number;
+            /** @description Your own name for it, up to 64 characters. Sending the same again changes nothing */
+            request: string;
+            /** Format: int64 */
+            right: number;
+            says: components["schemas"]["PickSays"];
+            /**
+             * Format: int64
+             * @description The scene both were shown from, if that is what was asked
+             */
+            scene?: number | null;
+        };
         NewScene: {
             /** @description Whether its library may ask services */
             askable: boolean;
@@ -6922,6 +7013,17 @@ export interface components {
         } | {
             found: string;
         };
+        PickKept: {
+            /** Format: int64 */
+            id: number;
+        };
+        /**
+         * @description What a pick can be between. Both sides are of the same kind
+         * @enum {string}
+         */
+        PickKind: "performer" | "studio" | "tag";
+        /** @enum {string} */
+        PickSays: "left" | "right" | "tie";
         PictureProgress: {
             moments_made: number;
             moments_total: number;
@@ -11721,6 +11823,132 @@ export interface operations {
             };
             /** @description It isn't there */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: {
+                /** @description Only picks between these */
+                kind?: components["schemas"]["PickKind"] | null;
+                /** @description Leave out this many of the newest */
+                offset?: number;
+                /** @description At most this many, up to 500 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPicks"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    pick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPick"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickKept"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    clear: {
+        parameters: {
+            query: {
+                /** @description Picks between these go */
+                kind: components["schemas"]["PickKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description None are left */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    take_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gone */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -31,7 +31,7 @@ struct ScenesMerged { /** For `/runs/{id}/undo` */ run: i64 }
 pub(crate) type Row = Map<String, Value>;
 /// Tables with rows of a scene, by `scene_id`. All of them are kept, so that undoing puts them back. What a plugin said
 /// is about the file it read, so it doesn't go to the scene that stays.
-const OF_SCENE: [&str; 13] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags"];
+const OF_SCENE: [&str; 14] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags", "picks"];
 /// Tables with rows of anything, by `kind` and `item`.
 const OF_ITEM: [&str; 9] = ["sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
 #[derive(Serialize, Deserialize, Default)]
@@ -113,6 +113,7 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
         }
     }
     c.execute("UPDATE history SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
+    c.execute("UPDATE picks SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
     // Stash has those plays, or had its chance to get them, on its own scene: they aren't sent to the other one too.
     let links: Vec<(String, String)> = c.prepare_cached("SELECT stash,stash_id FROM stash_links WHERE kind='scene' AND item=?1")?.query_map([id], |x| Ok((x.get(0)?, x.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (s, there) in &links {
@@ -174,6 +175,7 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
             let mut row = row.clone();
             match t.as_str() {
                 "scene_files" => { c.execute("UPDATE scene_files SET scene_id=?3 WHERE file_id=?1 AND scene_id=?2", params![int(&row, "file_id"), into, id])?; }
+                "picks" => { c.execute("UPDATE picks SET scene_id=?3 WHERE id=?1 AND scene_id=?2", params![int(&row, "id"), into, id])?; }
                 "history" => { c.execute("UPDATE history SET scene_id=?3 WHERE id=?1 AND scene_id=?2", params![int(&row, "id"), into, id])?; }
                 "plugin_found" => {
                     // Another one may have its number by now.

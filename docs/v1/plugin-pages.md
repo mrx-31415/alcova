@@ -67,8 +67,8 @@ each page, and so does the page with the plugin's lists.
 
 Blocks are added when a plugin needs one that others could use too. Planned, in this order:
 
-1. **Choose:** two or more things to pick from, for matchups. Alcova keeps the answer and gives it to the plugin with its next
-   job, so a pick never waits.
+1. **Choose:** two things to pick from, for matchups. Alcova keeps the answer and gives it to the plugin with its next
+   job, so a pick never waits. [Picks](plugin-picks.md) has the design.
 2. **Things that aren't in the library,** as cards, for finding new scenes.
 3. **Other places:** a block on the page of a scene, performer, studio or tag.
 4. [Tracks and found moments](plugin-moments.md) as blocks of the same family.
