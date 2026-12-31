@@ -30,7 +30,8 @@
       if (!made) { if (pair && o.src) pair = { ...pair, old: o.state === 'ready' }; return }
       made = false
       if (o.src && o.original && o.src !== had) { pair = bothOf(o, true); changed().catch(() => {}) }
-      else if (o.state === 'failed' || had) says = 'It couldn’t be made sharper. The log says why'
+      else if (o.failed || o.state === 'failed') says = 'It couldn’t be made sharper. The log says why'
+      else if (had) says = 'Made again. It came out the same as before'
       else if (o.state === 'left') says = `Nothing better to offer: this ${it} is as large as it gets`
     })
   })

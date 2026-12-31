@@ -11587,12 +11587,17 @@
         "type": "object",
         "required": [
           "state",
+          "failed",
           "changed"
         ],
         "properties": {
           "changed": {
             "type": "boolean",
             "description": "The plugin or its settings changed since: made again, it could come out different"
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "The last try went wrong. What was made before is still there"
           },
           "note": {
             "type": [

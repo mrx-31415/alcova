@@ -4559,8 +4559,8 @@ test('a small photo is made sharper, wipes in, and goes back and forth', async (
   const real = await page.request.get('/api/v1/performers/1').then(r => r.json()), other = people.find(p => p.picture && p.picture !== real.picture)!.picture!, src = `/api/v1/pictures/${other}`
   let state = 'small', done = false, changed = false, wrongly = false; const sent: string[] = []
   await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }] } }) })
-  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && done) state = wrongly ? 'failed' : 'kept'; const both = state === 'kept' || state === 'ready'; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, note: null, src: both ? src : null, original: both ? real.picture : null, changed: both && changed } }) })
-  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; done = false; if (wrongly) setTimeout(() => (done = true), 2500); sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { queued: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && done) state = 'kept'; const both = state === 'kept' || state === 'ready' || changed; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, note: null, src: both ? src : null, original: both ? real.picture : null, changed: both && changed, failed: both && wrongly } }) })
+  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; done = false; if (changed) setTimeout(() => (done = true), 2500); sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { queued: 1 } }) })
   await page.route(/\/better-pictures\/performer\/answer$/, route => { state = 'kept'; sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { run: 1, kept: 1 } }) })
   await page.route(/\/better-pictures\/performer\/1\/original$/, route => { state = 'ready'; sent.push('original'); return route.fulfill({ json: { run: 2, kept: 0 } }) })
   await page.goto('/#/performer/1')
@@ -4590,7 +4590,10 @@ test('a small photo is made sharper, wipes in, and goes back and forth', async (
   // Other settings since: it can be made again. If that goes wrong it says so, on the page where one waited for it.
   changed = wrongly = true; await page.goto('/#/performers'); await page.goto('/#/performer/1'); await edit.click()
   await box.getByRole('button', { name: 'Make it again' }).click(); await expect(box).toHaveCount(0); await expect(page.getByText('It couldn’t be made sharper')).toBeVisible({ timeout: 15_000 })
-  expect(sent).toEqual(['{"ids":[1],"again":true}', 'original', '{"keep":[1]}', 'original', '{"keep":[1]}', '{"ids":[1],"again":true}'])
+  // The same again is no failure, and it says so.
+  wrongly = false; await page.goto('/#/performers'); await page.goto('/#/performer/1'); await edit.click()
+  await box.getByRole('button', { name: 'Make it again' }).click(); await expect(page.getByText('Made again. It came out the same as before')).toBeVisible({ timeout: 15_000 })
+  expect(sent).toEqual(['{"ids":[1],"again":true}', 'original', '{"keep":[1]}', 'original', '{"keep":[1]}', '{"ids":[1],"again":true}', '{"ids":[1],"again":true}'])
 })
 
 test('many small photos are made sharper, come in one by one, and each can go back', async ({ page, hasTouch }) => {

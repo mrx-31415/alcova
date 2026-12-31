@@ -1734,6 +1734,7 @@ async fn a_sharper_picture_is_used_right_away_and_can_go_back() {
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1/0123456789abcdef0123456789abcdef", None).await.status, 404);
     let o = one().await;
     assert_eq!((&o["state"], &o["original"], &o["changed"]), (&json!("kept"), &before, &json!(false)), "{o}");
+    assert_eq!(o["failed"], json!(false));
     assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 0, "made": 1}));
 
     // Back and forth, as often as one likes. Pressed twice, such as in two windows, nothing more happens.

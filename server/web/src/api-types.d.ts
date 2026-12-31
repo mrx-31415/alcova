@@ -3824,6 +3824,8 @@ export interface components {
         BetterOne: {
             /** @description The plugin or its settings changed since: made again, it could come out different */
             changed: boolean;
+            /** @description The last try went wrong. What was made before is still there */
+            failed: boolean;
             /**
              * @description What the plugin says it is doing
              * @example Waiting for room on the graphics card
