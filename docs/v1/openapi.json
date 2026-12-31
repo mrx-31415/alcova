@@ -18993,6 +18993,7 @@
           "plugin",
           "id",
           "name",
+          "shape",
           "offers"
         ],
         "properties": {
@@ -19025,6 +19026,10 @@
           "plugin": {
             "type": "string",
             "example": "more-like-this"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ScreenShape",
+            "description": "So a client can leave out pages that don't suit it"
           }
         }
       },

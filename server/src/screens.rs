@@ -412,7 +412,7 @@ pub fn named(files: &[String], asked: bool) -> Result<(), String> {
 
 /// An interactive page of a plugin that is on
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
-pub struct MyScreen { #[schema(example = "more-like-this")] pub plugin: String, #[schema(example = "alike")] pub id: String, #[schema(example = "More like this")] pub name: String, /** None if the plugin named none */ pub icon: Option<Icon>, /** What the plugin offers elsewhere, that opens this page */ pub offers: Vec<Offered> }
+pub struct MyScreen { #[schema(example = "more-like-this")] pub plugin: String, #[schema(example = "alike")] pub id: String, #[schema(example = "More like this")] pub name: String, /** None if the plugin named none */ pub icon: Option<Icon>, /** So a client can leave out pages that don't suit it */ pub shape: Shape, /** What the plugin offers elsewhere, that opens this page */ pub offers: Vec<Offered> }
 /// An action of a plugin in a place of Alcova's. It opens the page with one value set to what it was pressed on
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
 #[schema(as = ScreenOffer)]
@@ -421,7 +421,7 @@ pub struct Offered { #[schema(example = "More like this")] pub name: String, pub
 pub fn mine(a: &App, found: &[(String, Result<Manifest, String>)], on: &[String]) -> Vec<MyScreen> {
     found.iter().filter(|(id, _)| on.contains(id)).filter_map(|(id, m)| Some((id, m.as_ref().ok()?))).filter(|(_, m)| !m.screens.is_empty()).flat_map(|(id, m)| {
         read(&plugins::folder(a, id), m).unwrap_or_default().into_iter().map(move |s| MyScreen {
-            plugin: id.clone(), offers: s.offers.iter().map(|o| Offered { name: o.name.clone(), places: o.r#in.clone(), set: o.set.keys().next().cloned().unwrap_or_default() }).collect(), id: s.id, name: s.name, icon: s.icon })
+            plugin: id.clone(), offers: s.offers.iter().map(|o| Offered { name: o.name.clone(), places: o.r#in.clone(), set: o.set.keys().next().cloned().unwrap_or_default() }).collect(), id: s.id, name: s.name, icon: s.icon, shape: s.shape })
     }).collect()
 }
 

@@ -6646,6 +6646,8 @@ export interface components {
             offers: components["schemas"]["ScreenOffer"][];
             /** @example more-like-this */
             plugin: string;
+            /** @description So a client can leave out pages that don't suit it */
+            shape: components["schemas"]["ScreenShape"];
         };
         Named: {
             /** Format: int64 */
