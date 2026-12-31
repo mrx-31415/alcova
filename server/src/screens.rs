@@ -381,7 +381,7 @@ impl Screen {
 /// The pages a plugin describes in the files its manifest names.
 pub fn read(folder: &std::path::Path, m: &Manifest) -> Result<Vec<Screen>, String> {
     let mut all: Vec<Screen> = vec![];
-    let asked = if m.screens.is_empty() { Requests::new() } else { plugin_api::read(folder, m)? };
+    let asked = if m.screens.is_empty() { Default::default() } else { plugin_api::read(folder, m)? };
     for f in &m.screens {
         let one = || -> Result<Screen> {
             ensure!(plain_name(f), "It must be a file in its folder");
