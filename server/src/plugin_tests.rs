@@ -4,6 +4,7 @@ use crate::media::ClipFacts;
 use crate::plugins::{self, Permissions, parse_manifest};
 use crate::tests::{Client, library};
 use crate::{App, work};
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -254,6 +255,33 @@ fn manifest_rules() {
     for (s, n) in [("2 KB", 2000), ("1.5 GB", 1_500_000_000), ("1 TB", 1_000_000_000_000)] {
         assert_eq!(parse_manifest(&ok.replace("10 MB", s)).unwrap().permissions.store, Some(n));
     }
+}
+
+#[tokio::test]
+async fn looking_at_a_plugin_waits_for_nobody_who_writes() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    install(&a, "other", &manifest("other", "1.0.0", ""));
+    let version = |id: &str| a.db.read(|c| Ok(c.query_row("SELECT version FROM plugins WHERE id=?1", [id], |r| r.get::<_, String>(0)).optional()?)).unwrap();
+    // One alone is noted without the others.
+    assert_eq!(plugins::manifest(&a, "fake").unwrap().unwrap().version, "0.1.0");
+    assert_eq!((version("fake").as_deref(), version("other")), (Some("0.1.0"), None));
+    assert!(["..", "", "nobody", "../plugins/fake"].iter().all(|id| plugins::manifest(&a, id).unwrap().is_none()));
+    assert_eq!(plugins::sync(&a).unwrap().len(), 2);
+    let (say, hear) = std::sync::mpsc::channel();
+    a.db.write(|_| {
+        let b = a.clone();
+        std::thread::spawn(move || say.send((plugins::manifest(&b, "fake").unwrap().is_some(), plugins::sync(&b).unwrap().len())).unwrap());
+        assert_eq!(hear.recv_timeout(std::time::Duration::from_secs(20)).expect("it waited for the one who writes"), (true, 2));
+        Ok(())
+    }).unwrap();
+    // What is new is noted at once, and one whose folder is gone is forgotten.
+    install(&a, "fake", &manifest("fake", "0.2.0", ""));
+    plugins::manifest(&a, "fake").unwrap();
+    assert_eq!(version("fake").as_deref(), Some("0.2.0"));
+    std::fs::remove_dir_all(a.data.join("plugins/other")).unwrap();
+    plugins::sync(&a).unwrap();
+    assert_eq!((version("fake").is_some(), version("other")), (true, None));
 }
 
 #[test]
