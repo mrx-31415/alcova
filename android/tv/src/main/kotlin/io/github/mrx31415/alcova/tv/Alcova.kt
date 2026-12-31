@@ -18,16 +18,25 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
+import io.github.mrx31415.alcova.core.Hits
 import io.github.mrx31415.alcova.core.Keep
 import io.github.mrx31415.alcova.core.Listing
+import io.github.mrx31415.alcova.core.Lock
+import io.github.mrx31415.alcova.core.MomentPage
+import io.github.mrx31415.alcova.core.MomentQuery
+import io.github.mrx31415.alcova.core.Scene as Full
 import io.github.mrx31415.alcova.core.SceneQuery
 import io.github.mrx31415.alcova.core.Status
 import io.github.mrx31415.alcova.core.say
+import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
@@ -48,16 +57,28 @@ sealed interface Door {
     data class In(val api: Api) : Door
 }
 
+/** What a search found, by kind. */
+class Results(val asked: String, val hits: Hits, val moments: MomentPage?)
+
+/** The code is being pressed: to open the app, or to choose one, twice. */
+sealed interface Asking { data object Open : Asking; data class New(val first: String? = null) : Asking }
+
 enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Search("Search"), Settings("Settings") }
 
 /** A page. It remembers what had the focus, so Back returns to it. */
 sealed class Page {
     var focus: String? = null
+    /** What had it when the page was left, until that has it again. Meanwhile the focus lands on whatever is there first. */
+    var wanted by mutableStateOf<String?>(null)
     /** Something on it has the focus. */
     var held = false
     class Main : Page()
-    class Scene(val id: Long, val title: String) : Page()
-    class Play(val id: Long, val at: Double) : Page()
+    /** What is known of it shows until the rest has come. */
+    class Scene(var scene: Full) : Page()
+    /** Scenes with something in common, such as a performer. */
+    class Some(val title: String, val list: Listing) : Page()
+    /** Where it is changes while it plays, so it goes on there after the lock. */
+    class Play(val id: Long, var at: Double) : Page()
 }
 
 class Alcova(app: Application) : AndroidViewModel(app) {
@@ -70,13 +91,14 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var unfinished by mutableStateOf<List<Card>?>(null); private set
     var newest by mutableStateOf<Listing?>(null); private set
     var scenes by mutableStateOf<Listing?>(null); private set
-    var found by mutableStateOf<Listing?>(null); private set
+    var found by mutableStateOf<Results?>(null); private set
     var problem by mutableStateOf<String?>(null); private set
     var person by mutableStateOf<String?>(null); private set
     var typed by mutableStateOf("")
+    var wrongSearch by mutableStateOf<String?>(null); private set
     private var opening: Job? = null
+    private var looking: Job? = null
 
-    init { open() }
 
     /** What this device is called in the list of signed-in devices. */
     val device: String get() = (Settings.Global.getString(getApplication<Application>().contentResolver, Settings.Global.DEVICE_NAME)?.trim()?.ifEmpty { null } ?: "${Build.MANUFACTURER} ${Build.MODEL}").filterNot(Char::isISOControl).take(60)
@@ -88,7 +110,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     fun open(to: HttpUrl? = keep.server) {
         if (to == null) { door = Door.Address(); return }
         val new = to != keep.server
-        door = Door.Opening
+        // Someone who was in before sees what there was at once. Whether that is still so is asked meanwhile.
+        val already = !new && door is Door.In
+        if (!already) door = Door.Opening
         opening?.cancel()
         opening = viewModelScope.launch {
             try {
@@ -97,12 +121,12 @@ class Alcova(app: Application) : AndroidViewModel(app) {
                 if (new) keep.server(to)
                 when {
                     s.needsSetup -> door = Door.Trouble("This server isn't set up yet. Do that in a browser first")
-                    s.signedIn -> enter(api)
-                    else -> { keep.token(null); door = Door.SignIn(api(to, null)) }
+                    s.signedIn -> if (!already) enter(api)
+                    else -> { keep.token(null); forget(); door = Door.SignIn(api(to, null)) }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 val why = if (e is java.io.IOException) say(e) else "There is no Alcova at that address"
-                door = if (new) Door.Address(why, Api.origin(to).removePrefix("http://")) else Door.Trouble(why)
+                if (already) problem = why else door = if (new) Door.Address(why, Api.origin(to).removePrefix("http://")) else Door.Trouble(why)
             }
         }
     }
@@ -112,8 +136,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     fun signedIn(from: Api, token: String) { keep.token(token); enter(api(from.base, token)) }
     private fun enter(api: Api) {
         forget()
-        door = Door.In(api)
-        newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30)) { api.post("/scenes/query", it) }
+        door = Door.In(api); keep.entered = true
+        unfinished = keep.last("on")
+        newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), keep.last("new"), { later { keep.remember("new", it) } }) { api.post("/scenes/query", it) }
         sorted("date", true)
         refresh()
         viewModelScope.launch { runCatching { person = api.get<io.github.mrx31415.alcova.core.Me>("/me").name } }
@@ -123,22 +148,38 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return
         viewModelScope.launch {
-            try { unfinished = api.get("/me/continue?limit=20"); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
+            try { val on: List<Card> = api.get("/me/continue?limit=20"); unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
         newest?.need(0)
         // While someone looks at Home, the first screens of Scenes get ready.
-        viewModelScope.launch { delay(1200); scenes?.let { it.need(0); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
+        viewModelScope.launch { delay(400); scenes?.let { it.need(0); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
     }
     fun sorted(sort: String, desc: Boolean) {
         val api = (door as? Door.In)?.api ?: return
-        scenes = Listing(viewModelScope, SceneQuery(sort = sort, desc = desc, seed = if (sort == "random") (1..1_000_000).random() else 0)) { api.post("/scenes/query", it) }
+        val usual = sort == "date"
+        scenes = Listing(viewModelScope, SceneQuery(sort = sort, desc = desc, seed = if (sort == "random") (1..1_000_000).random() else 0), if (usual) keep.last("scenes") else null, { if (usual) later { keep.remember("scenes", it) } }) { api.post("/scenes/query", it) }
     }
     fun search() {
         val api = (door as? Door.In)?.api ?: return
         val q = typed.trim()
-        if (q == found?.query?.q) return
-        found = if (q.isEmpty()) null else Listing(viewModelScope, SceneQuery(q = q)) { api.post("/scenes/query", it) }.also { it.need(0) }
+        if (q == found?.asked) return
+        looking?.cancel()
+        if (q.isEmpty()) { found = null; return }
+        looking = viewModelScope.launch {
+            try {
+                // Shown together, or what comes later would push the rest away.
+                val moments = async { try { api.post<MomentQuery, MomentPage>("/moments/query", MomentQuery(q, 12)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+                val hits: Hits = api.get("/search?limit=12&q=" + URLEncoder.encode(q, "UTF-8"))
+                found = Results(q, hits, moments.await()); wrongSearch = null
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { wrongSearch = say(e) }
+        }
     }
+
+    fun some(title: String, query: SceneQuery) {
+        val api = (door as? Door.In)?.api ?: return
+        go(Page.Some(title, Listing(viewModelScope, query) { api.post("/scenes/query", it) }.also { it.need(0) }))
+    }
+    private fun later(work: () -> Unit) { viewModelScope.launch(Dispatchers.IO) { work() } }
 
     private val asked = HashSet<String>()
     /** Gets covers before their cards are on the screen. Fetching and unpacking them takes a moment, which would show as empty cards. */
@@ -166,5 +207,49 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             keep.token(null); forget(); open()
         }
     }
-    fun otherServer() { keep.server(null); forget(); door = Door.Address() }
+    fun otherServer() { keep.server(null); locked = false; forget(); door = Door.Address() }
+
+    // The lock. While it asks, every button goes here and none to the pages: see MainActivity.
+    var locked by mutableStateOf(keep.lock != null); private set
+    var asking by mutableStateOf<Asking?>(if (keep.lock != null) Asking.Open else null); private set
+    var pressed by mutableStateOf(""); private set
+    var note by mutableStateOf<String?>(null); private set
+    private var checking = false
+
+    fun newCode() { pressed = ""; note = null; asking = Asking.New() }
+    fun unlock() { keep.lock = null; locked = false }
+    /** Out of sight, so the next one to come may be someone else. */
+    fun away() { pressed = ""; note = null; asking = if (locked) Asking.Open else null }
+    /** False if there was nothing to take back and the app may close. */
+    fun backInCode(): Boolean {
+        if (pressed.isNotEmpty()) { pressed = pressed.dropLast(1); return true }
+        if (asking is Asking.New) { asking = null; return true }
+        return false
+    }
+    fun press(c: Char) { note = null; if (pressed.length < Lock.LONGEST && !checking) pressed += c }
+    fun codeDone() {
+        val code = pressed; val a = asking
+        if (checking || a == null) return
+        when {
+            a is Asking.New && code.length < Lock.SHORTEST -> note = "Press at least ${Lock.SHORTEST} buttons before OK"
+            a is Asking.New && a.first == null -> { pressed = ""; asking = Asking.New(code) }
+            a is Asking.New && a.first != code -> { pressed = ""; asking = Asking.New(); note = "Those weren't the same. Choose the code again" }
+            code.isEmpty() -> {}
+            else -> {
+                val wait = keep.waitUntil - System.currentTimeMillis()
+                // More than the longest pause means that the clock was changed.
+                if (a is Asking.Open && wait in 1..Lock.pause(99)) { pressed = ""; note = "Too many wrong codes. Try again in ${wait / 1000 + 1} seconds"; return }
+                checking = true
+                viewModelScope.launch {
+                    if (a is Asking.New) { keep.lock = withContext(Dispatchers.Default) { Lock.make(code) }; locked = true; asking = null }
+                    else if (withContext(Dispatchers.Default) { Lock.fits(code, keep.lock!!) }) { keep.wrong = 0; asking = null }
+                    else { keep.wrong++; keep.waitUntil = System.currentTimeMillis() + Lock.pause(keep.wrong); note = "That isn't the code" }
+                    pressed = ""; checking = false
+                }
+            }
+        }
+    }
+
+    // Last, as it uses all of the above.
+    init { if (keep.entered) enter(api(keep.server!!, keep.token)); open() }
 }

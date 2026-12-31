@@ -5,8 +5,8 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,13 +38,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -50,27 +53,25 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.tv.material3.Text
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.toBitmap
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Can
 import io.github.mrx31415.alcova.core.Counted
+import io.github.mrx31415.alcova.core.Moment
 import io.github.mrx31415.alcova.core.Playback
 import io.github.mrx31415.alcova.core.Problem
 import io.github.mrx31415.alcova.core.Scene
@@ -81,21 +82,25 @@ import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.source
 import io.github.mrx31415.alcova.core.step
 import io.github.mrx31415.alcova.core.time
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.IOException
 
 /** Outlives the page: the last report is sent while it closes. */
 private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 @OptIn(UnstableApi::class)
-@Composable fun PlayPage(api: Api, id: Long, from: Double, leave: () -> Unit) {
+@Composable fun PlayPage(api: Api, page: Page.Play, may: () -> Boolean, leave: () -> Unit) {
+    val life = LocalLifecycleOwner.current.lifecycle
+    val id = page.id; val from = remember { page.at }
     val context = LocalContext.current; val scope = rememberCoroutineScope()
-    val player = remember { ExoPlayer.Builder(context).setSeekBackIncrementMs(10_000).build() }
+    val player = remember { ExoPlayer.Builder(context)
+        // The server is at home: half a second is enough to begin, and a minute ahead carries over a hitch.
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 500, 1500).build()).build() }
     var scene by remember { mutableStateOf<Scene?>(null) }
     var watching by remember { mutableStateOf<Watching?>(null) }
     var length by remember { mutableDoubleStateOf(0.0) }
@@ -108,7 +113,10 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     var problem by remember { mutableStateOf<String?>(null) }
     var ratio by remember { mutableFloatStateOf(16f / 9) }
     var shown by remember { mutableStateOf(true) }; var touched by remember { mutableIntStateOf(0) }
-    var sheet by remember { mutableStateOf<ImageBitmap?>(null) }
+    /** Which moment is chosen, while they are shown. */
+    var pick by remember { mutableStateOf<Int?>(null) }
+    val moments = remember(scene) { scene?.moments.orEmpty().sortedBy { it.seconds } }
+    val sheet = sheet(api, scene?.sprites)
     val me = remember { FocusRequester() }
 
     fun tell(w: Watched?) { if (w != null) reports.launch { runCatching { api.post<Watched, Counted>("/me/plays", w) } } }
@@ -118,7 +126,9 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     suspend fun start(at: Double) {
         val p: Playback = api.post("/scenes/$id/playback", ways[way])
         p.duration?.let { length = it }
-        player.setMediaSource(source(api, p), (at * 1000).toLong()); player.prepare(); player.playWhenReady = true
+        player.setMediaSource(source(api, p), (at * 1000).toLong()); player.prepare()
+        // Getting here took a moment. Someone who left meanwhile, or is asked for the code, mustn't hear it begin.
+        player.playWhenReady = life.currentState.isAtLeast(Lifecycle.State.STARTED) && may()
     }
     fun begin(at: Double) { problem = null; scope.launch {
         while (true) try { start(at); return@launch } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -131,7 +141,6 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         me.requestFocus(); begin(from)
         try {
             val s: Scene = api.get("/scenes/$id"); scene = s; watching = Watching(id, if (from > 0) 0.0 else s.my.resumeAt); s.duration?.let { if (length == 0.0) length = it }
-            s.sprites?.let { u -> (SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(api.at(u).toString()).size(coil3.size.Size.ORIGINAL).build()) as? SuccessResult)?.let { sheet = it.image.toBitmap().asImageBitmap() } }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* It plays without a title too. */ }
     }
     val window = LocalActivity.current?.window
@@ -155,49 +164,68 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         onDispose { tell(watching?.report(player.currentPosition / 1000.0)); window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); player.release() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
-    LaunchedEffect(Unit) { while (true) { if (aim == null) position = player.currentPosition / 1000.0; if (player.duration != C.TIME_UNSET && player.duration > 0) length = player.duration / 1000.0; tell(watching?.tick(android.os.SystemClock.elapsedRealtime(), player.isPlaying, position)); delay(250) } }
+    LaunchedEffect(Unit) { while (true) { if (aim == null) { position = player.currentPosition / 1000.0; if (player.playbackState == Player.STATE_READY) page.at = position }; if (player.duration != C.TIME_UNSET && player.duration > 0) length = player.duration / 1000.0; tell(watching?.tick(android.os.SystemClock.elapsedRealtime(), player.isPlaying, position)); delay(250) } }
     // The video follows once the button rests, so a long way is one jump.
     LaunchedEffect(aim) { val t = aim ?: return@LaunchedEffect; delay(350); player.seekTo((t * 1000).toLong()); position = t; aim = null }
     LaunchedEffect(touched, playing) { shown = true; if (playing) { delay(3500); shown = false } }
 
     fun move(by: Double) { if (length > 0) { jumping = true; aim = ((aim ?: position) + by).coerceIn(0.0, (length - 1).coerceAtLeast(0.0)) } }
     fun toggle() { if (problem != null) { way = 0; lost = 0; begin(position) } else if (player.playWhenReady) player.pause() else player.play() }
-    fun moment(next: Boolean) { val t = aim ?: position; scene?.moments?.sortedBy { it.seconds }?.let { l -> if (next) l.firstOrNull { it.seconds > t + 1 } else l.lastOrNull { it.seconds < t - 3 } }?.let { jumping = true; aim = it.seconds } }
-    BackHandler { if (shown && playing) shown = false else leave() }
+    fun moment(next: Boolean) { val t = aim ?: position; moments.let { l -> if (next) l.firstOrNull { it.seconds > t + 1 } else l.lastOrNull { it.seconds < t - 3 } }?.let { jumping = true; aim = it.seconds } }
+    BackHandler { if (pick != null) pick = null else if (shown && playing) shown = false else leave() }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).onKeyEvent { e ->
         val far = step(e.nativeKeyEvent.repeatCount).toDouble(); val first = e.nativeKeyEvent.repeatCount == 0
-        val act: (() -> Unit)? = when (e.key) {
+        val p = pick
+        val act: (() -> Unit)? = if (p != null && e.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) ({
+            when (e.key) {
+                Key.DirectionLeft -> pick = (p - 1).coerceAtLeast(0)
+                Key.DirectionRight -> pick = (p + 1).coerceAtMost(moments.lastIndex)
+                Key.DirectionUp, Key.DirectionDown -> pick = null
+                else -> if (first) { jumping = true; aim = moments[p].seconds; pick = null; player.play() }
+            }
+        }) else when (e.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.MediaPlayPause -> ({ if (first) toggle() })
             Key.MediaPlay -> ({ player.play() }); Key.MediaPause -> ({ player.pause() }); Key.MediaStop -> leave
             Key.DirectionLeft -> ({ move(-far) }); Key.DirectionRight -> ({ move(far) })
             Key.MediaRewind -> ({ move(-30.0) }); Key.MediaFastForward -> ({ move(30.0) })
             Key.MediaPrevious -> ({ moment(false) }); Key.MediaNext -> ({ moment(true) })
-            Key.DirectionUp, Key.DirectionDown -> ({})
+            Key.DirectionUp -> ({ if (moments.isNotEmpty()) pick = moments.indexOfLast { it.seconds <= position + .5 }.coerceAtLeast(0) })
+            Key.DirectionDown -> ({})
             else -> null
         }
         if (act != null && e.type == KeyEventType.KeyDown) { touched++; act() }
         act != null
     }.focusable().testTag("player")) {
         AndroidView({ SurfaceView(it).also(player::setVideoSurfaceView) }, Modifier.align(Alignment.Center).aspectRatio(ratio, ratio < 16f / 9))
-        if (shown || aim != null || problem != null) Controls(scene, aim ?: position, length, playing, busy, problem, sheet.takeIf { jumping })
+        if (shown || aim != null || problem != null || pick != null) Controls(api, scene, moments, pick, aim ?: position, length, playing, busy, problem, sheet.takeIf { jumping })
     }
 }
 
-@Composable private fun Controls(s: Scene?, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
+@Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
     Text(s?.title ?: "", Modifier.padding(Edge), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     val word = problem?.let { "$it. Press OK to try again" } ?: if (busy) "Loading…" else if (!playing) "Paused" else null
     if (word != null) Text(word, Modifier.align(Alignment.Center).clip(Round).background(Color(0xb3000000)).padding(horizontal = 22.dp, vertical = 12.dp), color = if (problem != null) Ink.bad else Color.White, fontSize = 18.sp)
     Column(Modifier.align(Alignment.BottomStart).padding(Edge), Arrangement.spacedBy(12.dp)) {
+        if (pick != null) {
+            val list = rememberLazyListState(pick)
+            LaunchedEffect(pick) { list.animateScrollToItem((pick - 1).coerceAtLeast(0)) }
+            LazyRow(Modifier.testTag("moments"), list, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                itemsIndexed(moments, { _, m -> m.id }) { i, m ->
+                    Column(Modifier.width(190.dp).alpha(if (i == pick) 1f else .65f)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(Round).background(Ink.panel).border(3.dp, if (i == pick) Ink.moment else Color.Transparent, Round)) { MomentPicture(api, m.id, s?.sprites, if (length > 0) (m.seconds / length).toFloat() else 0f) }
+                        Text(m.title, Modifier.padding(top = 6.dp), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(time(m.seconds), color = Color(0xffc8d3ea), fontSize = 13.sp)
+                    }
+                }
+            }
+        }
         val part = if (length > 0) (at / length).toFloat().coerceIn(0f, 1f) else 0f
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (sheet != null) {
-                    val (w, h) = sheet.width / 9 to sheet.height / 9; val show = 220.dp
-                    Canvas(Modifier.offset(x = (wide * part - show / 2).coerceIn(0.dp, wide - show)).width(show).aspectRatio(w.toFloat() / h).clip(Round).testTag("frame")) {
-                        val i = (part * 81).toInt().coerceAtMost(80)
-                        drawImage(sheet, IntOffset(i % 9 * w, i / 9 * h), IntSize(w, h), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
-                    }
+                if (sheet != null && pick == null) {
+                    val show = 220.dp
+                    Tile(sheet, part, Modifier.offset(x = (wide * part - show / 2).coerceIn(0.dp, wide - show)).width(show).aspectRatio(sheet.width.toFloat() / sheet.height).clip(Round).testTag("frame"))
                 }
                 Box(Modifier.fillMaxWidth().height(16.dp), Alignment.CenterStart) {
                     Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color(0x55ffffff)))
@@ -210,6 +238,7 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("${time(at)} / ${time(length)}", Modifier.testTag("time"), color = Color.White, fontSize = 16.sp)
             s?.moments?.filter { it.seconds <= at + .5 }?.maxByOrNull { it.seconds }?.let { Text(it.title, color = Ink.moment, fontSize = 16.sp) }
+            if (moments.isNotEmpty()) Text(if (pick == null) "↑ Moments" else "OK goes there", color = Color(0xffc8d3ea), fontSize = 14.sp)
         }
     }
 }

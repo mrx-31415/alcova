@@ -20,6 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -27,9 +29,13 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Tab as TabButton
 import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
 import io.github.mrx31415.alcova.core.Listing
+import io.github.mrx31415.alcova.core.SceneQuery
+import io.github.mrx31415.alcova.core.asScene
+import io.github.mrx31415.alcova.core.time
 import kotlinx.coroutines.delay
 
 private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added last", "created_at", true), Triple("Title", "title", false), Triple("Longest", "duration", true), Triple("Random", "random", false))
@@ -38,7 +44,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     TabRow(a.tab.ordinal, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp)) {
         for (t in Tab.entries) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab)) { Text(t.label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontSize = 16.sp) }
     }
-    val open: (Card) -> Unit = { a.go(Page.Scene(it.id, it.title)) }
+    val open: (Card) -> Unit = { a.go(Page.Scene(it.asScene())) }
     key(a.tab) {
         when (a.tab) {
             Tab.Home -> Home(a, api, page, open)
@@ -49,18 +55,54 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                 a.scenes?.let { Grid(a, it, api, page, "scenes", "No scenes yet", open) }
             }
             Tab.Search -> Column {
-                Field(a.typed, { a.typed = it }, "Title, performer, studio or tag", a::search, Modifier.padding(horizontal = Edge, vertical = 6.dp).width(480.dp).remembered(page, "search"), action = ImeAction.Search)
-                LaunchedEffect(a.typed) { delay(350); a.search() }
-                a.found?.let { Grid(a, it, api, page, "found", "Nothing found for “${it.query.q}”", open) }
+                Field(a.typed, { a.typed = it }, "Title, performer, studio or tag", a::search, Modifier.padding(horizontal = Edge, vertical = 6.dp).width(480.dp)
+                    // Or the keyboard would open on the way back to something that was found.
+                    .focusProperties { canFocus = page.wanted == null || page.wanted == "search" }.remembered(page, "search"), action = ImeAction.Search)
+                LaunchedEffect(a.typed) { delay(200); a.search() }
+                a.wrongSearch?.let { Text("$it.", Modifier.padding(horizontal = Edge, vertical = 8.dp), color = Ink.bad) }
+                a.found?.let { Found(a, api, page, it, open) }
             }
             Tab.Settings -> Column(Modifier.padding(horizontal = Edge, vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
                 Heading(a.person?.let { "Signed in as $it" } ?: "Alcova")
                 Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.\nAlcova for TV ${androidx.compose.ui.platform.LocalContext.current.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName }}")
+                Dim(if (a.locked) "Alcova asks for your code whenever it is opened." else "A code of arrows or digits can keep children out. If you forget it, only clearing Alcova's data in this device's own settings helps.")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Press(if (a.locked) "Change the code" else "Lock with a code", a::newCode, Modifier.remembered(page, "lock"))
+                    if (a.locked) Press("Remove the lock", a::unlock)
+                }
                 if (api.token != null) Press("Sign out", a::signOut, Modifier.remembered(page, "out"))
                 Press("Another server", a::otherServer, Modifier.remembered(page, "server"))
             }
         }
     }
+}
+
+/** By kind, as in the web app. Whatever there is none of is left out. */
+@Composable private fun Found(a: Alcova, api: Api, page: Page, r: Results, open: (Card) -> Unit) = key(r) {
+    val h = r.hits; val scenes: (Int) -> String = { if (it == 1) "1 scene" else "%,d scenes".format(it) }
+    if (h.performers.isEmpty() && h.tags.isEmpty() && h.studios.isEmpty() && h.scenes.total == 0 && (r.moments?.total ?: 0) == 0) Dim("Nothing found for “${r.asked}”.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
+    LazyColumn(Modifier.testTag("found"), contentPadding = PaddingValues(top = 10.dp, bottom = Edge), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (h.performers.isNotEmpty()) item("performers") { Shelf("Performers") { itemsIndexed(h.performers, { _, p -> p.id }) { _, p ->
+            PictureCard(p.name, scenes(p.scenes), Modifier.width(120.dp).remembered(page, "p-${p.id}"), 2f / 3, { a.some(p.name, SceneQuery.with("performers", p.id)) }) { p.picture?.let { AsyncImage(api.picture(it, 480), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+        } } }
+        for ((name, field, list) in listOf(Triple("Tags", "tags", h.tags), Triple("Studios", "studio", h.studios))) if (list.isNotEmpty()) item(field) { Shelf(name) { itemsIndexed(list, { _, t -> t.id }) { _, t ->
+            Press("${t.name}  ·  %,d".format(t.scenes), { a.some(t.name, SceneQuery.with(field, t.id)) }, Modifier.remembered(page, "$field-${t.id}"))
+        } } }
+        if (h.scenes.total > 0) item("scenes") { Shelf("Scenes") {
+            itemsIndexed(h.scenes.items, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "s-${c.id}"), open) }
+            if (h.scenes.total > h.scenes.items.size) item("all") { Press("All %,d".format(h.scenes.total), { a.some("“${r.asked}”", SceneQuery(q = r.asked)) }, Modifier.padding(top = 48.dp).remembered(page, "all")) }
+        } }
+        val m = r.moments?.items.orEmpty()
+        if (m.isNotEmpty()) item("moments") { Shelf("Moments") { itemsIndexed(m, { _, x -> x.id }) { _, x ->
+            // Back goes to its scene, as that is where it is from.
+            PictureCard(x.title, "${time(x.seconds)}  ·  ${x.scene.title}", Modifier.width(210.dp).remembered(page, "m-${x.id}"), 16f / 9, { open(x.scene); a.go(Page.Play(x.scene.id, x.seconds)) }) { MomentPicture(api, x.id, null, 0f, cover = x.scene.cover) }
+        } } }
+    }
+}
+
+@Composable fun SomePage(a: Alcova, api: Api, page: Page.Some) = Column(Modifier.fillMaxSize().padding(top = 32.dp)) {
+    Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(page.title); page.list.total?.let { Dim(if (it == 1) "1 scene" else "%,d scenes".format(it)) } }
+    Grid(a, page.list, api, page, "some", "No scenes", { a.go(Page.Scene(it.asScene())) }, first = true)
 }
 
 @Composable private fun Home(a: Alcova, api: Api, page: Page, open: (Card) -> Unit) {
@@ -84,11 +126,11 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), content = content)
 }
 
-@Composable private fun Grid(a: Alcova, l: Listing, api: Api, page: Page, name: String, none: String, open: (Card) -> Unit) = key(l) {
+@Composable private fun Grid(a: Alcova, l: Listing, api: Api, page: Page, name: String, none: String, open: (Card) -> Unit, first: Boolean = false) = key(l) {
     LaunchedEffect(l) { l.need(0) }
     l.problem?.let { Row(Modifier.padding(horizontal = Edge, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", { l.need(0) }) } }
     if (l.total == 0) Dim("$none.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
     LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().testTag(name), contentPadding = PaddingValues(start = Edge, end = Edge, top = 12.dp, bottom = Edge), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        items(l.total ?: if (l.problem == null) 8 else 0, { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 12..i + 23) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i"), open) } }
+        items(l.total ?: if (l.problem == null) 8 else 0, { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 12..i + 23) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i", first && i == 0), open) } }
     }
 }

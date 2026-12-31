@@ -85,7 +85,7 @@ import kotlinx.coroutines.withContext
     }
 }
 
-@Composable private fun Logo() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painterResource(R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+@Composable fun Logo() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painterResource(R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
 
 /** Lists the servers at home. Typing an address is for when there is none, or it is elsewhere. */
 @Composable fun AddressPage(before: String, problem: String?, connect: (String) -> Unit) {

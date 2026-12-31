@@ -1,5 +1,10 @@
 package io.github.mrx31415.alcova.core
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -18,8 +23,22 @@ import kotlinx.serialization.Serializable
     val id: Long, val title: String, val cover: String? = null, val date: String? = null, val duration: Double? = null, val height: Int? = null,
     val missing: Boolean = false, val studio: Ref? = null, val performers: List<Ref> = emptyList(), val my: Mine = Mine(),
 )
-@Serializable data class SceneQuery(val q: String = "", val sort: String = "date", val desc: Boolean = true, val offset: Int = 0, val limit: Int = 60, val seed: Int = 0)
+@Serializable data class SceneQuery(val q: String = "", val sort: String = "date", val desc: Boolean = true, val offset: Int = 0, val limit: Int = 60, val seed: Int = 0, val filter: JsonObject? = null) {
+    companion object {
+        /** The scenes with one of these, and with what is below it. The field is performers, studio or tags. */
+        fun with(field: String, id: Long) = SceneQuery(filter = buildJsonObject {
+            put("field", field); put("op", "any"); putJsonArray("value") { add(id) }; if (field != "performers") put("children", true)
+        })
+    }
+}
 @Serializable data class Page(val items: List<Card>, val total: Int, val offset: Int)
+
+/** What was found of one kind besides scenes and moments: a performer, a studio or a tag. */
+@Serializable data class Hit(val id: Long, val name: String, val scenes: Int = 0, val picture: String? = null)
+@Serializable data class Hits(val performers: List<Hit> = emptyList(), val tags: List<Hit> = emptyList(), val studios: List<Hit> = emptyList(), val scenes: Page)
+@Serializable data class MomentQuery(val q: String, val limit: Int)
+@Serializable data class MomentCard(val id: Long, val seconds: Double, val title: String, val scene: Card)
+@Serializable data class MomentPage(val items: List<MomentCard>, val total: Int)
 
 @Serializable data class Moment(val id: Long, val seconds: Double, val title: String)
 @Serializable data class Cast(val id: Long, val name: String, val picture: String? = null)
@@ -28,6 +47,9 @@ import kotlinx.serialization.Serializable
     val missing: Boolean = false, val studio: Ref? = null, val my: Mine = Mine(), val details: String? = null, val cast: List<Cast> = emptyList(),
     val tags: List<Ref> = emptyList(), @SerialName("moments_list") val moments: List<Moment> = emptyList(), val sprites: String? = null,
 )
+
+/** What a list already told, so a scene's page has something to show at once. */
+fun Card.asScene() = Scene(id, title, cover, date, duration, height, missing, studio, my, cast = performers.map { Cast(it.id, it.name) })
 
 @Serializable data class Can(val hevc: Boolean, val ac3: Boolean, val direct: Boolean = true)
 @Serializable data class Playback(val url: String, val how: String, val duration: Double? = null)

@@ -1,6 +1,9 @@
 package io.github.mrx31415.alcova.tv
 
+import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -10,19 +13,43 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val alcova: Alcova by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Look { App(alcova) } }
+        setContent {
+            Look {
+                Box(Modifier.fillMaxSize()) { App(alcova); alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } } }
+            }
+            // The list of apps used last shows a picture of each.
+            LaunchedEffect(alcova.locked) { getSystemService(ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(alcova.locked) } }
+        }
     }
+    override fun onStop() { super.onStop(); alcova.away() }
+
+    /** While a code is asked for no button reaches what lies under it. */
+    @SuppressLint("RestrictedApi") // Android's own method for this. Only the library's copy in between is marked as internal.
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_UP && e.keyCode == half) { half = 0; return true }
+        if (alcova.asking == null || e.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+            half = e.keyCode
+            if (e.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) alcova.codeDone() else codeOf(e.keyCode)?.let(alcova::press)
+        }
+        return true
+    }
+    /** The button that was pressed for the code. Letting go of it isn't for the page either. */
+    private var half = 0
 }
 
 @Composable fun App(a: Alcova) {
@@ -38,10 +65,14 @@ class MainActivity : ComponentActivity() {
             val kept = rememberSaveableStateHolder(); val i = a.pages.lastIndex
             kept.SaveableStateProvider(i) {
                 key(i, a.pages[i]) {
-                    when (val p = a.pages[i]) {
+                    val on = remember { a.pages[i].also { it.wanted = it.focus } }
+                    // It may be gone by now, and then it is no longer waited for.
+                    LaunchedEffect(Unit) { delay(1500); on.wanted = null }
+                    when (val p = on) {
                         is Page.Main -> MainPage(a, d.api, p)
                         is Page.Scene -> ScenePage(a, d.api, p)
-                        is Page.Play -> PlayPage(d.api, p.id, p.at) { a.back() }
+                        is Page.Some -> SomePage(a, d.api, p)
+                        is Page.Play -> PlayPage(d.api, p, { a.asking == null }) { a.back() }
                     }
                 }
             }

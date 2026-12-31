@@ -9,11 +9,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** A long list, of which only what comes near the screen is loaded. It stays while its page is left, so Back shows it at once. */
-class Listing(private val scope: CoroutineScope, val query: SceneQuery, private val load: suspend (SceneQuery) -> Page) {
+class Listing(private val scope: CoroutineScope, val query: SceneQuery, /** How it began last time: shown until the server answers */ before: Page? = null, private val began: (Page) -> Unit = {}, private val load: suspend (SceneQuery) -> Page) {
     var total by mutableStateOf<Int?>(null); private set
     var problem by mutableStateOf<String?>(null); private set
     private val cards = mutableStateMapOf<Int, Card>()
     private val asked = mutableSetOf<Int>()
+
+    init { if (before != null) { before.items.forEachIndexed { k, c -> cards[k] = c }; total = before.total } }
 
     /** The card there, or nothing while it is on its way. */
     operator fun get(i: Int): Card? { return cards[i] }
@@ -24,7 +26,7 @@ class Listing(private val scope: CoroutineScope, val query: SceneQuery, private 
             try {
                 val r = load(query.copy(offset = p * size))
                 r.items.forEachIndexed { k, c -> cards[p * size + k] = c }
-                total = r.total; problem = null
+                total = r.total; problem = null; if (p == 0) began(r)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { asked.remove(p); problem = say(e) }
         }
     }

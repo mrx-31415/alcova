@@ -94,6 +94,26 @@ class CoreTest {
         assertEquals(253, Nearby.next("192.0.2.7").size); assertFalse("192.0.2.7" in Nearby.next("192.0.2.7"))
     }
 
+    @Test fun theLockKnowsItsCode() {
+        val l = Lock.make("ULDR12")
+        assertTrue(Lock.fits("ULDR12", l)); assertFalse(Lock.fits("ULDR1", l)); assertFalse("ULDR" in l)
+        assertFalse("the same code looks different each time", l == Lock.make("ULDR12"))
+        assertEquals(listOf(0L, 0L, 30_000L, 60_000L, 960_000L, 960_000L), listOf(0, 4, 5, 6, 10, 99).map(Lock::pause))
+    }
+
+    @Test fun aListShowsWhatItHadBefore() {
+        var kept: Page? = null
+        val l = Listing(CoroutineScope(Dispatchers.Unconfined), SceneQuery(limit = 2), Page(listOf(Card(1, "old")), 1, 0), { kept = it }) { Page(listOf(Card(2, "new"), Card(1, "old")), 2, 0) }
+        assertEquals("old", l[0]?.title); assertEquals(1, l.total)
+        l.need(0); assertEquals("new", l[0]?.title); assertEquals(2, l.total); assertEquals(2, kept?.total)
+    }
+
+    @Test fun aFilterIsWhatTheServerTakes() {
+        assertEquals("""{"field":"performers","op":"any","value":[7]}""", SceneQuery.with("performers", 7).filter.toString())
+        assertEquals("""{"field":"tags","op":"any","value":[7],"children":true}""", SceneQuery.with("tags", 7).filter.toString())
+        assertFalse("filter" in json.encodeToString(SceneQuery()))
+    }
+
     @Test fun timesAndSteps() {
         assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
         assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)
