@@ -16,6 +16,8 @@ mod performers;
 mod pages;
 mod picks;
 mod pairing;
+mod pairs;
+mod ladder;
 mod people_find;
 mod runs;
 mod filters;

@@ -45,12 +45,12 @@ pub struct Screen {
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ScreenShape)]
-pub enum Shape { /** Only `main` */ Read, /** Controls, and results that follow them */ Explore, /** One thing after another to answer about. Its few controls stay small, above it */ Review }
+pub enum Shape { /** Only `main` */ Read, /** Controls, and results that follow them */ Explore, /** One thing after another to answer about. Its few controls stay small, above it */ Review, /** Two things to choose between. Only `main` */ Compare }
 /// A picture a page or an action goes with, for each client to draw in its own way
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ScreenIcon)]
-pub enum Icon { /** What two things share */ Alike, /** A tag that was looked at */ Label, History, Heart, Moment, Scene, Person, Tag, Studio, Collection, Search, Chart, Plus, Minus }
+pub enum Icon { /** What two things share */ Alike, /** A tag that was looked at */ Label, History, Heart, Moment, Scene, Person, Tag, Studio, Collection, Search, Chart, Plus, Minus, /** Two to choose between */ Versus }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Kind {
@@ -167,6 +167,8 @@ enum Block {
     Pick { title: String, of: String },
     Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String>, /** Choices that only go with `next`, such as an order */ #[serde(default)] next_with: BTreeMap<String, String>, #[serde(default)] against: Option<Against>, #[serde(default)] start: Option<Start>, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(default)] tally: Option<String> },
     List { title: String, of: String, #[serde(default)] opens: Option<Opens> },
+    /// Two to choose between, one pair after another (docs/v1/plugin-picks.md). Alcova keeps the picks
+    Compare { kind: crate::picks::PickKind },
     Exam { ask: Exams, #[serde(default = "choice")] key: String, with: BTreeMap<String, String> },
     Answers { ask: Given, #[serde(default = "choice")] key: String, with: BTreeMap<String, String>, /** Where the answer to `list` has them */ at: String, /** The words to look at, one at a time */ says: Vec<String>, /** Goes with `list` as `order` */ #[serde(default)] order: Option<String> },
 }
@@ -249,6 +251,7 @@ impl Screen {
                     line("A title", title, 1, 40)?; ensure!(matches!(self.kind(of)?, Kind::Listed(_)), "{of} isn't chosen from a list");
                     if let Some(o) = opens { line("An action", &o.name, 1, 30)?; }
                 }
+                Block::Compare { .. } => ensure!(self.shape == Shape::Compare && self.main.len() == 1, "Two to choose between are a page of their own, of the shape compare"),
                 Block::Exam { with, key, .. } => {
                     ensure!(with.contains_key(key), "An exam is about one thing, which with has as {key}");
                     for v in with.values() { ensure!(matches!(self.kind(v)?, Kind::Listed(_)), "{v} isn't chosen from a list"); }
@@ -280,6 +283,7 @@ impl Screen {
             }
         }
         ensure!(self.shape != Shape::Review || matches!(self.main[0], Block::Review { .. } | Block::Exam { .. }), "A page of the shape review has one in main");
+        ensure!(self.shape != Shape::Compare || matches!(self.main[0], Block::Compare { .. }) && self.controls.is_empty(), "A page of the shape compare has that block in main, and no controls");
         ensure!(self.offers.len() <= 4, "It can offer 4 actions");
         for o in &self.offers {
             line("An action", &o.name, 1, 30)?;
@@ -482,6 +486,8 @@ enum ShownBlock {
     Pick { id: String, title: String, value: String, from: Listed, now: Option<String> },
     /// All that the plugin lists, to look through, and one of them to change once its id is in `values` under `value`
     List { id: String, title: String, value: String, from: Listed, now: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] opens: Option<Opens> },
+    /// Two to choose between, one pair after another: `/me/pairs`, `/me/picks` and `/me/pairs/skip` with this kind
+    Compare { id: String, kind: crate::picks::PickKind },
     /// Learning from the answers about one thing, and an exam on what was learned. The client asks the plugin itself
     Exam { id: String, ask: Exams, /** How a choice's id is called */ #[schema(example = "class")] key: String, /** Goes with `list` and `start` */ with: BTreeMap<String, String>, /** Nothing was chosen yet */ waits: bool },
     /// What someone answered before about one thing, as pictures. The client asks the plugin itself
@@ -683,6 +689,7 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                         ShownBlock::Review { id, against: against.clone().filter(|a| next_with.get(&a.by) == Some(&a.is)), next_with, tally: tally.clone(), start: start.clone(), ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
                     }
                     Block::List { title, of, opens } if draws("list") => { let Kind::Listed(l) = s.kind(of)? else { bail!("{of} isn't chosen from a list") }; ShownBlock::List { id, title: title.clone(), value: of[1..].into(), from: l.clone(), now: c.listed.get(&of[1..]).cloned(), opens: opens.clone() } }
+                    Block::Compare { kind } if draws("compare") => ShownBlock::Compare { id, kind: *kind },
                     Block::Exam { ask, key, with } if draws("exam") => {
                         let with: BTreeMap<String, Option<String>> = with.iter().map(|(k, v)| (k.clone(), c.listed.get(&v[1..]).cloned())).collect();
                         ShownBlock::Exam { id, ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
@@ -694,7 +701,7 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                     }
                     Block::List { .. } | Block::Answers { .. } => ShownBlock::Text { id, text: "This app can't show this part yet. Open it in a browser.".into() },
                     // Half an answer would be a wrong one, so it isn't made simpler.
-                    Block::Review { .. } | Block::Exam { .. } => ShownBlock::Text { id, text: "This app can't show this page yet. Open it in a browser.".into() },
+                    Block::Review { .. } | Block::Exam { .. } | Block::Compare { .. } => ShownBlock::Text { id, text: "This app can't show this page yet. Open it in a browser.".into() },
                     _ => continue,
                 });
             }

@@ -412,3 +412,24 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }
 }
+
+#[tokio::test]
+async fn a_page_to_choose_between_two_is_only_that() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    put(&a, "matchups");
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "matchups", true).await;
+    let b = page(&one, "matchups/performers", json!({})).await;
+    assert_eq!((&b["shape"], &b["main"][0]["block"], &b["main"][0]["kind"]), (&json!("compare"), &json!("compare"), &json!("performer")), "{b}");
+    // Half an answer would be a wrong one, so an older app says that it can't.
+    assert_eq!(page(&one, "matchups/studios", json!({"draws": ["text", "scenes"]})).await["main"][0]["block"], "text");
+    let at = a.data.join("plugins/matchups/studios.json");
+    for (was, now) in [("\"shape\": \"compare\"", "\"shape\": \"read\""), ("\"main\": [", "\"main\": [{\"block\": \"text\", \"text\": \"Hello\"}, ")] {
+        let text = std::fs::read_to_string(fixture("matchups").join("studios.json")).unwrap();
+        assert!(text.contains(was), "{text}");
+        std::fs::write(&at, text.replace(was, now)).unwrap();
+        let wrong = plugins::sync(&a).unwrap().remove(0).1.map(|_| ()).unwrap_err();
+        assert!(format!("{wrong:#}").contains("of the shape compare"), "{wrong:#}");
+    }
+}

@@ -20,6 +20,7 @@
   import { byId } from './lib/tags.svelte'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
+  import Versus from './Versus.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
   let { plugin, id }: { plugin: string; id: string } = $props()
   type Shown = Schemas['ShownScreen']
@@ -127,6 +128,7 @@
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
+  {:else if b.block === 'compare'}<Versus kind={b.kind} />
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
   {:else if b.block === 'exam'}{@const about = chosenItem(b.with[b.key])}{#key `${plugin} ${JSON.stringify(b.with)}`}<Exam {plugin} screen={id} block={b} name={about?.name} about={about?.about} />{/key}
   {:else if b.block === 'list'}
@@ -141,7 +143,7 @@
   {/if}
 {/snippet}
 
-<div class="head"><h1>{shown?.name ?? app.me?.screens.find(s => s.plugin === plugin && s.id === id)?.name ?? ''}</h1>
+<div class="head" class:bare={shown?.main.some(b => b.block === 'compare')}><h1>{shown?.name ?? app.me?.screens.find(s => s.plugin === plugin && s.id === id)?.name ?? ''}</h1>
   {#if shown?.controls.length && shown.shape !== 'review'}<button class="headb opens" aria-expanded={sheet} aria-controls="picks" onclick={() => (sheet = !sheet)}><Icon name="filter" />Choices{#if picks}<b>{picks}</b>{/if}</button>{/if}</div>
 {#if pages.length > 1}<nav class="tabs3" aria-label="Pages">{#each pages as p (p.id)}<a href={address(plugin, p.id)} aria-current={p.id === id ? 'page' : undefined}>{p.name}</a>{/each}</nav>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -162,6 +164,8 @@
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && sheet) sheet = false }} />
 
 <style>
+  /* Choosing between two needs height: on a phone or a low window, what is here is in its own row there. */
+  @media (max-width: 760px), (max-height: 960px) { .bare { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .bare + .tabs3 { display: none !important; } }
   .tabs3 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .tabs3 a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--bg2); } .tabs3 a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
   .hint2 { margin-bottom: 14px; } .said { max-width: 62ch; margin-bottom: 18px; white-space: pre-line; }
   .compared { display: flex; gap: 18px; width: 100%; margin-bottom: 14px; padding: 0; border: 0; background: none; color: inherit; overflow: hidden; text-align: left; }

@@ -151,6 +151,7 @@ pub(crate) fn give_back(c: &Connection, kind: &str, into: i64, got: &[(String, R
             "ratings" => { c.execute(&format!("DELETE FROM ratings WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
             "favorites" => { c.execute(&format!("DELETE FROM favorites WHERE person_id=?1 AND kind='{kind}' AND item=?2"), params![int(row, "person_id"), into])?; }
             t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='{kind}' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
+            "picks_rated" => { c.execute(&format!("DELETE FROM picks_rated WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
             "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
             "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
             _ => {}
@@ -255,7 +256,8 @@ mod tests {
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         let all: Vec<String> = db.read(|c| Ok(c.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND (EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name='scene_id') OR (SELECT count(*) FROM pragma_table_info(m.name) WHERE name IN ('kind','item'))=2) ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
         // Moments and examples of tags move by themselves, what Stash calls them goes aside, and runs and jobs are the past.
-        let mut known: Vec<&str> = super::OF_SCENE.iter().chain(&super::OF_ITEM).copied().chain(["markers", "tag_examples", "stash_links", "stash_agreed", "stash_choices", "stash_sends", "changes", "jobs"]).collect();
+        // A pair to choose between is only a plugin's suggestion and goes with its scene. Ratings from picks are never of scenes.
+        let mut known: Vec<&str> = super::OF_SCENE.iter().chain(&super::OF_ITEM).copied().chain(["markers", "tag_examples", "stash_links", "stash_agreed", "stash_choices", "stash_sends", "changes", "jobs", "pairs", "picks_rated"]).collect();
         known.sort();
         assert_eq!(all, known);
     }

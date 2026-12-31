@@ -110,7 +110,7 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 | Blocks | `text`, `chosen`, `filter`, `choice`, `pick` for a `listed` value, `review`, `moments` with up to 4 actions in `more`, `scenes` |
 | Actions | `add` to a list of times. It leaves the other lists of the page. Opening it is always there and needs no words |
 | Offered in | `player`, `moment` |
-| Icons | `alike`, `label`, `history`, `heart`, `moment`, `scene`, `person`, `tag`, `studio`, `collection`, `search`, `chart`, `plus`, `minus`. One for the page, which goes with it in the menu and where it is offered, and one for each action |
+| Icons | `alike`, `label`, `history`, `heart`, `moment`, `scene`, `person`, `tag`, `studio`, `collection`, `search`, `chart`, `plus`, `minus`, `versus`. One for the page, which goes with it in the menu and where it is offered, and one for each action |
 
 - In `where`, `"$age"` becomes the value of that choice, and `{"days_ago": 30}` the time that many days ago.
 - `player` is wherever a client has room for it beside a video. The web app has it near the title, so the player's own bar stays short.
@@ -300,6 +300,18 @@ With `compare` in `ask`, someone can also tell apart two things that look alike,
 | `result` | `run` | `groups`, each with `part`: `check` for pictures taken at random or `train` for ones chosen because they are hard, `pool`, `studios`, and `cells` with `answer` and `n` |
 
 The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
+
+### Two to choose between
+
+`compare` asks which of two someone would rather see more of, one pair after another. It is alone on a page of the shape `compare`:
+
+```json
+{"id": "performers", "name": "Performers", "shape": "compare", "main": [{"block": "compare", "kind": "performer"}]}
+```
+
+`kind` is `performer`, `studio` or `tag`. The question, the keys, taking back and "Not now" are Alcova's own, and so are the picks: the plugin
+isn't asked while someone picks. [Picks](plugin-picks.md) has the design, and the example is
+[server/fixtures/screens/matchups](../../server/fixtures/screens/matchups).
 
 ## How it works
 
