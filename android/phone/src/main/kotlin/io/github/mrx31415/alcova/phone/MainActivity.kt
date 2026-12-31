@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.graphics.drawable.toDrawable
 import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Behind
 import io.github.mrx31415.alcova.shared.Door
 import io.github.mrx31415.alcova.shared.Ink
 

@@ -58,6 +58,7 @@ import io.github.mrx31415.alcova.shared.MomentPicture
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Round
 import io.github.mrx31415.alcova.shared.Tile
+import io.github.mrx31415.alcova.shared.Wash
 import io.github.mrx31415.alcova.shared.rememberFrames
 import io.github.mrx31415.alcova.shared.rememberSeeking
 import io.github.mrx31415.alcova.shared.rememberTracks

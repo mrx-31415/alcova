@@ -7,6 +7,8 @@ android {
     namespace = "io.github.mrx31415.alcova.shared"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 26 }
+    // The web app's own paintings.
+    sourceSets["main"].assets.directories += "../../server/web/src/backdrops"
 }
 kotlin { jvmToolchain(17) }
 dependencies {

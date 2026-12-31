@@ -47,7 +47,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +65,7 @@ import io.github.mrx31415.alcova.shared.MomentPicture
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Round
 import io.github.mrx31415.alcova.shared.Strip
+import io.github.mrx31415.alcova.shared.Tight
 import io.github.mrx31415.alcova.shared.Tile
 import io.github.mrx31415.alcova.shared.rememberPlaying
 import io.github.mrx31415.alcova.shared.rememberTracks
@@ -126,7 +126,7 @@ import kotlinx.coroutines.flow.first
 }
 
 @Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, tracks: Tracks?, rows: List<Track>, lane: Int?, block: Int, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
-    Text(s?.title ?: "", Modifier.padding(Edge), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(s?.title ?: "", Modifier.padding(Edge), color = Color.White, style = Tight, fontSize = 30.sp, maxLines = 1)
     val word = problem?.let { "$it. Press OK to try again" } ?: if (busy) "Loading…" else if (!playing && lane == null) "Paused" else null
     if (word != null) Text(word, Modifier.align(Alignment.Center).clip(Round).background(Color(0xb3000000)).padding(horizontal = 22.dp, vertical = 12.dp), color = if (problem != null) Ink.playBad else Color.White, fontSize = 18.sp)
     Column(Modifier.align(Alignment.BottomStart).padding(Edge), Arrangement.spacedBy(12.dp)) {

@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.first
     val k = rememberSeeking(api, s.id); val f = k.finds; val live = k.live; val t = rememberTracks(a, api, s.id, live)
     LazyColumn(Modifier.fillMaxSize().testTag("seen"), contentPadding = PaddingValues(vertical = Edge), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item("head") { Column(Modifier.padding(start = Edge, end = Edge, bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
-            Heading(a.seeker?.name ?: "Moments"); Dim(s.title, lines = 1)
+            Title(a.seeker?.name ?: "Moments"); Dim(s.title, lines = 1)
             f?.let { Text(it.says() + ".", fontSize = 16.sp) }
             if (f?.changed == true && !live) Dim("It has another version or other settings since it last looked.")
             k.problem?.let { Text("$it.", color = Ink.bad) }

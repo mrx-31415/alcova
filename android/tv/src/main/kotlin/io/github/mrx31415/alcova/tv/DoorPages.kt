@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.google.zxing.BarcodeFormat
@@ -64,8 +66,11 @@ import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.R
 import io.github.mrx31415.alcova.shared.Round
+import io.github.mrx31415.alcova.shared.Tight
+import io.github.mrx31415.alcova.shared.archivo
 import io.github.mrx31415.alcova.shared.rememberPairing
 import io.github.mrx31415.alcova.shared.rememberServers
+import io.github.mrx31415.alcova.shared.round
 
 @Composable fun Field(value: String, change: (String) -> Unit, hint: String, done: () -> Unit, modifier: Modifier = Modifier, type: KeyboardType = KeyboardType.Text, action: ImeAction = ImeAction.Done) {
     var focused by remember { mutableStateOf(false) }
@@ -75,12 +80,12 @@ import io.github.mrx31415.alcova.shared.rememberServers
         val to = when (e.key) { Key.DirectionDown -> FocusDirection.Down; Key.DirectionUp -> FocusDirection.Up; else -> null }
         if (to != null && e.type == KeyEventType.KeyDown) focus.moveFocus(to)
         to != null
-    }, singleLine = true, textStyle = TextStyle(Ink.text, 18.sp), cursorBrush = SolidColor(Ink.accent), keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = action, autoCorrectEnabled = false), keyboardActions = KeyboardActions { done() }) { inner ->
-        Box(Modifier.clip(Round).background(Ink.up).border(2.dp, if (focused) Ink.accent else Color.Transparent, Round).padding(horizontal = 18.dp, vertical = 12.dp)) { if (value.isEmpty()) Dim(hint); inner() }
+    }, singleLine = true, textStyle = TextStyle(Ink.text, 17.sp, fontFamily = archivo()), cursorBrush = SolidColor(Ink.accent), keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = action, autoCorrectEnabled = false), keyboardActions = KeyboardActions { done() }) { inner ->
+        Box(Modifier.clip(round(20)).background(Ink.up).border(2.dp, if (focused) Ink.accent else Color.Transparent, round(20)).padding(horizontal = 18.dp, vertical = 12.dp)) { if (value.isEmpty()) Dim(hint); inner() }
     }
 }
 
-@Composable fun Logo() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painterResource(R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+@Composable fun Logo(size: Int = 34) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((size * .28f).dp)) { Image(painterResource(R.drawable.arch), null, Modifier.size(size.dp), colorFilter = ColorFilter.tint(Ink.accent)); Text("Alcova", style = Tight.copy(letterSpacing = 0.em), fontSize = (size * .86f).sp) }
 
 /** Lists the servers at home. Typing an address is for when there is none, or it is elsewhere. */
 @Composable fun AddressPage(before: String, problem: String?, connect: (String) -> Unit) {

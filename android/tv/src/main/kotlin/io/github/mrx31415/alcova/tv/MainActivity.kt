@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         // Made here, as it puts on the chosen theme: while drawing would be too late for what is drawn already.
         val alcova = alcova
         setContent {
-            Look {
+            Look(alcova) {
                 Box(Modifier.fillMaxSize()) { App(alcova); alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } } }
             }
             // The list of apps used last shows a picture of each.
@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onStop() { super.onStop(); alcova.away() }
+    // Android says that it stopped some seconds later, and someone may be back by then.
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); alcova.away() }
 
     /** While a code is asked for no button reaches what lies under it. */
     @SuppressLint("RestrictedApi") // Android's own method for this. Only the library's copy in between is marked as internal.

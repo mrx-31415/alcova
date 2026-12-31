@@ -1,4 +1,4 @@
-package io.github.mrx31415.alcova.phone
+package io.github.mrx31415.alcova.shared
 
 import android.content.res.AssetManager
 import android.graphics.BitmapFactory
@@ -33,7 +33,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Theme
-import io.github.mrx31415.alcova.shared.Alcova
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext

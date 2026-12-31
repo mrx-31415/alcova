@@ -73,6 +73,7 @@ import io.github.mrx31415.alcova.shared.Alcova
 import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Round
+import io.github.mrx31415.alcova.shared.Wash
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first

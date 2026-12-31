@@ -1,17 +1,23 @@
 package io.github.mrx31415.alcova.tv
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,6 +34,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -43,13 +50,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.tv.material3.Tab as TabButton
 import androidx.tv.material3.TabDefaults
 import androidx.tv.material3.TabRow
-import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import io.github.mrx31415.alcova.core.Api
@@ -68,6 +76,7 @@ import io.github.mrx31415.alcova.shared.MomentPicture
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Results
 import io.github.mrx31415.alcova.shared.Tab
+import io.github.mrx31415.alcova.shared.round
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -76,10 +85,15 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
 @Composable fun MainPage(a: Alcova, api: Api, page: Page.Main) = Column(Modifier.fillMaxSize()) {
     val menu = remember { FocusRequester() }; val focus = LocalFocusManager.current
     val tabs = a.tabs - Tab.Performers; val at = tabs.indexOf(a.tab).coerceAtLeast(0)
-    TabRow(at, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp),
-        indicator = { places, focused -> places.getOrNull(at)?.let { TabRowDefaults.PillIndicator(it, focused, activeColor = Ink.accent, inactiveColor = Ink.up) } }) {
-        for (t in tabs) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
-            colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.text, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(if (t == Tab.Settings && a.update.found != null) "${t.label}  •" else t.label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontSize = 16.sp, lineHeight = 22.sp) }
+    // The web app's bar: the name, and the pages.
+    Row(Modifier.padding(start = Edge - 20.dp, end = Edge - 20.dp, top = 20.dp, bottom = 10.dp).fillMaxWidth().clip(round(26)).background(Ink.glass).border(1.dp, Ink.line, round(26)).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+        Logo(22)
+        // Up goes to the page one is on, not to whichever name is above: having the focus is what opens a page.
+        TabRow(at, Modifier.otherwise(page).focusProperties { onEnter = { runCatching { menu.requestFocus() } } }.focusGroup(), separator = { Spacer(Modifier.width(4.dp)) },
+            indicator = { places, focused -> places.getOrNull(at)?.let { p -> Box(Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomStart).offset(x = animateDpAsState(p.left).value).width(animateDpAsState(p.right - p.left).value).height(p.bottom - p.top).zIndex(-1f).background(if (focused) Ink.accent else Ink.up, round(20))) } }) {
+            for (t in tabs) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
+                colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.dim, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(if (t == Tab.Settings && a.update.found != null) "${t.label}  •" else t.label, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) }
+        }
     }
     val open: (Card) -> Unit = { a.go(Page.Scene(it.asScene())) }
     // Far down a list the menu is a long way up. So Left goes there when nothing is further to the left.
@@ -91,7 +105,8 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
             when (a.tab) {
                 Tab.Home -> Home(a, api, page, open)
                 Tab.Scenes -> Column {
-                    Row(Modifier.padding(horizontal = Edge, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = Edge, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Title("Scenes", a.scenes?.total, Modifier.weight(1f))
                         for ((label, sort, desc) in ORDERS) Press(label, { a.sorted(sort, desc) }, Modifier.remembered(page, "sort-$sort"), strong = a.scenes?.query?.sort == sort)
                     }
                     a.scenes?.let { Grid(a, it, api, page, "scenes", "No scenes yet", open) }
@@ -169,7 +184,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
         } } }
         if (h.scenes.total > 0) item("scenes") { Shelf("Scenes") {
             itemsIndexed(h.scenes.items, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "s-${c.id}"), open) }
-            if (h.scenes.total > h.scenes.items.size) item("all") { Press("All %,d".format(h.scenes.total), { a.some("“${r.asked}”", SceneQuery(q = r.asked)) }, Modifier.padding(top = 48.dp).remembered(page, "all")) }
+            if (h.scenes.total > h.scenes.items.size) item("all") { Press("All %,d".format(h.scenes.total), { a.some("“${r.asked}”", SceneQuery(q = r.asked)) }, Modifier.padding(top = 50.dp).remembered(page, "all")) }
         } }
         val m = r.moments?.items.orEmpty()
         if (m.isNotEmpty()) item("moments") { Shelf("Moments") { itemsIndexed(m, { _, x -> x.id }) { _, x ->
@@ -180,7 +195,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
 }
 
 @Composable fun SomePage(a: Alcova, api: Api, page: Page.Some) = Column(Modifier.fillMaxSize().padding(top = 32.dp)) {
-    Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(page.title); page.list.total?.let { Dim(if (it == 1) "1 scene" else "%,d scenes".format(it)) } }
+    Title(page.title, page.list.total, Modifier.padding(horizontal = Edge))
     Grid(a, page.list, api, page, "some", "No scenes", { a.go(Page.Scene(it.asScene())) }, first = true)
 }
 
@@ -188,7 +203,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
   val list = rememberLazyListState(); val any = !a.unfinished.isNullOrEmpty()
   // What comes in above would stay out of sight. Someone further down, or coming back to there, stays.
   LaunchedEffect(any) { if (any && listOf("new-", "row-").none { page.focus?.startsWith(it) == true }) list.scrollToItem(0) }
-  LazyColumn(state = list, contentPadding = PaddingValues(bottom = Edge), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+  LazyColumn(state = list, contentPadding = PaddingValues(top = 10.dp, bottom = Edge), verticalArrangement = Arrangement.spacedBy(22.dp)) {
     a.problem?.let { p -> item("problem") { Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$p.", color = Ink.bad); Press("Try again", a::refresh) } } }
     val on = a.unfinished.orEmpty()
     if (on.isNotEmpty()) item("on") { Shelf("Continue watching") { itemsIndexed(on, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "on-${c.id}"), open) } } }
@@ -199,7 +214,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     // The row is part of the key, as a scene can be in several.
     for (r in a.rows) item("row-${r.id}") { Shelf(r.name) {
         itemsIndexed(r.scenes, { _, c -> c.id }) { i, c -> LaunchedEffect(i) { a.ahead(i + 4..i + 9) { r.scenes.getOrNull(it) } }; SceneCard(api, c, Modifier.width(248.dp).remembered(page, "row-${r.id}-${c.id}"), open, r.why[c.id]) }
-        if (r.total > r.scenes.size) item("all") { Press("All %,d".format(r.total), { a.all(r) }, Modifier.padding(top = 48.dp).remembered(page, "row-${r.id}-all")) }
+        if (r.total > r.scenes.size) item("all") { Press("All %,d".format(r.total), { a.all(r) }, Modifier.padding(top = 50.dp).remembered(page, "row-${r.id}-all")) }
     } }
     if (new?.total == 0) item("none") { Dim("No scenes yet. Add folders with videos in Alcova's settings, in a browser.", Modifier.padding(horizontal = Edge)) }
   }

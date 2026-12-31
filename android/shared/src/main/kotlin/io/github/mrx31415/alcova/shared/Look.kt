@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -19,9 +18,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -35,15 +41,27 @@ import io.github.mrx31415.alcova.core.Theme
 object Ink {
     /** Read while drawing, so everything follows when another is chosen. */
     var now by mutableStateOf(Theme.of(null).dark)
-    var corner by mutableIntStateOf(Theme.of(null).corner)
+    var theme by mutableStateOf(Theme.of(null)); private set
+    val corner get() = theme.corner
     val bg get() = Color(now.bg); val panel get() = Color(now.panel); val up get() = Color(now.up); val text get() = Color(now.text); val dim get() = Color(now.dim)
-    val accent get() = Color(now.accent); val moment get() = Color(now.second); val on get() = Color(now.on); val bad get() = Color(now.bad)
+    val accent get() = Color(now.accent); val moment get() = Color(now.second); val on get() = Color(now.on); val bad get() = Color(now.bad); val glass get() = Color(now.glass); val line get() = Color(now.line); val third get() = Color(now.third)
     /** On a video, which is dark behind the controls in a light theme too. */
     private var night by mutableStateOf(Theme.of(null).dark)
     val playAccent get() = Color(night.accent); val playMoment get() = Color(night.second); val playPanel get() = Color(night.panel); val playBad get() = Color(night.bad)
-    fun wear(t: Theme, light: Boolean) { now = if (light) t.light else t.dark; night = t.dark; corner = t.corner }
+    fun wear(t: Theme, light: Boolean) { now = if (light) t.light else t.dark; night = t.dark; theme = t }
 }
 val Round get() = RoundedCornerShape(Ink.corner.dp)
+/** For the bar and what is in it, as round as the theme has it. */
+fun round(dp: Int) = RoundedCornerShape((dp * Ink.theme.round).dp)
+
+private val cuts = mutableMapOf<Int, FontFamily>()
+/** Archivo, the web app's font. One file holds every weight and width. */
+@OptIn(ExperimentalTextApi::class) fun archivo(width: Int = 100) = cuts.getOrPut(width) { FontFamily(listOf(400, 500, 600, 700, 800).map { w -> Font(R.font.archivo, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.width(width.toFloat()))) }) }
+/** For headings, as narrow as the theme has them. */
+val Tight get() = TextStyle(fontFamily = archivo(Ink.theme.tight), fontWeight = FontWeight.ExtraBold, letterSpacing = if (Ink.theme.capitals) .04.em else 0.em)
+/** For the names on cards. */
+val Name get() = TextStyle(fontFamily = archivo(84), fontWeight = FontWeight.Bold)
+fun heading(text: String) = if (Ink.theme.capitals) text.uppercase() else text
 
 /** The picture of a moment. If none was made it is cut from the sheet for the timeline, which most scenes have. */
 @Composable fun MomentPicture(api: Api, id: Long, sprites: String?, part: Float, modifier: Modifier = Modifier, cover: String? = null) {

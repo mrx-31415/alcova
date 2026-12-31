@@ -14,8 +14,6 @@ android {
         // Another place only to try an update: -Preleases=URL
         buildConfigField("String", "RELEASES", "\"${providers.gradleProperty("releases").getOrElse("https://api.github.com/repos/mrx-31415/alcova/releases/latest")}\"")
     }
-    // The web app's own paintings.
-    sourceSets["main"].assets.directories += "../../server/web/src/backdrops"
     buildFeatures { buildConfig = true }
     // Only a release has the real key: see .github/workflows/release.yml. Everywhere else it is this computer's own for trials.
     val key = providers.environmentVariable("ALCOVA_ANDROID_KEY").orNull

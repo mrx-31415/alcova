@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +43,7 @@ import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.Line
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Round
+import io.github.mrx31415.alcova.shared.Tight
 import io.github.mrx31415.alcova.shared.rememberMade
 import kotlin.math.min
 import kotlinx.coroutines.flow.first
@@ -52,13 +52,13 @@ import kotlinx.coroutines.flow.first
 @Composable fun MadePage(a: Alcova, api: Api, page: Page.Made) {
     val m = rememberMade(api, page.of); val p = m.shown; val cards = m.cards
     LazyColumn(Modifier.fillMaxSize().testTag("made"), contentPadding = PaddingValues(vertical = Edge), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item("head") { Reads(page, "head", first = true) { Heading(p?.page?.name ?: page.of.name); p?.let { Dim("Made by ${it.by}. Only you see this.") }; p?.page?.about?.let { Dim(it) } } }
+        item("head") { Reads(page, "head", first = true) { Title(p?.page?.name ?: page.of.name); p?.let { Dim("Made by ${it.by}. Only you see this.") }; p?.page?.about?.let { Dim(it) } } }
         m.problem?.let { item("problem") { Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", m::again, Modifier.remembered(page, "again")) } } }
         p?.page?.sections?.forEachIndexed { n, s ->
             if (s.title != null || s.about != null) item("s$n") { Column(Modifier.padding(start = Edge, end = Edge, top = 22.dp, bottom = 4.dp)) { s.title?.let { Heading(it) }; s.about?.let { Dim(it) } } }
             s.known.forEachIndexed { k, b -> val at = "b$n-$k"; when (b) {
                 is Block.Text -> item(at) { Reads(page, at) { Text(b.text, fontSize = 16.sp, lineHeight = 23.sp) } }
-                is Block.Numbers -> item(at) { Reads(page, at) { Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) { for (x in b.numbers) Column { Dim(x.label); Text(x.unit.say(x.value), fontSize = 26.sp, fontWeight = FontWeight.SemiBold) } } } }
+                is Block.Numbers -> item(at) { Reads(page, at) { Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) { for (x in b.numbers) Column { Dim(x.label); Text(x.unit.say(x.value), style = Tight, fontSize = 30.sp) } } } }
                 is Block.Bars -> {
                     if (b.series.size > 1) item(at) { Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(18.dp)) { b.series.forEachIndexed { i, x -> Text("■ $x", color = if (i == 0) Ink.accent else Ink.dim, fontSize = 14.sp) } } }
                     itemsIndexed(b.rows, { i, _ -> "$at-$i" }) { i, r -> About(a, page, "$at-$i", r, r.note) {

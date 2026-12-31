@@ -70,6 +70,7 @@ import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Results
 import io.github.mrx31415.alcova.shared.Round
 import io.github.mrx31415.alcova.shared.Tab
+import io.github.mrx31415.alcova.shared.small
 import kotlinx.coroutines.delay
 
 private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added last", "created_at", true), Triple("Title", "title", false), Triple("Longest", "duration", true), Triple("Random", "random", false))

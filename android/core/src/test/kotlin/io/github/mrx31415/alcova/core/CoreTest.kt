@@ -144,6 +144,7 @@ class CoreTest {
         assertEquals("aurora", Theme.of(null).id); assertEquals("aurora", Theme.of("gone").id)
         assertEquals(Theme.all.size, Theme.all.map { it.id }.toSet().size)
         assertEquals(0xff0b1222, Theme.of("aurora").dark.bg); assertEquals(10, Theme.of("aurora").corner)
+        assertEquals("half see-through ones too", 0xd9131d33, Theme.of("aurora").dark.glass); assertEquals(80, Theme.of("aurora").tight); assertEquals(.833f, Theme.of("aurora").round); assertTrue(Theme.of("neon").capitals && !Theme.of("aurora").capitals)
         assertEquals("written short there", 0xff000000, Theme.of("midnight").dark.bg); assertEquals(0xffffffff, Theme.of("aurora").light.panel)
         fun light(c: Long) = (c shr 16 and 255) + (c shr 8 and 255) + (c and 255)
         for (t in Theme.all) { assertTrue(t.id, light(t.dark.bg) < light(t.dark.text)); assertTrue(t.id, light(t.light.bg) > light(t.light.text)) }
