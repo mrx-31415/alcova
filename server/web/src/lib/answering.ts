@@ -29,6 +29,8 @@ export const inputOf = (more: Record<string, string>, v: View, says?: Says) =>
   ({ ...more, request: word(), scene: v.scene, at: v.at, ...(says ? { says, ...(v.rating ? { revision: v.rating.revision } : {}) } : {}) })
 /** After undo a picture may have the rating from before, which can have a new revision. */
 export const rated = (i: Item, view: number, rating?: View['rating']): Item => ({ views: i.views.map((v, n) => (n === view && rating ? { ...v, rating } : v)) })
+/** What to say after so many misses in a row. One is common on a busy computer, and the next try mostly works. */
+export const trying = (e: unknown, missed: number) => missed < 2 ? '' : missed < 5 ? 'This takes longer than usual. Trying again.' : `${(e as Error).message}. Trying again.`
 /** Whether sending it again could help. An answer that says no stays no. */
 export const again = (e: unknown) => { const s = (e as { status?: number }).status; return !s || s >= 500 || s === 429 || s === 401 }
 /** What another page or a reload left unsent. */

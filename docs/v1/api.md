@@ -103,6 +103,12 @@ A query is a tree, and also what a saved filter stores:
 | | |
 |---|---|
 | `PUT /me/ratings/{kind}/{id}`, `PUT /me/favorites/{kind}/{id}` | A rating is 1 to 100, shown as out of 10 with one decimal, so 73 is 7.3. `DELETE` takes it away |
+| `GET`, `POST /me/picks`, `DELETE /me/picks/{id}` | Which of two performers, studios or tags I would rather see more of, for [plugins to learn from](plugin-picks.md). `DELETE /me/picks?kind=tag` takes all of a kind back |
+| `GET /me/pairs?kind=performer`, `POST /me/pairs/skip` | What to choose between next, made ahead by plugins, and "not now" for 30 days |
+| `POST /me/pairs/from`, `POST /me/pairs/show` | Who I can be asked about, such as only favourites, with what I picked between already, and what is needed to show pairs a page [chose itself](plugin-picks.md#modes) |
+| `GET /me/ladder?kind=performer` | Where everyone stands by my picks, best first, with the results of each |
+| `GET /me/ladder/record?kind=performer&id=1` | Everyone this one was picked against, and how that went |
+| `GET`, `POST`, `DELETE /me/ladder/ratings` | [Ratings from the ladder](plugin-picks.md#ratings-from-the-ladder): which would change, set those, and put the ones from before back |
 | `GET /me/for-you` | Scenes you haven't watched, best first, at most 500, each with reasons as data: a favourite or well-rated performer, studio or tag. In parts with `offset` and `limit`; another `revision` means the order changed and earlier parts don't fit |
 | `PUT /me/for-you` | Say yes or no to a plugin making lists for you. No deletes them ([lists](plugin-recommendations.md)) |
 | `GET /me/pages/{plugin}/{page}` | A page a plugin made for you, as blocks to draw, with the cards of its scenes. `GET /me` lists them ([pages](plugin-pages.md)) |

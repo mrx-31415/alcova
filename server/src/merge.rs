@@ -31,7 +31,7 @@ struct ScenesMerged { /** For `/runs/{id}/undo` */ run: i64 }
 pub(crate) type Row = Map<String, Value>;
 /// Tables with rows of a scene, by `scene_id`. All of them are kept, so that undoing puts them back. What a plugin said
 /// is about the file it read, so it doesn't go to the scene that stays.
-const OF_SCENE: [&str; 13] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags"];
+const OF_SCENE: [&str; 14] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags", "picks"];
 /// Tables with rows of anything, by `kind` and `item`.
 const OF_ITEM: [&str; 9] = ["sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
 #[derive(Serialize, Deserialize, Default)]
@@ -113,6 +113,7 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
         }
     }
     c.execute("UPDATE history SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
+    c.execute("UPDATE picks SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
     // Stash has those plays, or had its chance to get them, on its own scene: they aren't sent to the other one too.
     let links: Vec<(String, String)> = c.prepare_cached("SELECT stash,stash_id FROM stash_links WHERE kind='scene' AND item=?1")?.query_map([id], |x| Ok((x.get(0)?, x.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (s, there) in &links {
@@ -150,6 +151,7 @@ pub(crate) fn give_back(c: &Connection, kind: &str, into: i64, got: &[(String, R
             "ratings" => { c.execute(&format!("DELETE FROM ratings WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
             "favorites" => { c.execute(&format!("DELETE FROM favorites WHERE person_id=?1 AND kind='{kind}' AND item=?2"), params![int(row, "person_id"), into])?; }
             t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='{kind}' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
+            "picks_rated" => { c.execute(&format!("DELETE FROM picks_rated WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
             "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
             "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
             _ => {}
@@ -174,6 +176,7 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
             let mut row = row.clone();
             match t.as_str() {
                 "scene_files" => { c.execute("UPDATE scene_files SET scene_id=?3 WHERE file_id=?1 AND scene_id=?2", params![int(&row, "file_id"), into, id])?; }
+                "picks" => { c.execute("UPDATE picks SET scene_id=?3 WHERE id=?1 AND scene_id=?2", params![int(&row, "id"), into, id])?; }
                 "history" => { c.execute("UPDATE history SET scene_id=?3 WHERE id=?1 AND scene_id=?2", params![int(&row, "id"), into, id])?; }
                 "plugin_found" => {
                     // Another one may have its number by now.
@@ -253,7 +256,8 @@ mod tests {
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         let all: Vec<String> = db.read(|c| Ok(c.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND (EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name='scene_id') OR (SELECT count(*) FROM pragma_table_info(m.name) WHERE name IN ('kind','item'))=2) ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
         // Moments and examples of tags move by themselves, what Stash calls them goes aside, and runs and jobs are the past.
-        let mut known: Vec<&str> = super::OF_SCENE.iter().chain(&super::OF_ITEM).copied().chain(["markers", "tag_examples", "stash_links", "stash_agreed", "stash_choices", "stash_sends", "changes", "jobs"]).collect();
+        // A pair to choose between is only a plugin's suggestion and goes with its scene. Ratings from picks are never of scenes.
+        let mut known: Vec<&str> = super::OF_SCENE.iter().chain(&super::OF_ITEM).copied().chain(["markers", "tag_examples", "stash_links", "stash_agreed", "stash_choices", "stash_sends", "changes", "jobs", "pairs", "picks_rated"]).collect();
         known.sort();
         assert_eq!(all, known);
     }

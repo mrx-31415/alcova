@@ -176,13 +176,13 @@ struct PerformersMerged { /** For `/runs/{id}/undo` */ run: i64 }
 /// Tables with rows of a performer, by `performer_id`. All of them are kept, so that undoing puts them back.
 const OF_PERFORMER: [&str; 3] = ["scene_performers", "performer_tags", "run_people"];
 /// Tables with rows of anything, by `kind` and `item`.
-const OF_ITEM: [&str; 9] = ["sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
+const OF_ITEM: [&str; 10] = ["picks_rated", "sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
 const OF_STASH: [&str; 4] = ["stash_links", "stash_agreed", "stash_choices", "stash_sends"];
 /// What is filled in from the other one where it is empty.
 const FILLED: [&str; 17] = ["gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "weight_kg", "measurements", "breast_type", "tattoos", "piercings", "details", "picture"];
 #[derive(Serialize, Deserialize, Default)]
 struct Gone {
-    performer: Row, rows: Vec<(String, Vec<Row>)>, /** What a plugin made of their photo */ media: Vec<Row>,
+    performer: Row, /** What people picked between them and another */ #[serde(default)] picks: Vec<crate::picks::Was>, rows: Vec<(String, Vec<Row>)>, /** What a plugin made of their photo */ media: Vec<Row>,
     /** What the one that stays got */ got: Vec<(String, Row)>, scenes: Vec<i64>, /** Of a photo that went along */ got_media: Vec<Row>,
     /** Known to a Stash that knows the one that stays as well: which Stash, and the number it is under meanwhile */ aside: Vec<(String, i64)>,
     /** Known to a Stash that didn't know the one that stays: its links and what both sides agreed on, as they were */ moved: Vec<(String, Vec<Row>, Vec<Row>)>,
@@ -215,10 +215,11 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     let names = std::iter::once(name.clone()).chain(lookup::get(c, "performer", id, "aliases")?.as_array().cloned().unwrap_or_default()).filter(|n| n.as_str().is_some_and(|n| known.insert(n.to_lowercase()))).collect();
     r.more("performer", into, "aliases", names)?;
     // Someone's own rating of the one that stays counts; without one they keep that of the other.
-    for t in ["ratings", "favorites", "custom_fields", "custom_removed"] {
+    for t in ["ratings", "picks_rated", "favorites", "custom_fields", "custom_removed"] {
         for mut row in of(&g, t) { row.insert("item".into(), json!(into)); if insert(c, t, &row)? { g.got.push((t.into(), row)); } }
     }
     stash(c, &mut g, id, into)?;
+    g.picks = crate::picks::goes(c, "performer", id, Some(into))?;
     c.execute("DELETE FROM performers WHERE id=?1", [id])?;
     c.execute("DELETE FROM plugin_media WHERE item_kind='performer' AND item_id=?1", [id])?;
     c.execute("UPDATE performers SET updated_at=?2 WHERE id=?1", [into, db::now()])?;
@@ -289,6 +290,7 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<()> 
     for m in &g.media { let mut m = m.clone(); m.insert("item_id".into(), json!(id)); insert(c, "plugin_media", &m)?; }
     for m in &g.got_media { c.execute("DELETE FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND hash=?4", params![into, text(m, "plugin"), text(m, "kind"), text(m, "hash")])?; }
     for s in &g.scenes { c.execute("DELETE FROM scene_performers WHERE scene_id=?1 AND performer_id=?2", [*s, into])?; }
+    if id == was { crate::picks::back(c, "performer", id, Some(into), &g.picks)?; }
     crate::merge::give_back(c, "performer", into, &g.got)?;
 
     for (s, to) in &g.aside {
@@ -353,6 +355,25 @@ mod tests {
             Ok(())
         }).unwrap();
     }
+    /// What was picked is about the one who stays, a pick between the two goes, and all of it comes back.
+    #[test]
+    fn picks_go_along_with_a_performer() {
+        let t = tempfile::tempdir().unwrap();
+        let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
+        db.write(|c| {
+            c.execute_batch("INSERT INTO people(id,name,role,created_at) SELECT 1,'One','admin',0 WHERE NOT EXISTS(SELECT 1 FROM people WHERE id=1);
+                INSERT INTO performers(id,name,created_at,updated_at) VALUES(1,'Ada',0,0),(2,'Ada B',0,0),(3,'Bea',0,0);
+                INSERT INTO picks(id,person_id,kind,left_id,right_id,says,at,request) VALUES(1,1,'performer',2,3,'left',1,'a'),(2,1,'performer',1,2,'right',2,'b'),(3,1,'performer',3,1,'left',3,'c')")?;
+            let all = || -> anyhow::Result<Vec<String>> { Ok(c.prepare("SELECT id||':'||left_id||'-'||right_id FROM picks ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) };
+            let before = all()?;
+            super::take(&crate::lookup::Run { c, id: crate::lookup::new_run(c, None, super::WHAT)?, from: "you" }, 2, 1)?;
+            assert_eq!(all()?, ["1:1-3", "3:3-1"]);
+            let field = format!("{}2", super::FIELD);
+            super::undo(c, 1, &field, &c.query_row("SELECT before FROM changes WHERE field=?1", [&field], |r| r.get::<_, String>(0))?)?;
+            assert_eq!(all()?, before);
+            Ok(())
+        }).unwrap();
+    }
     /// A new table with something of a performer has to be thought of here, or merging loses it.
     #[test]
     fn every_table_with_something_of_a_performer_is_known() {
@@ -360,7 +381,7 @@ mod tests {
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         let all: Vec<String> = db.read(|c| Ok(c.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND (EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name IN ('performer_id','item_id','left_id')) OR (SELECT count(*) FROM pragma_table_info(m.name) WHERE name IN ('kind','item'))=2) ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
         // Runs and jobs are the past.
-        let mut known: Vec<&str> = super::OF_PERFORMER.iter().chain(&super::OF_ITEM).chain(&super::OF_STASH).copied().chain(["plugin_media", "changes", "jobs"]).collect();
+        let mut known: Vec<&str> = super::OF_PERFORMER.iter().chain(&super::OF_ITEM).chain(&super::OF_STASH).copied().chain(["plugin_media", "picks", "pairs", "changes", "jobs"]).collect();
         known.sort();
         assert_eq!(all, known);
     }

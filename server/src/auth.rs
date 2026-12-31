@@ -24,7 +24,7 @@ const APPS: &[&str] = &["/api/v1/sessions/app", "/api/v1/pairings", "/api/v1/pai
 const SESSION: i64 = 90 * 86400;
 const OPEN: &[&str] = &["/api/v1/status", "/api/v1/setup", "/api/v1/openapi.json"];
 /// With a key that only reads, these are the POSTs that change nothing.
-const READING: &[&str] = &["/query", "/facets", "/names", "/playback", "/scenes/folders", "/moments/folders", "/filter-lists", "/visual/search", "/visual/vectors"];
+const READING: &[&str] = &["/query", "/facets", "/names", "/playback", "/scenes/folders", "/moments/folders", "/filter-lists", "/visual/search", "/visual/vectors", "/me/pairs/from", "/me/pairs/show"];
 
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, PartialOrd, Debug)]
 #[serde(rename_all = "lowercase")]
