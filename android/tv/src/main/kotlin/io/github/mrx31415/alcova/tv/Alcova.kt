@@ -27,6 +27,7 @@ import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.Scene as Full
 import io.github.mrx31415.alcova.core.SceneQuery
 import io.github.mrx31415.alcova.core.Status
+import io.github.mrx31415.alcova.core.Theme
 import io.github.mrx31415.alcova.core.say
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
@@ -209,6 +210,10 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     }
     fun otherServer() { keep.server(null); locked = false; forget(); door = Door.Address() }
 
+    var theme by mutableStateOf(Theme.of(keep.theme)); private set
+    var light by mutableStateOf(keep.light); private set
+    fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
+
     // The lock. While it asks, every button goes here and none to the pages: see MainActivity.
     var locked by mutableStateOf(keep.lock != null); private set
     var asking by mutableStateOf<Asking?>(if (keep.lock != null) Asking.Open else null); private set
@@ -251,5 +256,5 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     }
 
     // Last, as it uses all of the above.
-    init { if (keep.entered) enter(api(keep.server!!, keep.token)); open() }
+    init { Ink.wear(theme, light); if (keep.entered) enter(api(keep.server!!, keep.token)); open() }
 }

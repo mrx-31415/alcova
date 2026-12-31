@@ -204,7 +204,7 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 @Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
     Text(s?.title ?: "", Modifier.padding(Edge), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     val word = problem?.let { "$it. Press OK to try again" } ?: if (busy) "Loading…" else if (!playing) "Paused" else null
-    if (word != null) Text(word, Modifier.align(Alignment.Center).clip(Round).background(Color(0xb3000000)).padding(horizontal = 22.dp, vertical = 12.dp), color = if (problem != null) Ink.bad else Color.White, fontSize = 18.sp)
+    if (word != null) Text(word, Modifier.align(Alignment.Center).clip(Round).background(Color(0xb3000000)).padding(horizontal = 22.dp, vertical = 12.dp), color = if (problem != null) Ink.playBad else Color.White, fontSize = 18.sp)
     Column(Modifier.align(Alignment.BottomStart).padding(Edge), Arrangement.spacedBy(12.dp)) {
         if (pick != null) {
             val list = rememberLazyListState(pick)
@@ -212,7 +212,7 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             LazyRow(Modifier.testTag("moments"), list, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 itemsIndexed(moments, { _, m -> m.id }) { i, m ->
                     Column(Modifier.width(190.dp).alpha(if (i == pick) 1f else .65f)) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(Round).background(Ink.panel).border(3.dp, if (i == pick) Ink.moment else Color.Transparent, Round)) { MomentPicture(api, m.id, s?.sprites, if (length > 0) (m.seconds / length).toFloat() else 0f) }
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(Round).background(Ink.playPanel).border(3.dp, if (i == pick) Ink.playMoment else Color.Transparent, Round)) { MomentPicture(api, m.id, s?.sprites, if (length > 0) (m.seconds / length).toFloat() else 0f) }
                         Text(m.title, Modifier.padding(top = 6.dp), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(time(m.seconds), color = Color(0xffc8d3ea), fontSize = 13.sp)
                     }
@@ -229,15 +229,15 @@ private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                 }
                 Box(Modifier.fillMaxWidth().height(16.dp), Alignment.CenterStart) {
                     Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color(0x55ffffff)))
-                    Box(Modifier.fillMaxWidth(part).height(5.dp).clip(CircleShape).background(Ink.accent))
-                    if (length > 0) s?.moments?.forEach { Box(Modifier.offset(x = wide * (it.seconds / length).toFloat().coerceIn(0f, 1f)).width(3.dp).height(12.dp).background(Ink.moment)) }
+                    Box(Modifier.fillMaxWidth(part).height(5.dp).clip(CircleShape).background(Ink.playAccent))
+                    if (length > 0) s?.moments?.forEach { Box(Modifier.offset(x = wide * (it.seconds / length).toFloat().coerceIn(0f, 1f)).width(3.dp).height(12.dp).background(Ink.playMoment)) }
                     Box(Modifier.offset(x = wide * part - 8.dp).size(16.dp).clip(CircleShape).background(Color.White))
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("${time(at)} / ${time(length)}", Modifier.testTag("time"), color = Color.White, fontSize = 16.sp)
-            s?.moments?.filter { it.seconds <= at + .5 }?.maxByOrNull { it.seconds }?.let { Text(it.title, color = Ink.moment, fontSize = 16.sp) }
+            s?.moments?.filter { it.seconds <= at + .5 }?.maxByOrNull { it.seconds }?.let { Text(it.title, color = Ink.playMoment, fontSize = 16.sp) }
             if (moments.isNotEmpty()) Text(if (pick == null) "↑ Moments" else "OK goes there", color = Color(0xffc8d3ea), fontSize = 14.sp)
         }
     }
