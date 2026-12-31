@@ -160,6 +160,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             try { val on: List<Card> = api.get("/me/continue?limit=20"); unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
         newest?.need(0)
+        update.look()
         viewModelScope.launch {
             // What was there stays if this fails. Continue watching says that there is no connection.
             try {
@@ -241,6 +242,8 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(Theme.of(keep.theme)); private set
     var light by mutableStateOf(keep.light); private set
     fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
+
+    val update = Update(app, keep, viewModelScope)
 
     // The lock. While it asks, every button goes here and none to the pages: see MainActivity.
     var locked by mutableStateOf(keep.lock != null); private set

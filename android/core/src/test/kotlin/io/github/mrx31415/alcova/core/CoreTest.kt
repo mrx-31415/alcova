@@ -128,6 +128,26 @@ class CoreTest {
         assertEquals(3, s.page().total); assertEquals(1, s.page().offset); assertEquals(listOf(4L), s.page().items.map { it.id }); assertEquals("Best bets", s.lanes.single().name)
     }
 
+    @Test fun newerVersions() {
+        assertTrue(Updates.newer("0.10.0", "0.9.1")); assertTrue(Updates.newer("1.0.0", "0.99.9")); assertTrue(Updates.newer("0.5.1", "0.5.0"))
+        for ((a, b) in listOf("0.5.0" to "0.5.0", "0.4.9" to "0.5.0", "0.6.0-beta" to "0.5.0", "x" to "0.5.0", "0.6" to "0.5.0")) assertFalse("$a $b", Updates.newer(a, b))
+    }
+
+    @Test fun anUpdateIsFoundAndChecked() = runBlocking {
+        val app = "the app".toByteArray(); val sum = java.security.MessageDigest.getInstance("SHA-256").digest(app).joinToString("") { "%02x".format(it) }
+        val s = MockWebServer(); s.start()
+        fun release(sum: String, name: String = "alcova-tv-0.6.0.apk") = MockResponse(body = """{"tag_name":"v0.6.0","assets":[{"name":"other","browser_download_url":"x"},{"name":"$name","browser_download_url":"${s.url("/file")}","size":7,"digest":"sha256:$sum"}]}""")
+        val u = Updates(okhttp3.OkHttpClient(), s.url("/latest").toString())
+        s.enqueue(release(sum)); s.enqueue(MockResponse(body = "the app"))
+        val n = u.look("alcova-tv", "0.5.0")!!; assertEquals("0.6.0", n.version)
+        val to = java.io.ByteArrayOutputStream(); var part = 0f; u.fetch(n, to) { part = it }; assertEquals("the app", to.toString()); assertEquals(1f, part)
+        assertEquals("nothing is told", null, s.takeRequest().headers["Authorization"])
+        s.enqueue(MockResponse(body = "another")); assertTrue(runCatching { u.fetch(n, java.io.ByteArrayOutputStream()) {} }.exceptionOrNull() is java.io.IOException)
+        s.enqueue(release(sum)); assertEquals(null, u.look("alcova-tv", "0.6.0"))
+        s.enqueue(release(sum, "not-there-yet")); assertEquals(null, u.look("alcova-tv", "0.5.0"))
+        s.close()
+    }
+
     @Test fun timesAndSteps() {
         assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
         assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)
