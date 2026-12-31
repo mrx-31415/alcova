@@ -45,8 +45,11 @@ describe('finding a setting', () => {
     expect(keys('moving portraits', [])).toEqual([])
     expect(keys('sign out', [])).not.toContain('account/sign-out')
     expect(keys('sign out')[0]).toBe('account/sign-out')
-    expect(keys('pattern lock')).toEqual(['app/lock'])
+    expect(keys('pattern lock')).toEqual(['system/lock'])
     expect(keys('pattern lock', ['administrator'])).toEqual([])
+    // In the phone app everyone has the part of System that is about it.
+    expect(keys('pattern lock', ['app'])).toEqual(['system/lock'])
+    for (const q of ['config', 'log', 'ask for a password']) expect(keys(q, ['app']).filter(k => k.startsWith('system'))).toEqual([])
   })
 })
 
