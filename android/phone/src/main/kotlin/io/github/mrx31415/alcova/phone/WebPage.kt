@@ -30,11 +30,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
@@ -160,13 +166,16 @@ private class Asked(val open: () -> Unit, val told: (String, String, Boolean) ->
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (over != null) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
-        Box(Modifier.fillMaxSize().background(behind).windowInsetsPadding(WindowInsets.safeDrawing)) { AndroidView({ web }, Modifier.fillMaxSize()) }
+        Box(Modifier.fillMaxSize().background(behind).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).union(keyboard()))) { AndroidView({ web }, Modifier.fillMaxSize()) }
         over?.let { v -> key(v) { Box(Modifier.fillMaxSize().background(Color.Black)) { AndroidView({ (v.parent as? ViewGroup)?.removeView(v); v }, Modifier.fillMaxSize()) } } }
         // The network often comes a moment after the phone is picked up.
         if (trouble) LaunchedEffect(web) { while (true) { delay(2500); if (withContext(Dispatchers.IO) { runCatching { api.get<Status>("/status") }.isSuccess }) { trouble = false; web.loadUrl(at); break } } }
         if (trouble) Box(Modifier.fillMaxSize().background(Ink.bg)) { Middle { Heading("No connection"); Dim("Alcova at $origin doesn't answer."); Press("Try again", { trouble = false; web.loadUrl(at) }, strong = true); Press("Another server", a::otherServer) } }
     }
 }
+
+/** The keyboard's height once it has slid in, and none as soon as it starts to leave. Making the page smaller at each step of the way would flicker, and what changes is behind the keyboard. */
+@OptIn(ExperimentalLayoutApi::class) @Composable private fun keyboard(): WindowInsets { val from = WindowInsets.imeAnimationSource; val to = WindowInsets.imeAnimationTarget; val d = LocalDensity.current; return WindowInsets(bottom = minOf(from.getBottom(d), to.getBottom(d))) }
 
 /** What belongs to the app and not to the web pages. */
 @Composable fun OwnPage(a: Alcova, api: Api, close: () -> Unit) {
