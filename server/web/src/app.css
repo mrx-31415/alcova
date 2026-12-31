@@ -149,7 +149,7 @@ main{flex:1;padding:8px 24px 120px}.head{display:flex;align-items:center;gap:14p
   #side:has(.finds){height:82vh}
   #side{top:auto;left:0;right:0;bottom:0;width:auto;max-height:82vh;border-radius:calc(24px * var(--rs)) calc(24px * var(--rs)) 0 0;transform:translateY(105%);padding-bottom:calc(24px + env(safe-area-inset-bottom))}#side input,#side select{font-size:16px!important}
   .yes{min-height:44px}.no{width:46px;height:44px}
-  #find{width:100vw;max-height:none;height:100dvh;margin:0;border-radius:0;background:var(--bg)}.ask{padding-top:env(safe-area-inset-top)}#found{flex:1;padding-inline:16px}.fps{grid-template-columns:repeat(2,minmax(0,1fr))}.ft{min-height:42px}
+  #find{width:100vw;max-height:none;height:100dvh;margin:0;border-radius:0;background:var(--bg)}/* They cover the page, and a dark one would flash before they are drawn. */#find::backdrop,#edit::backdrop{background:var(--bg)}.ask{padding-top:env(safe-area-inset-top)}#found{flex:1;padding-inline:16px}.fps{grid-template-columns:repeat(2,minmax(0,1fr))}.ft{min-height:42px}
   .people{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.quick{font-size:16px}.quick>*+*::before{margin:0 6px}
   .hero{grid-template-columns:1fr;gap:18px;margin:12px 0 30px}.hero .photo{aspect-ratio:4/5}.id{padding:0 4px}.id h1{font-size:clamp(46px,15vw,72px)}
 }
