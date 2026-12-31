@@ -4212,7 +4212,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Pair"
+                "$ref": "#/components/schemas/PairDevice"
               }
             }
           },
@@ -18832,7 +18832,7 @@
           "date"
         ]
       },
-      "Pair": {
+      "PairDevice": {
         "type": "object",
         "required": [
           "device"

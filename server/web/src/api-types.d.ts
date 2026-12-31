@@ -6529,7 +6529,7 @@ export interface components {
          * @enum {string}
          */
         PageUnit: "count" | "share" | "date";
-        Pair: {
+        PairDevice: {
             /**
              * @description What the device is called, for whoever confirms it
              * @example Living room TV
@@ -12748,7 +12748,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Pair"];
+                "application/json": components["schemas"]["PairDevice"];
             };
         };
         responses: {

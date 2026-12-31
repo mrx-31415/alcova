@@ -88,7 +88,7 @@ async fn sign_in_app(State(a): S, from: From, Json(b): Json<SignInApp>) -> R<Jso
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct Pair { /** What the device is called, for whoever confirms it */ #[schema(example = "Living room TV")] device: String }
+struct PairDevice { /** What the device is called, for whoever confirms it */ #[schema(example = "Living room TV")] device: String }
 #[derive(Serialize, ToSchema)]
 struct Paired {
     /// Show this, and where to type it: Settings, Account, Sign in a device
@@ -103,8 +103,8 @@ struct Paired {
 /// Ask for a code to sign in with
 ///
 /// For a TV, where typing a password is no fun. Show the code, and ask `/pairings/claim` every few seconds whether someone confirmed it.
-#[utoipa::path(post, path = "/pairings", tag = "Start", security(()), request_body = Pair, responses((status = 200, body = Paired)))]
-async fn pair(State(a): S, from: From, Json(b): Json<Pair>) -> R<Json<Paired>> {
+#[utoipa::path(post, path = "/pairings", tag = "Start", security(()), request_body = PairDevice, responses((status = 200, body = Paired)))]
+async fn pair(State(a): S, from: From, Json(b): Json<PairDevice>) -> R<Json<Paired>> {
     let (code, secret) = a.pairings.begin(named(&b.device)?, from.0)?;
     Ok(Json(Paired { link: format!("/#/settings/account/pair/{code}"), code, secret, expires_in: LASTS.as_secs() }))
 }
