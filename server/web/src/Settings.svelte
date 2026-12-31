@@ -106,6 +106,7 @@
 <svelte:window onpointermove={e => (mouse = { x: e.clientX, y: e.clientY })} />
 {#snippet flip(id: string, label: string, help: string, on: boolean, set: (v: boolean) => void)}<div class="set1" id="s-{id}"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => set(!on)}><i></i></button></div>{/snippet}
 {#snippet pick(id: string, label: string, opts: string[][], now: string, set: (v: string) => void, from?: Schemas['Maker'])}<div class="set1" id="s-{id}" class:tall={opts.length > 2} class:plugged={from}><div><h3>{label}{#if from}{#if app.me?.administrator}<a class="by" href="#/settings/plugins" title="Made by the {from.name} plugin"><Icon name="plug" />{from.name}</a>{:else}<small class="by" title="Made by the {from.name} plugin"><Icon name="plug" />{from.name}</small>{/if}{/if}</h3></div><div class="seg" role="group" aria-label={label}>{#each opts as [v, t] (v)}<button aria-pressed={v === now} onclick={() => set(v)}>{t}</button>{/each}</div></div>{/snippet}
+{#snippet lock(label: string, help: string)}<div class="set1" id="s-lock"><div><h3>{label}</h3><p>{help}</p></div><button class="do" onclick={() => phoneApp?.own()}>Set up</button></div>{/snippet}
 <div class="settings" class:in={!!app.path[1]} class:finding>
   <div class="head">{#if app.path[1]}<a class="sback" href="#/settings" aria-label="All settings"><Icon name="back" /></a>{/if}<h1>Settings</h1></div>
   <nav class="snav" aria-label="Settings" bind:this={menu}>
@@ -126,7 +127,7 @@
       <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!hidden().includes(g)} onchange={e => hide(g, !e.currentTarget.checked)} />{t}</label>{/each}</div></div>
         {#if lister}<div class="set1" id="s-lists"><div><h3>Lists for you</h3><p>{lister.name} makes them from what you watched, rated and marked as a favourite. You turn them on and off on their page.</p></div><a class="do" href="#/for-you" style="display:grid;place-items:center">Open</a></div>{/if}</div>
     {:else if here === 'app' && phoneApp}<h2>This app</h2><p class="scope">Only on this device</p>
-      <div class="sets"><div class="set1" id="s-lock"><div><h3>Lock</h3><p>A code or a pattern, asked for whenever Alcova is opened.</p></div><button class="do" onclick={() => phoneApp?.own()}>Set up</button></div>
+      <div class="sets">{@render lock('Lock', 'A code or a pattern, asked for whenever Alcova is opened.')}
         <div class="set1" id="s-which-server"><div><h3>Server</h3><p>{location.host}</p></div><button class="do" onclick={() => phoneApp?.own()}>Change</button></div></div>
     {:else if here === 'account'}<h2>Account</h2><p class="scope">On all your devices</p>
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall" id="s-name"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
@@ -154,6 +155,6 @@
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />
     {:else if here === 'system' && app.me?.administrator}<h2>System</h2><p class="scope">For everyone on this server</p>
       <Tabs tabs={[{ key: 'access', name: 'Signing in' }, { key: 'config', name: 'Config file' }, { key: 'log', name: 'Log' }]} at={tab} go={k => (location.hash = '#/settings/system' + (k === 'access' ? '' : '/' + k))} label="System" />
-      <div class="stab" id="part-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">{#if tab === 'config'}<ConfigFile />{:else if tab === 'log'}<Log />{:else}<div class="sets">{@render flip('ask', 'Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}</div>{/if}</div>{/if}
+      <div class="stab" id="part-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">{#if tab === 'config'}<ConfigFile />{:else if tab === 'log'}<Log />{:else}<div class="sets">{@render flip('ask', 'Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}{#if phoneApp}{@render lock('Lock this app', 'Only on this device. A code or a pattern, asked for whenever Alcova is opened.')}{/if}</div>{/if}</div>{/if}
   </section></div>
 </div>
