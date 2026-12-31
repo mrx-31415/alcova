@@ -4,7 +4,9 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::panic::Location;
+use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql"), include_str!("../migrations/016.sql"), include_str!("../migrations/017.sql"), include_str!("../migrations/018.sql"), include_str!("../migrations/019.sql"), include_str!("../migrations/020.sql"), include_str!("../migrations/021.sql"), include_str!("../migrations/022.sql"), include_str!("../migrations/023.sql"), include_str!("../migrations/024.sql"), include_str!("../migrations/025.sql"), include_str!("../migrations/026.sql"), include_str!("../migrations/027.sql"), include_str!("../migrations/028.sql"), include_str!("../migrations/029.sql"), include_str!("../migrations/030.sql"), include_str!("../migrations/031.sql"), include_str!("../migrations/032.sql"), include_str!("../migrations/033.sql"), include_str!("../migrations/034.sql"), include_str!("../migrations/035.sql"), include_str!("../migrations/036.sql"), include_str!("../migrations/037.sql"), include_str!("../migrations/038.sql"), include_str!("../migrations/039.sql")];
 
@@ -12,9 +14,48 @@ pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
+/// Who waits to write. Someone who pressed something goes before work in the background, which mostly has much to write.
+#[derive(Default)]
+struct Line { now: Mutex<Waits>, moved: Condvar }
+#[derive(Default)]
+struct Waits { /** Where the code is that writes now */ writes: Option<&'static Location<'static>>, /** How many people wait */ people: usize }
+/// So long the background lets people go first. After that it is anyone's turn, so it always gets on.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// Waiting and writing for so long are told in the log.
+const WAITED: Duration = Duration::from_millis(250);
+const WROTE: Duration = Duration::from_secs(1);
+struct Turn<'a> { line: &'a Line, at: &'static Location<'static>, from: Instant }
+impl Line {
+    fn lock(&self) -> MutexGuard<'_, Waits> { self.now.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn turn(&self, at: &'static Location<'static>) -> Turn<'_> {
+        let (from, person) = (Instant::now(), crate::timing::for_a_person());
+        let mut n = self.lock();
+        let ahead = n.writes;
+        if person { n.people += 1; }
+        while n.writes.is_some() || !person && n.people > 0 && from.elapsed() < PATIENCE {
+            n = self.moved.wait_timeout(n, Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        if person { n.people -= 1; }
+        n.writes = Some(at);
+        drop(n);
+        let waited = from.elapsed();
+        crate::timing::waited(waited);
+        if person && waited >= WAITED && let Some(l) = ahead { tracing::info!("Someone's change waited {:.1} s for what {}:{} wrote", waited.as_secs_f64(), l.file(), l.line()); }
+        Turn { line: self, at, from: Instant::now() }
+    }
+}
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.line.lock().writes = None;
+        self.line.moved.notify_all();
+        let took = self.from.elapsed();
+        if took >= WROTE { tracing::info!("{}:{} wrote for {:.1} s, and nothing else could meanwhile", self.at.file(), self.at.line(), took.as_secs_f64()); }
+    }
+}
+
 /// One connection that writes, so writes queue here instead of fighting over the file, and a few that only read and
 /// never wait for it.
-pub struct Db { path: PathBuf, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>>, timed: bool }
+pub struct Db { path: PathBuf, line: Line, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>>, timed: bool }
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
@@ -23,8 +64,10 @@ impl Db {
         upgrade(&mut c, Some(path))?;
         // Going through many things field by field takes more than the usual 16 at once, and then none would ever be ready.
         c.set_prepared_statement_cache_capacity(128);
-        Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default(), timed: false })
+        Ok(Self { path: path.into(), line: Line::default(), writer: Mutex::new(c), readers: Mutex::default(), timed: false })
     }
+    #[cfg(test)]
+    pub fn people_in_line(&self) -> usize { self.line.lock().people }
     /// Tells `timing` how long every question takes.
     pub fn time(&mut self) -> Result<()> { self.timed = true; self.readers.get_mut().unwrap().clear(); Ok(crate::timing::listen(self.writer.get_mut().unwrap())?) }
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -45,7 +88,9 @@ impl Db {
         out
     }
     /// Like `write`, with another database beside ours as `n`, only to read. SQLite attaches outside a transaction.
+    #[track_caller]
     pub fn write_beside<T>(&self, other: &Path, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        let _turn = self.line.turn(Location::caller());
         let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         let at = crate::system::in_address(other.to_str().context("a folder name that isn't readable text")?);
         c.execute("ATTACH ?1 AS n", [format!("file:{at}?mode=ro")])?;
@@ -57,8 +102,10 @@ impl Db {
         out
     }
     /// Everything in `f` happens, or nothing does.
+    #[track_caller]
     pub fn write<T>(&self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         // After a panic in an earlier write its transaction was rolled back, so the connection is fine.
+        let _turn = self.line.turn(Location::caller());
         let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let out = f(&tx)?;
@@ -130,6 +177,36 @@ pub fn read_only(path: &Path) -> Result<Connection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Someone who comes last still goes first, and what waits in the background gets its turn after that.
+    #[test]
+    fn people_write_before_what_waits_in_the_background() {
+        let t = tempfile::tempdir().unwrap();
+        let db = Db::open(&t.path().join("x.db")).unwrap();
+        let order = Mutex::new(vec![]);
+        std::thread::scope(|s| {
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let (began, begins) = std::sync::mpsc::channel();
+            let (db, order) = (&db, &order);
+            s.spawn(move || db.write(|_| { began.send(()).unwrap(); wait.recv()?; order.lock().unwrap().push("first"); Ok(()) }).unwrap());
+            begins.recv().unwrap();
+            for _ in 0..3 { s.spawn(move || db.write(|_| { order.lock().unwrap().push("background"); Ok(()) }).unwrap()); }
+            std::thread::sleep(Duration::from_millis(100));
+            s.spawn(move || crate::timing::as_a_person(|| db.write(|_| { order.lock().unwrap().push("person"); Ok(()) }).unwrap()));
+            while db.people_in_line() == 0 { std::thread::sleep(Duration::from_millis(5)); }
+            go.send(()).unwrap();
+        });
+        assert_eq!(*order.lock().unwrap(), ["first", "person", "background", "background", "background"]);
+    }
+    /// Something that goes wrong while it writes doesn't keep the others waiting for ever.
+    #[test]
+    fn a_write_that_panics_gives_its_turn_back() {
+        let t = tempfile::tempdir().unwrap();
+        let db = Db::open(&t.path().join("x.db")).unwrap();
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| db.write::<()>(|_| panic!("made up")))).is_err());
+        assert!(db.write::<()>(|_| anyhow::bail!("made up")).is_err());
+        assert_eq!(db.write(|_| Ok(7)).unwrap(), 7);
+    }
 
     #[cfg(unix)]
     #[test]

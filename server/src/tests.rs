@@ -2663,3 +2663,26 @@ async fn a_look_can_be_tried_before_its_folders_are_in_a_library() {
     assert_eq!((&r["folders"], one.ask("GET", "/scans/try", None).await.json()), (&json!(3), Value::Null));
     assert!(!crate::scan::try_out(&[videos], &[], std::time::Duration::ZERO, &Default::default(), &Default::default()).unwrap(), "stopped before the end");
 }
+
+/// What someone presses is saved before what was waiting to be written in the background.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_is_saved_before_background_work() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let one = Client::signed_in(&a, "One").await;
+    let liked = |c: &Connection| c.query_row("SELECT EXISTS(SELECT 1 FROM favorites WHERE kind='scene' AND item=1)", [], |r| r.get::<_, bool>(0)).unwrap();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (began, begins) = std::sync::mpsc::channel();
+    let b = a.clone();
+    let writes = std::thread::spawn(move || b.db.write(|_| { began.send(()).unwrap(); wait.recv()?; Ok(()) }).unwrap());
+    begins.recv().unwrap();
+    let b = a.clone();
+    // It was there first, and still finds what was pressed after it.
+    let background = std::thread::spawn(move || b.db.write(|c| Ok(liked(c))).unwrap());
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(100));
+    let press = async { pause().await; one.ask("PUT", "/me/favorites/scene/1", None).await.status };
+    let free = async { while a.db.people_in_line() == 0 { pause().await; } go.send(()).unwrap(); };
+    assert_eq!(tokio::join!(press, free).0, 204);
+    writes.join().unwrap();
+    assert!(background.join().unwrap());
+}
