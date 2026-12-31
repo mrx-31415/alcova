@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
@@ -23,7 +24,8 @@ import kotlin.coroutines.resumeWithException
 /** What the server said when something didn't work. `code` is for the app, the message for people. */
 class Problem(val status: Int, val code: String, message: String) : IOException(message)
 
-@PublishedApi internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+@PublishedApi internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false
+    serializersModule = SerializersModule { polymorphicDefaultDeserializer(Block::class) { Block.Unknown.serializer() } } }
 
 /** One server, as one person. Requests name nobody: the token says who asks. */
 class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpClient(), /** The server no longer knows this device */ private val stranger: () -> Unit = {}) {

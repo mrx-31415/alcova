@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -54,19 +55,30 @@ import coil3.compose.AsyncImage
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
 import io.github.mrx31415.alcova.core.Listing
+import io.github.mrx31415.alcova.core.Lock
+import io.github.mrx31415.alcova.core.MyPage
 import io.github.mrx31415.alcova.core.SceneQuery
 import io.github.mrx31415.alcova.core.Theme
 import io.github.mrx31415.alcova.core.asScene
+import io.github.mrx31415.alcova.core.can
 import io.github.mrx31415.alcova.core.time
+import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Ink
+import io.github.mrx31415.alcova.shared.MomentPicture
+import io.github.mrx31415.alcova.shared.Page
+import io.github.mrx31415.alcova.shared.Results
+import io.github.mrx31415.alcova.shared.Tab
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added last", "created_at", true), Triple("Title", "title", false), Triple("Longest", "duration", true), Triple("Random", "random", false))
 
 @Composable fun MainPage(a: Alcova, api: Api, page: Page.Main) = Column(Modifier.fillMaxSize()) {
     val menu = remember { FocusRequester() }; val focus = LocalFocusManager.current
-    TabRow(a.tab.ordinal, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp),
-        indicator = { places, focused -> places.getOrNull(a.tab.ordinal)?.let { TabRowDefaults.PillIndicator(it, focused, activeColor = Ink.accent, inactiveColor = Ink.up) } }) {
-        for (t in Tab.entries) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
+    val tabs = a.tabs; val at = tabs.indexOf(a.tab).coerceAtLeast(0)
+    TabRow(at, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp),
+        indicator = { places, focused -> places.getOrNull(at)?.let { TabRowDefaults.PillIndicator(it, focused, activeColor = Ink.accent, inactiveColor = Ink.up) } }) {
+        for (t in tabs) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
             colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.text, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(if (t == Tab.Settings && a.update.found != null) "${t.label}  •" else t.label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontSize = 16.sp, lineHeight = 22.sp) }
     }
     val open: (Card) -> Unit = { a.go(Page.Scene(it.asScene())) }
@@ -92,14 +104,19 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                     a.wrongSearch?.let { Text("$it.", Modifier.padding(horizontal = Edge, vertical = 8.dp), color = Ink.bad) }
                     a.found?.let { Found(a, api, page, it, open) }
                 }
+                // Each plugin's pages. Those one works with, not only reads, are still for the browser.
+                Tab.Plugins -> LazyColumn(Modifier.testTag("plugins"), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val name = { p: MyPage -> a.me?.madeBy?.firstOrNull { it.plugin == p.plugin }?.name ?: p.plugin }
+                    itemsIndexed(a.me?.pages.orEmpty(), { _, p -> "${p.plugin}/${p.id}" }) { _, p -> Wide({ a.go(Page.Made(p)) }, Modifier.remembered(page, "page-${p.plugin}-${p.id}")) { Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(p.name); Dim(name(p)) } } }
+                }
                 Tab.Settings -> Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
                     Looks(a, page)
                     Column(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp)) {
-                        Heading(a.person?.let { "Signed in as $it" } ?: "Alcova")
+                        Heading(a.me?.let { "Signed in as ${it.name}" } ?: "Alcova")
                         Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.")
                         val u = a.update; val part = u.part
                         Dim("Alcova for TV ${u.version}" + (u.found?.let { ". Version ${it.version} is out" } ?: "") + (u.note?.let { ". $it" } ?: ""))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (u.own) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             u.found?.let { Press(if (part != null) "Downloading, ${(part * 100).toInt()}%" else "Install ${it.version}", u::install, Modifier.remembered(page, "install"), strong = true) }
                             Press("Look for new versions: " + if (u.on) "on" else "off", { u.turn(!u.on) }, Modifier.remembered(page, "look"))
                         }
@@ -179,7 +196,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
     } }
     // The row is part of the key, as a scene can be in several.
     for (r in a.rows) item("row-${r.id}") { Shelf(r.name) {
-        itemsIndexed(r.scenes, { _, c -> c.id }) { i, c -> LaunchedEffect(i) { a.ahead(i + 4..i + 9) { r.scenes.getOrNull(it) } }; SceneCard(api, c, Modifier.width(248.dp).remembered(page, "row-${r.id}-${c.id}"), open) }
+        itemsIndexed(r.scenes, { _, c -> c.id }) { i, c -> LaunchedEffect(i) { a.ahead(i + 4..i + 9) { r.scenes.getOrNull(it) } }; SceneCard(api, c, Modifier.width(248.dp).remembered(page, "row-${r.id}-${c.id}"), open, r.why[c.id]) }
         if (r.total > r.scenes.size) item("all") { Press("All %,d".format(r.total), { a.all(r) }, Modifier.padding(top = 48.dp).remembered(page, "row-${r.id}-all")) }
     } }
     if (new?.total == 0) item("none") { Dim("No scenes yet. Add folders with videos in Alcova's settings, in a browser.", Modifier.padding(horizontal = Edge)) }

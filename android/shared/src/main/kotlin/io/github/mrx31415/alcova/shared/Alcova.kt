@@ -1,11 +1,15 @@
-package io.github.mrx31415.alcova.tv
+package io.github.mrx31415.alcova.shared
 
 import android.app.Application
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
@@ -26,13 +30,16 @@ import io.github.mrx31415.alcova.core.Maker
 import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
 import io.github.mrx31415.alcova.core.MomentQuery
+import io.github.mrx31415.alcova.core.MyPage
 import io.github.mrx31415.alcova.core.Problem
 import io.github.mrx31415.alcova.core.Row as Rowed
+import io.github.mrx31415.alcova.core.Scene
 import io.github.mrx31415.alcova.core.Scene as Full
 import io.github.mrx31415.alcova.core.SceneQuery
 import io.github.mrx31415.alcova.core.Status
 import io.github.mrx31415.alcova.core.Suggestions
 import io.github.mrx31415.alcova.core.Theme
+import io.github.mrx31415.alcova.core.Thing
 import io.github.mrx31415.alcova.core.say
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
@@ -44,11 +51,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.add
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
-class AlcovaTv : Application(), SingletonImageLoader.Factory {
-    /** The connection in use. Pictures go through it too, as they need the token. */
+/** What differs from app to app, and the connection in use. */
+abstract class AlcovaApp(/** What its file is called in a release */ val file: String, val version: String, /** Where its new versions are. Null if something else sees to that, such as a store */ val releases: String?) : Application(), SingletonImageLoader.Factory {
+    /** Pictures go through it too, as they need the token. */
     @Volatile var http = OkHttpClient()
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { okhttp3.Call.Factory { http.newCall(it) } })) }.build()
@@ -73,9 +82,9 @@ class Results(val asked: String, val hits: Hits, val moments: MomentPage?)
 /** The code is being pressed: to open the app, or to choose one, twice. */
 sealed interface Asking { data object Open : Asking; data class New(val first: String? = null) : Asking }
 
-enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Search("Search"), Settings("Settings") }
+enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Search("Search"), Plugins("Plugins"), Settings("Settings") }
 
-/** A page. It remembers what had the focus, so Back returns to it. */
+/** A page. With a remote it also remembers what had the focus, so Back returns to it. */
 sealed class Page {
     var focus: String? = null
     /** What had it when the page was left, until that has it again. Meanwhile the focus lands on whatever is there first. */
@@ -89,6 +98,8 @@ sealed class Page {
     class Some(val title: String, val list: Listing) : Page()
     /** What a plugin saw in a scene, and asking it to look. */
     class Seen(val scene: Full) : Page()
+    /** A page a plugin made. */
+    class Made(val of: MyPage) : Page()
     /** Where it is changes while it plays, so it goes on there after the lock. */
     class Play(val id: Long, var at: Double) : Page()
 }
@@ -106,10 +117,11 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var scenes by mutableStateOf<Listing?>(null); private set
     var found by mutableStateOf<Results?>(null); private set
     var problem by mutableStateOf<String?>(null); private set
-    var person by mutableStateOf<String?>(null); private set
+    var me by mutableStateOf<Me?>(null); private set
     /** The plugin that looks for moments, if one is on. */
-    var seeker by mutableStateOf<Maker?>(null); private set
-    var canEdit by mutableStateOf(false); private set
+    val seeker: Maker? get() = me?.madeBy?.firstOrNull { it.kind == "moments" }
+    val canEdit get() = me?.canEdit == true
+    val tabs get() = Tab.entries.filter { it != Tab.Plugins || me?.pages?.isNotEmpty() == true }
     var typed by mutableStateOf("")
     var wrongSearch by mutableStateOf<String?>(null); private set
     private var opening: Job? = null
@@ -147,7 +159,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         }
     }
     private fun api(u: HttpUrl, token: String?): Api = Api(u, token, stranger = { viewModelScope.launch { if ((door as? Door.In)?.api?.token == token) { keep.token(null); forget(); door = Door.SignIn(api(u, null)) } } })
-        .also { getApplication<AlcovaTv>().http = it.http }
+        .also { getApplication<AlcovaApp>().http = it.http }
 
     fun signedIn(from: Api, token: String) { keep.token(token); enter(api(from.base, token)) }
     private fun enter(api: Api) {
@@ -157,9 +169,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), keep.last("new"), { later { keep.remember("new", it) } }) { api.post("/scenes/query", it) }
         sorted("date", true)
         refresh()
-        viewModelScope.launch { runCatching { val me: Me = api.get("/me"); person = me.name; seeker = me.madeBy.firstOrNull { it.kind == "moments" }; canEdit = me.canEdit } }
+        me = keep.last("me")
     }
-    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; person = null; seeker = null; canEdit = false; typed = ""; problem = null }
+    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; typed = ""; problem = null }
 
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return
@@ -168,13 +180,15 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         }
         newest?.need(0)
         update.look()
+        // Asked again each time, as plugins come and go.
+        viewModelScope.launch { try { val now: Me = api.get("/me"); me = now; if (tab !in tabs) tab = Tab.Home; later { keep.remember("me", now) } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         viewModelScope.launch {
             // What was there stays if this fails. Continue watching says that there is no connection.
             try {
                 val first = suggested(api, null, 0, ROW)
                 // A list can be gone by the time it is asked for, and then only that one is left out.
-                val all = if (first.lanes.isEmpty()) listOf(Rowed(null, "For you", first.total, first.page().items)) else first.lanes.map { l -> async {
-                    try { (if (l.id == first.lane) first else suggested(api, l.id, 0, ROW)).let { Rowed(l.id, l.name, it.total, it.page().items) } }
+                val all = if (first.lanes.isEmpty()) listOf(rowed(null, "For you", first)) else first.lanes.map { l -> async {
+                    try { (if (l.id == first.lane) first else suggested(api, l.id, 0, ROW)).let { rowed(l.id, l.name, it) } }
                     catch (e: CancellationException) { throw e } catch (_: Problem) { null } catch (_: Exception) { rows.find { it.id == l.id } }
                 } }.awaitAll().filterNotNull()
                 val full = all.filter { it.scenes.isNotEmpty() }
@@ -205,6 +219,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun rowed(id: String?, name: String, s: Suggestions) = Rowed(id, name, s.total, s.page().items, s.items.mapNotNull { x -> x.reasons.say()?.let { x.scene.id to it } }.toMap())
     private suspend fun suggested(api: Api, lane: String?, offset: Int, limit: Int): Suggestions = api.get("/me/for-you?offset=$offset&limit=$limit" + (lane?.let { "&lane=" + URLEncoder.encode(it, "UTF-8") } ?: ""))
     /** All of a row, on a page. */
     fun all(r: Rowed) {
@@ -215,6 +230,8 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         val api = (door as? Door.In)?.api ?: return
         go(Page.Some(title, Listing(viewModelScope, query) { api.post("/scenes/query", it) }.also { it.need(0) }))
     }
+    /** The scenes with something a plugin named, or the scene itself. */
+    fun open(t: Thing) { t.field?.let { some(t.name, SceneQuery.with(it, t.id)) } ?: if (t.kind == "scene") go(Page.Scene(Full(t.id, t.name))) else Unit }
     private fun later(work: () -> Unit) { viewModelScope.launch(Dispatchers.IO) { work() } }
 
     private val asked = HashSet<String>()
@@ -250,7 +267,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var light by mutableStateOf(keep.light); private set
     fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
 
-    val update = Update(app, keep, viewModelScope)
+    val update = Update(app as AlcovaApp, keep, viewModelScope)
 
     // The lock. While it asks, every button goes here and none to the pages: see MainActivity.
     var locked by mutableStateOf(keep.lock != null); private set

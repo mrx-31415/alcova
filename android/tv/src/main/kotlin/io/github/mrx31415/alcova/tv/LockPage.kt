@@ -16,11 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Asking
+import io.github.mrx31415.alcova.shared.Ink
+import kotlinx.coroutines.flow.first
 
 /** What a button adds to a code. Null for one that has no part in it. */
 fun codeOf(key: Int): Char? = when (key) {

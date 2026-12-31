@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -33,9 +35,14 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.github.mrx31415.alcova.core.Api
-import io.github.mrx31415.alcova.core.Scene
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.time
+import io.github.mrx31415.alcova.shared.Alcova
+import io.github.mrx31415.alcova.shared.Ink
+import io.github.mrx31415.alcova.shared.MomentPicture
+import io.github.mrx31415.alcova.shared.Page
+import io.github.mrx31415.alcova.shared.Strip
+import io.github.mrx31415.alcova.shared.rememberTracks
 import kotlinx.coroutines.CancellationException
 
 @Composable fun ScenePage(a: Alcova, api: Api, page: Page.Scene) {

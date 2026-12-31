@@ -174,6 +174,28 @@ class CoreTest {
         assertEquals("1 moment to add, in a browser", f("""{"plugin":"P","looking":"done","moments":[{"id":1,"seconds":2,"label":"x"}]}"""))
     }
 
+    @Test fun aPageOfAPlugin() {
+        val p = json.decodeFromString<ShownPage>("""{"by":"P","at":1,"scenes":[{"id":7,"title":"A"}],"page":{"id":"i","name":"Insights","sections":[{"title":"One","blocks":[
+            {"block":"bars","unit":"share","series":["a","b"],"rows":[{"thing":{"kind":"performer","id":3,"name":"Ann"},"values":[0.5,0.25]}]},
+            {"block":"from-next-year","what":{"ever":[1]}},
+            {"block":"lines","unit":"count","points":["x","y"],"rows":[{"label":"L","values":[1,null]}]},
+            {"block":"scenes","scenes":[{"id":7,"note":"n"}]}]}]}}""")
+        val s = p.page.sections.single()
+        // What a newer server can do more leaves no hole, and spoils nothing.
+        assertEquals(4, s.blocks.size); assertEquals(3, s.known.size)
+        val bars = s.known[0] as Block.Bars; assertEquals("Ann", bars.rows[0].name); assertEquals("performers", bars.rows[0].thing!!.field); assertEquals(.5, bars.most, 0.0)
+        val lines = s.known[1] as Block.Lines; assertEquals("L", lines.rows[0].name); assertEquals(listOf(1.0, null), lines.rows[0].values)
+        assertEquals(1.0, Block.Bars(rows = emptyList()).most, 0.0)
+    }
+
+    @Test fun numbersAndReasonsInWords() {
+        assertEquals(listOf("50%", "2.5%", "0%"), listOf(.5, .025, 0.0).map(Measure.Share::say))
+        assertEquals("12,345", Measure.Count.say(12345.0)); assertEquals("1 Jan 1970", Measure.Date.say(0.0))
+        fun r(why: String, name: String) = Reason(why, Ref(1, name))
+        assertEquals("♥\uFE0E Ann, like Bob, Cay", listOf(r("favorite_performer", "Ann"), r("like_performer", "Bob"), r("tag", "Cay"), r("tag", "Dee")).say())
+        assertEquals("Like Bob", listOf(r("like_scene", "Bob")).say()); assertEquals(null, emptyList<Reason>().say())
+    }
+
     @Test fun timesAndSteps() {
         assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
         assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)

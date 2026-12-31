@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class Claimed(val token: String? = null)
 /** A plugin that is on, and what it makes: moments, recommendations and so on. */
 @Serializable data class Maker(val kind: String, val plugin: String, val name: String)
-@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList())
+@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList(), val pages: List<MyPage> = emptyList())
 
 @Serializable data class Ref(val id: Long, val name: String)
 @Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0)
@@ -36,13 +36,13 @@ import kotlinx.serialization.Serializable
 @Serializable data class Page(val items: List<Card>, val total: Int, val offset: Int)
 
 /** Scenes the person may like. A plugin can make several lists of them; without one there is a single simple order. */
-@Serializable data class Suggestion(val scene: Card)
+@Serializable data class Suggestion(val scene: Card, val reasons: List<Reason> = emptyList())
 @Serializable data class Lane(val id: String, val name: String, val total: Int = 0)
 @Serializable data class Suggestions(val items: List<Suggestion> = emptyList(), val total: Int = 0, val offset: Int = 0, val lane: String? = null, val lanes: List<Lane> = emptyList()) {
     fun page() = Page(items.map { it.scene }, total, offset)
 }
 /** One row of them. The id is null for the simple order. */
-@Serializable data class Row(val id: String?, val name: String, val total: Int, val scenes: List<Card>)
+@Serializable data class Row(val id: String?, val name: String, val total: Int, val scenes: List<Card>, /** Why a scene is in it, in words, by its id */ val why: Map<Long, String> = emptyMap())
 
 /** What was found of one kind besides scenes and moments: a performer, a studio or a tag. */
 @Serializable data class Hit(val id: Long, val name: String, val scenes: Int = 0, val picture: String? = null)
