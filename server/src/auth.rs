@@ -133,7 +133,7 @@ pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> 
         Some(w) => { req.extensions_mut().insert(w); }
         None => {}
     }
-    next.run(req).await
+    crate::timing::for_person(next.run(req)).await
 }
 
 /// Slows down guessing: after five wrong passwords, each further try for that name from that address waits longer.
