@@ -1,5 +1,7 @@
 package io.github.mrx31415.alcova.core
 
+import kotlin.math.abs
+
 /** Adds up what is really watched, and says when the server should hear about it. */
 class Watching(private val scene: Long, private val resumeAt: Double) {
     private var watched = 0.0
@@ -12,10 +14,12 @@ class Watching(private val scene: Long, private val resumeAt: Double) {
         if (playing && before != null) watched += (now - before) / 1000.0
         return if (watched >= 10) report(position) else null
     }
-    /** When it pauses, ends or is left. A short look from the start doesn't lose where one was. */
-    fun report(position: Double): Watched? {
-        if (watched <= 0 || started && resumeAt > 0 && watched < 10) return null
-        return Watched(scene, position, Math.round(watched * 10) / 10.0, started).also { watched = 0.0; started = false }
+    private var told = -1.0
+    /** When it pauses, ends or is left. A short look from the start doesn't lose where one was.
+     *  `leaving`: also where someone went without watching, such as while it was paused. */
+    fun report(position: Double, leaving: Boolean = false): Watched? {
+        if (watched <= 0 && (!leaving || started || abs(position - told) < 1) || started && resumeAt > 0 && watched < 10) return null
+        return Watched(scene, position, Math.round(watched * 10) / 10.0, started).also { watched = 0.0; started = false; told = position }
     }
 }
 

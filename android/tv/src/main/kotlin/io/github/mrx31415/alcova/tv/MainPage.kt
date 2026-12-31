@@ -75,7 +75,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
 
 @Composable fun MainPage(a: Alcova, api: Api, page: Page.Main) = Column(Modifier.fillMaxSize()) {
     val menu = remember { FocusRequester() }; val focus = LocalFocusManager.current
-    val tabs = a.tabs; val at = tabs.indexOf(a.tab).coerceAtLeast(0)
+    val tabs = a.tabs - Tab.Performers; val at = tabs.indexOf(a.tab).coerceAtLeast(0)
     TabRow(at, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp),
         indicator = { places, focused -> places.getOrNull(at)?.let { TabRowDefaults.PillIndicator(it, focused, activeColor = Ink.accent, inactiveColor = Ink.up) } }) {
         for (t in tabs) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
@@ -96,6 +96,8 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                     }
                     a.scenes?.let { Grid(a, it, api, page, "scenes", "No scenes yet", open) }
                 }
+                // Not on TV yet.
+                Tab.Performers -> {}
                 Tab.Search -> Column {
                     Field(a.typed, { a.typed = it }, "Title, performer, studio or tag", a::search, Modifier.padding(horizontal = Edge, vertical = 6.dp).width(480.dp)
                         // Or the keyboard would open on the way back to something that was found.

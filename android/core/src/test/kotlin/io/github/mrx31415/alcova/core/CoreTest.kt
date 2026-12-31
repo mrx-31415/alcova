@@ -67,6 +67,7 @@ class CoreTest {
         l.need(16); assertEquals("The server can't be reached", l.problem)
         broken = false; l.need(16); assertNull(l.problem); assertEquals(24L, l[24]?.id)
         val n = asked.size; l.need(24); assertEquals("nothing past the end", n, asked.size)
+        asked.clear(); l.again(); assertEquals("the beginning and what was seen last", listOf(0, 20), asked.sorted()); assertEquals(3L, l[3]?.id)
     }
 
     @Test fun whatIsWatchedIsReported() {
@@ -77,8 +78,31 @@ class CoreTest {
         assertNull("a pause isn't watching", w.tick(60_000, true, 11.0))
         assertEquals(Watched(7, 12.0, 2.0, false), w.apply { tick(61_000, true, 12.0) }.report(12.0))
         assertNull(w.report(12.0))
+        assertEquals("moved while paused", Watched(7, 90.0, 0.0, false), w.report(90.0, true)); assertNull(w.report(90.4, true))
+        assertNull("only opened", Watching(7, 0.0).report(0.0, true))
         // A short look from the start doesn't lose where one was.
         val again = Watching(7, 300.0); again.tick(0, true, 0.0); again.tick(5_000, true, 5.0); assertNull(again.report(5.0))
+    }
+
+    @Test fun aPerformerInWords() {
+        assertEquals("16 Oct 2023", day("2023-10-16")); assertEquals("Oct 2023", day("2023-10")); assertEquals("2023", day("2023"))
+        val p = json.decodeFromString<Performer>("""{"id":1,"name":"Dora Vale","birthdate":"1990-02-03","country":"SE","height_cm":170,"body":{"height":"Average"},"breast_type":"NA","career_start":"2010","my":{"favorite":true,"rating":80},"extra":1}""")
+        assertEquals(listOf("Born" to "3 Feb 1990", "Country" to "Sweden", "Active" to "2010 to now", "Height" to "170 cm, average"), p.facts()); assertEquals(80, p.my.rating)
+    }
+
+    @Test fun aFingerTurnsThroughAVideo() {
+        val t = Turning(100.0, 600.0); t.to(3f, 0f); assertNull(t.speed); assertEquals(100.0, t.at, 0.0)
+        for ((x, y) in listOf(20f to 0f, 0f to 20f, -20f to 0f, 0f to -20f, 20f to 0f)) t.to(x, y)
+        assertEquals(Speed.Fine, t.speed); assertEquals("one turn", 110.0, t.at, 0.01)
+        t.to(40f, 0f); assertEquals("just over the edge", Speed.Fine, t.speed); t.to(60f, 0f); assertEquals(Speed.Coarse, t.speed); t.to(30f, 0f); assertEquals(Speed.Coarse, t.speed)
+        t.to(0f, -60f); assertEquals("a quarter back", 110 - 45 / 4.0, t.at, 0.01)
+        val end = Turning(599.0, 600.0); end.to(60f, 0f); end.to(0f, 60f); assertEquals(599.8, end.at, 0.01)
+        assertEquals("+4.2 s", signed(4.2)); assertEquals("−12 s", signed(-12.0)); assertEquals("−1:05", signed(-65.0))
+    }
+
+    @Test fun aPatternJoinsWhatLiesBetween() {
+        assertEquals("1", joined("", '1')); assertEquals("123", joined("1", '3')); assertEquals("159", joined("1", '9')); assertEquals("16", joined("1", '6'))
+        assertEquals("2513", joined("251", '3')); assertEquals("12", joined("12", '1'))
     }
 
     @Test fun serversAtHomeAreFound() = runBlocking {
@@ -115,6 +139,8 @@ class CoreTest {
     }
 
     @Test fun themesComeFromTheWebApp() {
+        assertEquals("fells", Theme.of(null).painting(false)); assertEquals("daybreak", Theme.of(null).painting(true)); assertEquals(1075, Theme.focus("fells")); assertNull(Theme.of("contrast").painting(false))
+        assertTrue("only one is drawn", Theme.all.count { it.painting(false) == null } == 2)
         assertEquals("aurora", Theme.of(null).id); assertEquals("aurora", Theme.of("gone").id)
         assertEquals(Theme.all.size, Theme.all.map { it.id }.toSet().size)
         assertEquals(0xff0b1222, Theme.of("aurora").dark.bg); assertEquals(10, Theme.of("aurora").corner)

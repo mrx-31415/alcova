@@ -1,6 +1,8 @@
 package io.github.mrx31415.alcova.phone
 
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -17,6 +19,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.mrx31415.alcova.shared.Alcova
@@ -33,9 +36,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             // The signs in Android's own bars have to be seen on the page's colour.
             LaunchedEffect(alcova.light) { val c = android.graphics.Color.TRANSPARENT; val s = if (alcova.light) SystemBarStyle.light(c, c) else SystemBarStyle.dark(c); enableEdgeToEdge(s, s) }
-            Look { App(alcova) }
+            Look { Box {
+                // Under the lock nothing can be read out either.
+                Box(if (alcova.asking != null) Modifier.clearAndSetSemantics {} else Modifier) { Behind(alcova); App(alcova) }
+                alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } }
+            } }
+            // The list of apps used last shows a picture of each.
+            LaunchedEffect(alcova.locked) {
+                if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!alcova.locked)
+                else if (alcova.locked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
     }
+    override fun onStop() { super.onStop(); alcova.away() }
 }
 
 @Composable fun App(a: Alcova) {
@@ -52,7 +65,7 @@ class MainActivity : ComponentActivity() {
             kept.SaveableStateProvider(i) { key(i, p) { when (p) {
                 is Page.Main -> MainPage(a, d.api)
                 is Page.Scene -> ScenePage(a, d.api, p)
-                is Page.Some -> SomePage(a, d.api, p)
+                is Page.Some -> { val who = p.who; if (who != null) PersonPage(a, d.api, p, who) else SomePage(a, d.api, p) }
                 is Page.Made -> MadePage(a, d.api, p)
                 is Page.Seen -> SeenPage(a, d.api, p)
                 is Page.Play -> PlayPage(a, d.api, p) { a.back() }

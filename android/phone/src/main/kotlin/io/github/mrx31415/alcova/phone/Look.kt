@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
+import io.github.mrx31415.alcova.core.day
 import io.github.mrx31415.alcova.core.time
 import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.Round
@@ -88,7 +89,7 @@ val Side = 16.dp
     Text(name, Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis); Dim(sub, lines = 1)
 }
 /** A scene in a list. Its place is there before the scene is, so nothing moves when it comes. */
-@Composable fun SceneCard(api: Api, card: Card?, modifier: Modifier = Modifier, sub: String? = null, onClick: (Card) -> Unit) = PictureCard(card?.title ?: "", sub ?: listOfNotNull(card?.studio?.name, card?.date).joinToString(" · "), modifier.testTag("card"), 16f / 9, { card?.let(onClick) }) {
+@Composable fun SceneCard(api: Api, card: Card?, modifier: Modifier = Modifier, sub: String? = null, onClick: (Card) -> Unit) = PictureCard(card?.title ?: "", sub ?: listOfNotNull(card?.studio?.name, card?.date?.let(::day)).joinToString(" · "), modifier.testTag("card"), 16f / 9, { card?.let(onClick) }) {
     card?.cover?.let { AsyncImage(api.picture(it, 480), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     val length = card?.duration
     if (length != null) Box(Modifier.fillMaxSize()) {

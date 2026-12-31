@@ -27,12 +27,13 @@ import androidx.compose.ui.unit.sp
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Looking
 import io.github.mrx31415.alcova.core.can
+import io.github.mrx31415.alcova.core.signed
 import io.github.mrx31415.alcova.shared.Alcova
 import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.rememberPairing
 import io.github.mrx31415.alcova.shared.rememberServers
 
-@Composable private fun Logo() = Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Image(painterResource(io.github.mrx31415.alcova.shared.R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+@Composable fun Logo() = Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Image(painterResource(io.github.mrx31415.alcova.shared.R.drawable.arch), null, Modifier.size(34.dp)); Text("Alcova", fontSize = 26.sp, fontWeight = FontWeight.Bold) }
 
 /** Lists the servers at home. Typing an address is for when there is none, or it is elsewhere. */
 @Composable fun AddressPage(before: String, problem: String?, connect: (String) -> Unit) {

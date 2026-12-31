@@ -15,6 +15,7 @@ abstract class Themes : DefaultTask() {
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val names: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val colours: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val first: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val paintings: RegularFileProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
 
     @TaskAction fun write() {
@@ -26,21 +27,21 @@ abstract class Themes : DefaultTask() {
             val key = m.groupValues[2] to m.groupValues[3].isNotEmpty(); sets[key] = sets[key].orEmpty() + vars
         }
         fun argb(v: String): String { val h = v.removePrefix("#").let { if (it.length == 3) it.map { c -> "$c$c" }.joinToString("") else it }; check(v.startsWith("#") && h.length == 6) { "A colour the apps can't read: $v" }; return "0xff$h" }
-        val themes = Regex("""\{ id: '([a-z]+)', name: '([^']+)', hint: '([^']+)', group: '([^']+)'""").findAll(names.get().asFile.readText().substringBefore("] as const")).map { it.groupValues.drop(1) }.toList()
+        val themes = Regex("""\{ id: '([a-z]+)', name: '([^']+)', hint: '([^']+)', group: '([^']+)'(?:, backdrop: '([a-z]+)')?(?:, morning: '([a-z]+)')?""").findAll(names.get().asFile.readText().substringBefore("] as const")).map { it.groupValues.drop(1) }.toList()
         check(themes.isNotEmpty() && themes.all { (it[0] to false) in sets && (it[0] to true) in sets }) { "Themes without colours: ${themes.map { it[0] }.filter { (it to false) !in sets || (it to true) !in sets }}" }
         fun colours(id: String, light: Boolean): String {
             val v = sets["alcova" to light].orEmpty() + sets.getValue(id to light)
             return "Colours(" + listOf("bg", "bg2", "up", "ink", "dim", "accent", "accent2", "on", "bad").joinToString { argb(v.getValue("--$it")) } + ")"
         }
-        out.get().file("ThemeList.kt").asFile.writeText("package io.github.mrx31415.alcova.core\n\ninternal val themeList = listOf(\n" + themes.joinToString("") { (id, name, hint, group) ->
+        out.get().file("ThemeList.kt").asFile.writeText("package io.github.mrx31415.alcova.core\n\ninternal val themeList = listOf(\n" + themes.joinToString("") { l -> val (id, name, hint, group) = l; val (night, morning) = l.drop(4)
             val corner = (sets.getValue(id to false)["--r"] ?: "12px").removeSuffix("px").toInt()
-            "    Theme(\"$id\", \"$name\", \"$hint\", \"$group\", $corner, ${colours(id, false)}, ${colours(id, true)}),\n"
-        } + ")\n")
+            "    Theme(\"$id\", \"$name\", \"$hint\", \"$group\", $corner, ${colours(id, false)}, ${colours(id, true)}, \"$night\", \"${morning.ifEmpty { night }}\"),\n"
+        } + ")\n/** The paintings, and which part of them a narrow screen shows. */\ninternal val focusList = mapOf(" + Regex("""([a-z]+): \[(\d{3,4}), """).findAll(paintings.get().asFile.readText()).joinToString { "\"${it.groupValues[1]}\" to ${it.groupValues[2]}" } + ")\n")
     }
 }
 val themes = tasks.register<Themes>("themes") {
     val web = rootProject.layout.projectDirectory.dir("../server/web/src")
-    names = web.file("lib/themes.ts"); colours = web.file("themes.css"); first = web.file("app.css")
+    names = web.file("lib/themes.ts"); colours = web.file("themes.css"); first = web.file("app.css"); paintings = web.file("lib/paintings.ts")
 }
 androidComponents.onVariants { it.sources.kotlin!!.addGeneratedSourceDirectory(themes, Themes::out) }
 dependencies {

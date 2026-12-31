@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -41,15 +42,21 @@ import io.github.mrx31415.alcova.core.can
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.source
 import java.io.IOException
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Outlives the page: the last report is sent while it closes. */
 private val reports = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+@Volatile private var telling: Job? = null
+/** Waits until the server knows where the last video was left, or what is asked next would still have the old place. */
+suspend fun told() { withTimeoutOrNull(1500) { telling?.join() } }
 
 /** One video while its page is open: getting it to play in whichever way works, jumping in it, and telling the server what was watched. */
 @OptIn(UnstableApi::class)
@@ -57,7 +64,13 @@ class Playing internal constructor(context: Context, private val api: Api, priva
     val id = page.id
     val player = ExoPlayer.Builder(context)
         // The server is at home: half a second is enough to begin, and a minute ahead carries over a hitch.
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 500, 1500).build()).build()
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 500, 1500).build())
+        // Other sound stops while it plays, and it stops for a call or when headphones are pulled out.
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).setHandleAudioBecomingNoisy(true).build()
+    /** The frame where a finger is, over the video until that is there too. */
+    val frames = Frames(api, id, scope)
+    /** A finger holds it somewhere. */
+    var held by mutableStateOf(false); private set
     var scene by mutableStateOf<Scene?>(null); private set
     var length by mutableDoubleStateOf(0.0); private set
     var position by mutableDoubleStateOf(page.at); private set
@@ -74,7 +87,7 @@ class Playing internal constructor(context: Context, private val api: Api, priva
     val at get() = aim ?: position
 
     private var watching: Watching? = null
-    private fun tell(w: Watched?) { if (w != null) reports.launch { runCatching { api.post<Watched, Counted>("/me/plays", w) } } }
+    private fun tell(w: Watched?) { if (w != null) telling = reports.launch { runCatching { api.post<Watched, Counted>("/me/plays", w) } } }
     /** How it may be asked for: first the file itself, then in pieces, then only what everything can play. */
     private val ways = can().let { listOf(it, it.copy(direct = false), Can(hevc = false, ac3 = false, direct = false)) }
     private var way = 0; private var lost = 0
@@ -104,6 +117,7 @@ class Playing internal constructor(context: Context, private val api: Api, priva
             if (isPlaying) lost = 0 else if (!player.playWhenReady) tell(watching?.report(player.currentPosition / 1000.0))
         }
         override fun onPlaybackStateChanged(state: Int) { busy = state == Player.STATE_BUFFERING; if (state == Player.STATE_READY && aim == null) jumping = false; if (state == Player.STATE_ENDED) { tell(watching?.report(length)); ended() } }
+        override fun onRenderedFirstFrame() { if (!held) frames.clear() }
         override fun onVideoSizeChanged(size: VideoSize) { if (size.height > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height }
         override fun onPlayerError(e: PlaybackException) {
             val at = player.currentPosition / 1000.0; busy = false
@@ -113,16 +127,28 @@ class Playing internal constructor(context: Context, private val api: Api, priva
             else problem = if (network) "The connection was lost" else "This video can't be played here"
         }
     }
-    internal fun close() { tell(watching?.report(player.currentPosition / 1000.0)); player.release() }
+    /** Out of sight, or closed. */
+    internal fun left() { if (player.playbackState != Player.STATE_ENDED) tell(watching?.report(aim ?: (player.currentPosition / 1000.0), true)) }
+    internal fun close() { left(); player.release() }
     internal suspend fun follow() { while (true) {
         if (aim == null) { position = player.currentPosition / 1000.0; if (player.playbackState == Player.STATE_READY) page.at = position }
         if (player.duration != C.TIME_UNSET && player.duration > 0) length = player.duration / 1000.0
         tell(watching?.tick(android.os.SystemClock.elapsedRealtime(), player.isPlaying, position)); delay(250)
     } }
     // The video follows once the button or finger rests, so a long way is one jump.
-    internal suspend fun jump() { val t = aim ?: return; delay(350); player.seekTo((t * 1000).toLong()); position = t; aim = null }
+    internal suspend fun jump() { val t = aim ?: return; if (held) return; delay(350); player.seekTo((t * 1000).toLong()); position = t; aim = null }
 
     fun seek(to: Double) { if (length > 0) { jumping = true; aim = to.coerceIn(0.0, (length - 1).coerceAtLeast(0.0)) } }
+    /** A finger is there. The video itself waits until it lets go. */
+    fun look(to: Double) { if (length > 0) { val t = to.coerceIn(0.0, (length - 1).coerceAtLeast(0.0)); val small = abs(t - at) < 10; held = true; jumping = true; aim = t; frames.to(t, small) } }
+    /** The finger let go: on to there, or back to the video. */
+    fun settle(keep: Boolean) {
+        val t = aim; held = false; frames.stop(); aim = null
+        if (!keep || t == null) { frames.clear(); jumping = false; return }
+        player.seekTo((t * 1000).toLong()); position = t; page.at = t
+        // Normally the video takes over with its first frame there.
+        scope.launch { delay(2500); if (!held) frames.clear() }
+    }
     fun move(by: Double) = seek(at + by)
     /** Goes there and plays, also if it was paused. */
     fun go(to: Double) { seek(to); player.play() }
@@ -143,6 +169,6 @@ class Playing internal constructor(context: Context, private val api: Api, priva
     }
     LaunchedEffect(p) { launch { p.open() }; p.follow() }
     LaunchedEffect(p.aim) { p.jump() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { p.player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { p.player.pause(); p.left() }
     return p
 }

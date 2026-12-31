@@ -19,8 +19,12 @@ class Listing(private val scope: CoroutineScope, val query: SceneQuery, /** How 
 
     /** The card there, or nothing while it is on its way. */
     operator fun get(i: Int): Card? { return cards[i] }
+    private var near = 0
+    /** Asks once more for the beginning and for what was looked at last. The rest follows when it comes near the screen. What is there stays meanwhile. */
+    fun again() { asked.clear(); need(near); need(0) }
     /** Loads what is around this place, if it isn't here. */
     fun need(i: Int) {
+        near = i
         val size = query.limit
         for (p in listOf(i / size, (i + size / 2) / size)) if ((total?.let { p * size < it } ?: (p == 0)) && asked.add(p)) scope.launch {
             try {

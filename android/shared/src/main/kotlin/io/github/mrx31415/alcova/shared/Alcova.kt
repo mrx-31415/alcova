@@ -31,6 +31,7 @@ import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
 import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.MyPage
+import io.github.mrx31415.alcova.core.PeopleQuery
 import io.github.mrx31415.alcova.core.Problem
 import io.github.mrx31415.alcova.core.Row as Rowed
 import io.github.mrx31415.alcova.core.Scene
@@ -80,9 +81,9 @@ private const val ROW = 20
 class Results(val asked: String, val hits: Hits, val moments: MomentPage?)
 
 /** The code is being pressed: to open the app, or to choose one, twice. */
-sealed interface Asking { data object Open : Asking; data class New(val first: String? = null) : Asking }
+sealed interface Asking { data object Open : Asking; data class New(val first: String? = null, val pattern: Boolean = false) : Asking }
 
-enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Search("Search"), Plugins("Plugins"), Settings("Settings") }
+enum class Tab(val label: String) { Home("Home"), Scenes("Scenes"), Performers("Performers"), Search("Search"), Plugins("Plugins"), Settings("Settings") }
 
 /** A page. With a remote it also remembers what had the focus, so Back returns to it. */
 sealed class Page {
@@ -95,7 +96,7 @@ sealed class Page {
     /** What is known of it shows until the rest has come. */
     class Scene(var scene: Full) : Page()
     /** Scenes with something in common, such as a performer. */
-    class Some(val title: String, val list: Listing) : Page()
+    class Some(val title: String, val list: Listing, /** All of them are with this performer */ val who: Long? = null) : Page()
     /** What a plugin saw in a scene, and asking it to look. */
     class Seen(val scene: Full) : Page()
     /** A page a plugin made. */
@@ -171,14 +172,14 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         refresh()
         me = keep.last("me")
     }
-    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; typed = ""; problem = null }
+    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; people = null; found = null; me = null; typed = ""; problem = null }
 
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return
         viewModelScope.launch {
             try { val on: List<Card> = api.get("/me/continue?limit=20"); unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
-        newest?.need(0)
+        newest?.again(); for (p in pages) if (p is Page.Some) p.list.again()
         update.look()
         // Asked again each time, as plugins come and go.
         viewModelScope.launch { try { val now: Me = api.get("/me"); me = now; if (tab !in tabs) tab = Tab.Home; later { keep.remember("me", now) } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
@@ -196,7 +197,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e } catch (_: Exception) {}
         }
         // While someone looks at Home, the first screens of Scenes get ready.
-        viewModelScope.launch { delay(400); scenes?.let { it.need(0); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
+        viewModelScope.launch { delay(400); scenes?.let { it.again(); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
     }
     fun sorted(sort: String, desc: Boolean) {
         val api = (door as? Door.In)?.api ?: return
@@ -230,8 +231,15 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         val api = (door as? Door.In)?.api ?: return
         go(Page.Some(title, Listing(viewModelScope, query) { api.post("/scenes/query", it) }.also { it.need(0) }))
     }
+    fun person(id: Long, name: String) {
+        val api = (door as? Door.In)?.api ?: return
+        go(Page.Some(name, Listing(viewModelScope, SceneQuery.with("performers", id)) { api.post("/scenes/query", it) }.also { it.need(0) }, id))
+    }
+    /** Performers, as many as were scrolled to. */
+    var people by mutableStateOf<Crowd?>(null); private set
+    fun people(q: PeopleQuery = PeopleQuery()) { val api = (door as? Door.In)?.api ?: return; people = Crowd(api, viewModelScope, q).also { it.more() } }
     /** The scenes with something a plugin named, or the scene itself. */
-    fun open(t: Thing) { t.field?.let { some(t.name, SceneQuery.with(it, t.id)) } ?: if (t.kind == "scene") go(Page.Scene(Full(t.id, t.name))) else Unit }
+    fun open(t: Thing) { t.field?.let { if (it == "performers") person(t.id, t.name) else some(t.name, SceneQuery.with(it, t.id)) } ?: if (t.kind == "scene") go(Page.Scene(Full(t.id, t.name))) else Unit }
     private fun later(work: () -> Unit) { viewModelScope.launch(Dispatchers.IO) { work() } }
 
     private val asked = HashSet<String>()
@@ -248,7 +256,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     fun go(p: Page) { pages += p }
     /** False if there is nothing to go back to. */
     fun back(): Boolean {
-        if (pages.size > 1) { val left = pages.removeAt(pages.lastIndex); if (left is Page.Play) refresh(); return true }
+        if (pages.size > 1) { val left = pages.removeAt(pages.lastIndex); if (left is Page.Play) viewModelScope.launch { delay(100); told(); refresh() }; return true }
         if (tab != Tab.Home) { tab = Tab.Home; return true }
         return false
     }
@@ -267,6 +275,13 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var light by mutableStateOf(keep.light); private set
     fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
 
+    /** Someone turned through a video, so they know how. */
+    fun turned() { keep.turns++ }
+    val knowsTurning get() = keep.turns >= 2
+
+    var painted by mutableStateOf(keep.painted); private set
+    fun paint(on: Boolean) { painted = on; keep.painted = on }
+
     val update = Update(app as AlcovaApp, keep, viewModelScope)
 
     // The lock. While it asks, every button goes here and none to the pages: see MainActivity.
@@ -276,10 +291,17 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var note by mutableStateOf<String?>(null); private set
     private var checking = false
 
-    fun newCode() { pressed = ""; note = null; asking = Asking.New() }
+    /** What is asked for is a pattern to draw. */
+    val drawn get() = (asking as? Asking.New)?.pattern ?: keep.pattern
+    private val word get() = if (drawn) "pattern" else "code"
+    fun newCode(pattern: Boolean = false) { pressed = ""; note = null; asking = Asking.New(pattern = pattern) }
     fun unlock() { keep.lock = null; locked = false }
+    /** A whole pattern at once. A finger that only brushed the screen isn't a wrong one. */
+    fun drew(dots: String) { if (checking) return; note = null; if (dots.length < Lock.SHORTEST) note = "Join at least ${Lock.SHORTEST} dots" else { pressed = dots; codeDone() } }
     /** Out of sight, so the next one to come may be someone else. */
     fun away() { pressed = ""; note = null; asking = if (locked) Asking.Open else null }
+    /** Leaves the lock as it was. */
+    fun keepCode() { if (asking is Asking.New) { pressed = ""; note = null; asking = null } }
     /** False if there was nothing to take back and the app may close. */
     fun backInCode(): Boolean {
         if (pressed.isNotEmpty()) { pressed = pressed.dropLast(1); return true }
@@ -292,18 +314,18 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         if (checking || a == null) return
         when {
             a is Asking.New && code.length < Lock.SHORTEST -> note = "Press at least ${Lock.SHORTEST} buttons before OK"
-            a is Asking.New && a.first == null -> { pressed = ""; asking = Asking.New(code) }
-            a is Asking.New && a.first != code -> { pressed = ""; asking = Asking.New(); note = "Those weren't the same. Choose the code again" }
+            a is Asking.New && a.first == null -> { pressed = ""; asking = Asking.New(code, a.pattern) }
+            a is Asking.New && a.first != code -> { pressed = ""; note = "Those weren't the same. Choose the $word again"; asking = Asking.New(pattern = a.pattern) }
             code.isEmpty() -> {}
             else -> {
                 val wait = keep.waitUntil - System.currentTimeMillis()
                 // More than the longest pause means that the clock was changed.
-                if (a is Asking.Open && wait in 1..Lock.pause(99)) { pressed = ""; note = "Too many wrong codes. Try again in ${wait / 1000 + 1} seconds"; return }
+                if (a is Asking.Open && wait in 1..Lock.pause(99)) { pressed = ""; note = "Too many wrong ${word}s. Try again in ${wait / 1000 + 1} seconds"; return }
                 checking = true
                 viewModelScope.launch {
-                    if (a is Asking.New) { keep.lock = withContext(Dispatchers.Default) { Lock.make(code) }; locked = true; asking = null }
+                    if (a is Asking.New) { keep.lock = withContext(Dispatchers.Default) { Lock.make(code) }; keep.pattern = a.pattern; locked = true; asking = null }
                     else if (withContext(Dispatchers.Default) { Lock.fits(code, keep.lock!!) }) { keep.wrong = 0; asking = null }
-                    else { keep.wrong++; keep.waitUntil = System.currentTimeMillis() + Lock.pause(keep.wrong); note = "That isn't the code" }
+                    else { keep.wrong++; keep.waitUntil = System.currentTimeMillis() + Lock.pause(keep.wrong); note = "That isn't the $word" }
                     pressed = ""; checking = false
                 }
             }

@@ -52,7 +52,31 @@ import kotlinx.serialization.Serializable
 @Serializable data class MomentPage(val items: List<MomentCard>, val total: Int)
 
 @Serializable data class Moment(val id: Long, val seconds: Double, val title: String)
-@Serializable data class Cast(val id: Long, val name: String, val picture: String? = null)
+@Serializable data class Cast(val id: Long, val name: String, val picture: String? = null, /** When it was made */ val age: Int? = null)
+@Serializable data class PeopleQuery(val sort: String = "scenes", val desc: Boolean? = null, val favorites: Boolean = false, val offset: Int = 0, val limit: Int = 60)
+@Serializable data class PersonCard(val id: Long, val name: String, val picture: String? = null, val scenes: Int = 0, val my: Mine = Mine())
+@Serializable data class People(val items: List<PersonCard>, val total: Int)
+@Serializable data class Rated(val rating: Int)
+@Serializable data class Body(val breasts: String? = null, val butt: String? = null, val height: String? = null, val shape: String? = null)
+@Serializable data class Performer(
+    val id: Long, val name: String, val picture: String? = null, val disambiguation: String? = null, val aliases: List<String> = emptyList(), val scenes: Int = 0, val my: Mine = Mine(), val age: Int? = null,
+    val birthdate: String? = null, @SerialName("death_date") val died: String? = null, val country: String? = null, val ethnicity: String? = null, @SerialName("career_start") val from: String? = null, @SerialName("career_end") val until: String? = null,
+    @SerialName("hair_color") val hair: String? = null, @SerialName("eye_color") val eyes: String? = null, @SerialName("height_cm") val height: Int? = null, @SerialName("weight_kg") val weight: Int? = null, val body: Body = Body(),
+    val bust: Int? = null, val cup: String? = null, val waist: Int? = null, val hips: Int? = null, @SerialName("breast_type") val breasts: String? = null, val tattoos: String? = null, val piercings: String? = null, val details: String? = null, val links: List<String> = emptyList(),
+) {
+    /** The databases say NA for men. */
+    private val kind get() = breasts?.takeIf { it.uppercase() != "NA" }?.lowercase()?.replaceFirstChar(Char::uppercase)
+    /** What is known, in the order of the web app. */
+    fun facts(): List<Pair<String, String>> = listOf(
+        "Born" to birthdate?.let(::day), "Died" to died?.let(::day), "Country" to land, "Ethnicity" to ethnicity, "Active" to from?.let { "${it.take(4)} to ${until?.take(4) ?: "now"}" }, "Hair" to hair, "Eyes" to eyes,
+        "Height" to height?.let { listOfNotNull("$it cm", body.height?.lowercase()).joinToString() }, "Weight" to weight?.let { "$it kg" }, "Bust" to bust?.let { "$it${cup ?: ""}" }, "Waist" to waist?.toString(), "Hips" to hips?.toString(),
+        "Shape" to body.shape, "Breasts" to listOfNotNull(body.breasts, kind).joinToString().ifEmpty { null }, "Butt" to body.butt, "Tattoos" to tattoos, "Piercings" to piercings,
+    ).mapNotNull { (k, v) -> v?.takeIf(String::isNotBlank)?.let { k to it } }
+    val land get() = country?.let { java.util.Locale.Builder().setRegion(it.uppercase()).build().getDisplayCountry(java.util.Locale.ENGLISH).ifEmpty { it } }
+}
+private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+/** 16 Oct 2023. Of some only the year is known, or the month. */
+fun day(d: String): String { val p = d.split('-'); return listOfNotNull(p.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }?.toString(), p.getOrNull(1)?.toIntOrNull()?.let { MONTHS.getOrNull(it - 1) }, p[0]).joinToString(" ") }
 @Serializable data class Scene(
     val id: Long, val title: String, val cover: String? = null, val date: String? = null, val duration: Double? = null, val height: Int? = null,
     val missing: Boolean = false, val studio: Ref? = null, val my: Mine = Mine(), val details: String? = null, val cast: List<Cast> = emptyList(),

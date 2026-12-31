@@ -20,11 +20,18 @@ class Keep(context: Context) {
     var theme: String? get() = p.getString("theme", null); set(v) { p.edit().putString("theme", v).apply() }
     var light: Boolean get() = p.getBoolean("light", false); set(v) { p.edit().putBoolean("light", v).apply() }
 
+    /** The painting behind the pages. */
+    var painted: Boolean get() = p.getBoolean("painted", true); set(v) { p.edit().putBoolean("painted", v).apply() }
+
     /** Whether the app asks once a day if there is a newer one. */
     var lookForNew: Boolean get() = p.getBoolean("look", true); set(v) { p.edit().putBoolean("look", v).apply() }
 
     /** The code that opens the app, not as it is but so that it can be recognised. */
     var lock: String? get() = p.getString("lock", null); set(v) { p.edit().apply { if (v == null) remove("lock") else putString("lock", v) }.apply() }
+    /** It is a pattern to draw, not a code to type. */
+    var pattern: Boolean get() = p.getBoolean("pattern", false); set(v) { p.edit().putBoolean("pattern", v).apply() }
+    /** How often a video was gone through by turning. Who did it twice needn't be told about it. */
+    var turns: Int get() = p.getInt("turns", 0); set(v) { p.edit().putInt("turns", v).apply() }
     /** Wrong codes in a row, and until when no other is taken. Kept, or starting the app again would be a way around it. */
     var wrong: Int get() = p.getInt("wrong", 0); set(v) { p.edit().putInt("wrong", v).apply() }
     var waitUntil: Long get() = p.getLong("wait", 0); set(v) { p.edit().putLong("wait", v).apply() }
