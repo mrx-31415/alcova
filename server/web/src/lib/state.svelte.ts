@@ -1,5 +1,6 @@
 import { offers, opens, type Time } from './screens'
 import type { Need } from './settings'
+import { phoneApp } from './phone-app'
 import { addGroup, blank, closeGroup, dropGroup, each, either, loosen, switchedOff, target, tidy, whole, groups, type Chip, type Choice as Chosen, type Joined, type Part, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
@@ -104,7 +105,7 @@ class Shown {
   #before: View | null = null
   /** What decides which settings there are for me. */
   get rights(): Need[] {
-    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in]]
+    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in], ['app', phoneApp]]
     return all.filter(([, yes]) => yes).map(([n]) => n)
   }
   /** What is typed in the bar while in Settings. */

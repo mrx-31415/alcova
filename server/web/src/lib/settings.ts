@@ -1,5 +1,5 @@
 /** Every settings page and what is on it, for the menu and for finding one setting. A new setting gets a line here. */
-export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in'
+export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in' | 'app'
 /** `words` are its help, its choices and what else people call it. `id` is the row on the page: id="s-…". */
 export type Setting = { id: string; name: string; words: string; needs?: Need; /** Only on the page in some states, such as once a database has a key. */ sometimes?: true }
 export type Section = { id: string; name: string; icon: string; /** What is on it, in a few words */ about: string; words: string; needs?: Need; /** Not in the menu, which links to it elsewhere. */ unlisted?: true; settings: Setting[] }
@@ -29,6 +29,10 @@ export const PARTS: { name: string; sections: Section[] }[] = [
     { id: 'taste', name: 'Taste', icon: 'heart', about: 'Who and what you want to see', words: 'preferences likes interests', settings: [
       { id: 'genders', name: 'Show performers who are', words: 'gender women men trans intersex non-binary hide list' },
       { id: 'lists', name: 'Lists for you', words: 'recommendations suggestions curator recommended', needs: 'lists' },
+    ] },
+    { id: 'app', name: 'This app', icon: 'gear', about: 'Lock and server', words: 'android phone', needs: 'app', settings: [
+      { id: 'lock', name: 'Lock', words: 'code pin pattern private' },
+      { id: 'which-server', name: 'Server', words: 'address another other change sign out' },
     ] },
     { id: 'account', name: 'Account', icon: 'people', about: 'Name, password and devices', words: 'profile user me', settings: [
       { id: 'name', name: 'Name', words: 'username rename' },
