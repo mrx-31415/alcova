@@ -201,39 +201,64 @@ pub fn settings(a: &App, m: &Manifest) -> Result<Map<String, Value>> {
 /// Brings the table in line with the folders: new plugins are listed off, gone ones forgotten, a new version waits
 /// if it asks for more than was granted.
 pub fn sync(a: &App) -> Result<Vec<(String, Result<Manifest, String>)>> {
-    let dir = a.data.join("plugins");
     let mut found = vec![];
-    if let Ok(entries) = std::fs::read_dir(&dir) {
+    if let Ok(entries) = std::fs::read_dir(a.data.join("plugins")) {
         for e in entries.flatten() {
             let Ok(id) = e.file_name().into_string() else { continue };
-            let text = match std::fs::read_to_string(e.path().join("plugin.toml")) { Ok(t) => t, Err(_) => continue };
-            let m = parse_manifest(&text).and_then(|m| if m.id == id { Ok(m) } else { Err(format!("The folder is called {id}, and the manifest says {}", m.id)) })
-                .and_then(|m| screens::read(&e.path(), &m).map(|_| m)).and_then(|m| plugin_api::read(&e.path(), &m).map(|_| m));
-            found.push((id, m));
+            if let Some(m) = in_folder(&e.path(), &id) { found.push((id, m)); }
         }
     }
     found.sort_by(|x, y| x.0.cmp(&y.0));
-    a.db.write(|c| {
-        let ids: Vec<String> = found.iter().map(|f| f.0.clone()).collect();
-        let known: Vec<String> = c.prepare("SELECT id FROM plugins")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        for gone in known.iter().filter(|k| !ids.contains(k)) { c.execute("DELETE FROM plugins WHERE id=?1", [gone])?; }
-        for (id, m) in &found {
-            let Ok(m) = m else { continue };
-            let row: Option<(String, String, String)> = c.query_row("SELECT state,granted,settings FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-            let (state, granted, chosen) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into()));
-            let granted: Permissions = serde_json::from_str(&granted).unwrap_or_default();
-            let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
-            let state = match state.as_str() { "on" if !granted.covers(&m.permissions) => "waiting", s => s }.to_string();
-            c.execute("INSERT INTO plugins(id,state,version,base,changed_at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET state=?2,version=?3,base=?4",
-                params![id, state, m.version, base(m, &settings_of(m, &chosen)), now()])?;
-        }
-        Ok(())
-    })?;
+    note(a, &found, true)?;
     Ok(found)
 }
+/// What the folder says about its plugin, or what is wrong with that. None if there is no plugin.
+fn in_folder(dir: &std::path::Path, id: &str) -> Option<Result<Manifest, String>> {
+    let text = std::fs::read_to_string(dir.join("plugin.toml")).ok()?;
+    Some(parse_manifest(&text).and_then(|m| if m.id == id { Ok(m) } else { Err(format!("The folder is called {id}, and the manifest says {}", m.id)) })
+        .and_then(|m| screens::read(dir, &m).map(|_| m)).and_then(|m| plugin_api::read(dir, &m).map(|_| m)))
+}
+/// Keeps what is new about these. This is asked with every request to a plugin and mostly nothing is, and then it writes nothing:
+/// writing waits for whoever else writes. `all`: these are all there are, so any other is gone.
+fn note(a: &App, found: &[(String, Result<Manifest, String>)], all: bool) -> Result<()> {
+    let news = |c: &Connection| -> Result<(Vec<String>, Vec<(String, String, String, String)>)> {
+        let gone = if all { c.prepare_cached("SELECT id FROM plugins")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?.into_iter().filter(|k| !found.iter().any(|f| f.0 == *k)).collect() } else { vec![] };
+        let mut new = vec![];
+        for (id, m) in found {
+            let Ok(m) = m else { continue };
+            let row: Option<[String; 5]> = c.prepare_cached("SELECT state,granted,settings,version,base FROM plugins WHERE id=?1")?.query_row([id], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])).optional()?;
+            let known = row.is_some();
+            let [was, granted, chosen, version, before] = row.unwrap_or_else(|| ["off".into(), "{}".into(), "{}".into(), String::new(), String::new()]);
+            let granted: Permissions = serde_json::from_str(&granted).unwrap_or_default();
+            let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
+            let state = match was.as_str() { "on" if !granted.covers(&m.permissions) => "waiting", s => s }.to_string();
+            let base = base(m, &settings_of(m, &chosen));
+            if !known || state != was || version != m.version || before != base { new.push((id.clone(), state, m.version.clone(), base)); }
+        }
+        Ok((gone, new))
+    };
+    let (gone, new) = a.db.read(|c| news(c))?;
+    if gone.is_empty() && new.is_empty() { return Ok(()) }
+    a.db.write(|c| {
+        // Looked at again in here, as someone may just have changed it.
+        let (gone, new) = news(c)?;
+        for id in gone { c.execute("DELETE FROM plugins WHERE id=?1", [id])?; }
+        for (id, state, version, base) in new {
+            c.execute("INSERT INTO plugins(id,state,version,base,changed_at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET state=?2,version=?3,base=?4", params![id, state, version, base, now()])?;
+        }
+        Ok(())
+    })
+}
 
+/// One plugin, without reading what the others say.
 pub fn manifest(a: &App, id: &str) -> Result<Option<Manifest>> {
-    Ok(sync(a)?.into_iter().find(|f| f.0 == id).and_then(|f| f.1.ok()))
+    // Such as `..`, which is a folder but no plugin.
+    if !id_fits(id) { return Ok(None) }
+    let Some(m) = in_folder(&folder(a, id), id) else { return Ok(None) };
+    let found = [(id.to_string(), m)];
+    note(a, &found, false)?;
+    let [(_, m)] = found;
+    Ok(m.ok())
 }
 
 // The administrator's page --------------------------------------------------------------------
