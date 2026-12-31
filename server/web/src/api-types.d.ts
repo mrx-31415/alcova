@@ -1373,6 +1373,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a code to sign in with
+         * @description For a TV, where typing a password is no fun. Show the code, and ask `/pairings/claim` every few seconds whether someone confirmed it.
+         */
+        post: operations["pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pairings/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Was the code confirmed?
+         * @description Answers `not_found` once the code is too old: ask for a new one.
+         */
+        post: operations["claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pairings/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which device shows this code? */
+        get: operations["pairing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pairings/{code}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in the device that shows this code, as me */
+        post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/performers": {
         parameters: {
             query?: never;
@@ -1384,6 +1458,46 @@ export interface paths {
         get: operations["list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/doubles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Performers who are probably here twice
+         * @description By an entry at a database both are tied to, or by the full name and the day of birth. Nothing is changed.
+         */
+        get: operations["doubles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/doubles/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that two performers who look like one aren't
+         * @description Everyone's list goes without them.
+         */
+        post: operations["leave"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1424,6 +1538,27 @@ export interface paths {
         post: operations["start"];
         /** Stops finding details for performers after the one being asked about now. What was filled in stays, and can be undone */
         delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make one performer of several who are the same person
+         * @description Scenes, tags, links, names, databases and what is empty in the one that stays come from the others, and each person
+         *     keeps their rating. It can be undone.
+         */
+        post: operations["merge"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2235,6 +2370,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screens/{plugin}/{screen}/learn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open
+         * @description It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or
+         *     when the plugin is asked to stop.
+         */
+        post: operations["learn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screens/{plugin}/{screen}/query": {
         parameters: {
             query?: never;
@@ -2447,6 +2603,26 @@ export interface paths {
         put?: never;
         /** Sign in */
         post: operations["sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in an app
+         * @description For apps, which have no use for a cookie. `DELETE /sessions/current` signs it out.
+         */
+        post: operations["sign_in_app"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2857,6 +3033,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tag-examples/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Takes an example away from its tag. The scene and the file stay as they are */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /** Changes what is said about an example, or puts back one that was taken away in the last 30 days */
+        patch: operations["change"];
+        trace?: never;
+    };
     "/api/v1/tags": {
         parameters: {
             query?: never;
@@ -2867,7 +3061,8 @@ export interface paths {
         /** Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most */
         get: operations["list"];
         put?: never;
-        post?: never;
+        /** Makes a tag that nothing has yet. It can be undone while nothing uses it */
+        post: operations["add"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3003,6 +3198,25 @@ export interface paths {
         head?: never;
         /** Changes a tag: its name, other names, description, category and place in the tree. It can be undone */
         patch: operations["edit"];
+        trace?: never;
+    };
+    "/api/v1/tags/{id}/examples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pictures that show what a tag means, and ones that only look like it, as far as you can see them */
+        get: operations["list"];
+        /** Adds a picture of your own to a tag, sent as the picture itself (JPEG, PNG, WebP or GIF, at most 30 MB). Everyone who sees the tag sees it */
+        put: operations["upload"];
+        /** Adds the picture at a time in a scene to a tag. It is kept by itself, so it stays the same when the file is replaced */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/tags/{id}/look-up": {
@@ -3568,6 +3782,16 @@ export interface components {
             /** @description Take back a yes from `run`: these moments go away and are proposed again, also if they were changed since */
             take_back?: number[];
         };
+        /** @description The requests of a plugin for what someone answered before. */
+        AnswerRequests: {
+            /** @description What can be said, for the names */
+            choices: string;
+            /** @description What was answered, some at a time */
+            list: string;
+            save: string;
+            /** @description Takes a change back */
+            undo?: string | null;
+        };
         Answered: {
             /** @description Moments */
             added: number;
@@ -3605,7 +3829,9 @@ export interface components {
              *       "filter",
              *       "choice",
              *       "pick",
-             *       "review"
+             *       "review",
+             *       "list",
+             *       "answers"
              *     ]
              */
             draws?: string[] | null;
@@ -3849,7 +4075,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -4098,6 +4324,14 @@ export interface components {
             every_minutes?: number | null;
             then: components["schemas"]["Then"];
         };
+        Claim: {
+            /** @description From `POST /pairings` */
+            secret: string;
+        };
+        Claimed: {
+            /** @description `null` while nobody has confirmed the code. Once it is here it isn't given again. Use it as the one from `/sessions/app` */
+            token?: string | null;
+        };
         /** @description A clip to play where the photo is. */
         Clip: {
             /**
@@ -4224,6 +4458,15 @@ export interface components {
             name?: string | null;
             /** @description The cover of a scene in it, by its hash. Empty is that of its first scene again */
             picture?: string | null;
+        };
+        /** @description The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with. */
+        CompareRequests: {
+            answer: string;
+            next: string;
+            result: string;
+            /** @description Chooses the pictures, or gives the comparison that was begun */
+            start: string;
+            undo: string;
         };
         ConfigFile: {
             /** @description Where it is */
@@ -4453,6 +4696,52 @@ export interface components {
             /** @description Its scene's own title, if it was given one */
             title?: string | null;
         };
+        Double: {
+            /**
+             * Format: int64
+             * @description The one to keep, if they are the same: the one in most scenes, then the one with the most filled in
+             */
+            into: number;
+            /** @description Two, the one to keep first */
+            people: components["schemas"]["DoublePerson"][];
+            /** @description Scenes you can see that have both, which speaks against it */
+            together: number;
+            why: components["schemas"]["DoubleWhy"];
+        };
+        DoubleEntry: {
+            name: string;
+            /** @description Their page there */
+            page?: string | null;
+        };
+        DoublePerson: {
+            /** @description Other names */
+            aliases: string[];
+            birthdate?: string | null;
+            country?: string | null;
+            disambiguation?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Scenes with them that you can see
+             */
+            scenes: number;
+            /** @description Databases they are tied to */
+            services: components["schemas"]["DoubleEntry"][];
+        };
+        /** @enum {string} */
+        DoubleWhy: "entry" | "birthday" | "name";
+        Doubles: {
+            /** @description Pairs someone said to leave alone */
+            left: number;
+            /** @description The pairs asked for, the most certain first */
+            pairs: components["schemas"]["Double"][];
+            /** @description All there are */
+            total: number;
+        };
         /** @description What sending would do now, without writing anything. The first `most` changes are checked with Stash. */
         DryRun: {
             changes: components["schemas"]["Planned"][];
@@ -4518,6 +4807,36 @@ export interface components {
             /** Format: int64 */
             every_minutes: number;
             on: boolean;
+        };
+        /** @description The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives. */
+        ExamRequests: {
+            answer: string;
+            compare?: components["schemas"]["CompareRequests"] | null;
+            /** @description Chooses the pictures of an exam */
+            draw: string;
+            /** @description Every time it learned, and every exam */
+            list: string;
+            /** @description The next pictures of it */
+            next: string;
+            result: string;
+            /** @description Begins to learn */
+            start: string;
+            /** @description Goes on for a moment */
+            step: string;
+            stop: string;
+            undo: string;
+        };
+        /**
+         * @example {
+         *       "shows": false
+         *     }
+         */
+        ExampleEdit: {
+            /** @description `false` puts back one that was taken away */
+            gone?: boolean | null;
+            /** @description Empty takes it away */
+            note?: string | null;
+            shows?: boolean | null;
         };
         Extra: {
             /** @description Files that can go, the largest first */
@@ -4926,6 +5245,10 @@ export interface components {
             words: {
                 [key: string]: number | null;
             };
+        };
+        GoesOn: {
+            /** @description Background work is paused, so it waits until that is over */
+            paused: boolean;
         };
         Group: {
             /**
@@ -5368,6 +5691,16 @@ export interface components {
             seconds: number;
             synced?: components["schemas"]["Synced"] | null;
         };
+        /** @description What to go on with */
+        LearnOn: {
+            /** @description Go on choosing the pictures of its exam instead */
+            draw?: boolean;
+            /**
+             * Format: int64
+             * @description As the plugin gave it when it began
+             */
+            run: number;
+        };
         /**
          * @example {
          *       "clips": "make",
@@ -5378,6 +5711,12 @@ export interface components {
             clips?: components["schemas"]["Clips"] | null;
             /** @description First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */
             files: boolean;
+        };
+        LeavePerformers: {
+            /** @description False brings them back */
+            leave: boolean;
+            /** @description Two who aren't the same person. Without it all pairs that were left alone, to bring them back */
+            performers?: number[] | null;
         };
         /** @description How moving for good goes, or why it stopped. */
         Leaving: {
@@ -5726,6 +6065,23 @@ export interface components {
         /**
          * @example {
          *       "into": 2,
+         *       "performers": [
+         *         7
+         *       ]
+         *     }
+         */
+        MergePerformers: {
+            /**
+             * Format: int64
+             * @description The one that stays
+             */
+            into: number;
+            /** @description Those that go into it, at most twenty */
+            performers: number[];
+        };
+        /**
+         * @example {
+         *       "into": 2,
          *       "scenes": [
          *         7
          *       ]
@@ -5911,6 +6267,7 @@ export interface components {
         };
         /** @description An interactive page of a plugin that is on */
         MyScreen: {
+            icon?: components["schemas"]["ScreenIcon"] | null;
             /** @example alike */
             id: string;
             /** @example More like this */
@@ -5957,6 +6314,22 @@ export interface components {
              * @description New scenes that still need something from a person
              */
             scenes: number;
+        };
+        /**
+         * @example {
+         *       "scene": 1,
+         *       "seconds": 61.5
+         *     }
+         */
+        NewExample: {
+            /** @description One line, such as what to look at */
+            note?: string | null;
+            /** Format: int64 */
+            scene: number;
+            /** Format: double */
+            seconds: number;
+            /** @description Whether it shows the tag. If not, it only looks like it */
+            shows?: boolean;
         };
         /** @enum {string} */
         NewFiles: "auto" | "ask" | "no";
@@ -6029,6 +6402,14 @@ export interface components {
             services: boolean;
             /** @description Why looking up didn't work */
             trouble?: string | null;
+        };
+        /**
+         * @example {
+         *       "name": "Beach"
+         *     }
+         */
+        NewTag: {
+            name: string;
         };
         NewWorker: {
             /** @example Upstairs */
@@ -6239,6 +6620,36 @@ export interface components {
          * @enum {string}
          */
         PageUnit: "count" | "share" | "date";
+        PairDevice: {
+            /**
+             * @description What the device is called, for whoever confirms it
+             * @example Living room TV
+             */
+            device: string;
+        };
+        Paired: {
+            /**
+             * @description Show this, and where to type it: Settings, Account, Sign in a device
+             * @example CDF347
+             */
+            code: string;
+            /**
+             * Format: int64
+             * @description Seconds until the code stops working
+             */
+            expires_in: number;
+            /**
+             * @description The same as a link, to draw as a QR code. It goes after the server's address
+             * @example /#/settings/account/pair/CDF347
+             */
+            link: string;
+            /** @description Keep this to yourself: it gets the token */
+            secret: string;
+        };
+        PairingDevice: {
+            /** @example Living room TV */
+            device: string;
+        };
         Part: {
             name: string;
             note?: string | null;
@@ -6481,6 +6892,13 @@ export interface components {
              */
             run?: number | null;
         };
+        PerformersMerged: {
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`
+             */
+            run: number;
+        };
         /**
          * @description What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
          *     card need the operating system's confinement, which worker plugins don't have yet.
@@ -6707,18 +7125,85 @@ export interface components {
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
         };
+        /** @description Which of a list can't be so at the same time, so that a yes to one is a no to the other. */
+        PluginApart: {
+            /**
+             * @description The request, with `request`, the id, the version and `with`, the ids of all it can't be together with
+             * @example keep-apart
+             */
+            ask: string;
+            /**
+             * @description Where each has those ids. The plugin sees to it that both say so
+             * @example apart
+             */
+            field: string;
+        };
+        /** @description How one is put away without losing what was said of it. */
+        PluginAway: {
+            /**
+             * @description The request, with `request`, the id, the version and `field` as yes or no
+             * @example retire-class
+             */
+            ask: string;
+            /**
+             * @description Where each says that it is away. The list also gives those when it gets this as yes
+             * @example retired
+             */
+            field: string;
+        };
+        /** @description How two become one. Each request gets the ids as `from` and `into`, and with a version `fromRevision` and `intoRevision`. */
+        PluginJoin: {
+            /**
+             * @description Does it, also with `request`, and gives a `receipt`
+             * @example join-classes
+             */
+            ask: string;
+            /**
+             * @description Says what would happen: how many answers are `moved`, and on how many pictures the two `disagree`
+             * @example preview-join
+             */
+            preview: string;
+            /**
+             * @description Takes it back, with `request` and `receipt`
+             * @example undo
+             */
+            undo?: string | null;
+        };
         /** @description Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name. */
         PluginList: {
+            /**
+             * @description Where each has its description
+             * @example about
+             */
+            about?: string | null;
+            /**
+             * @description Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag
+             * @example alone
+             */
+            alone?: string | null;
+            apart?: components["schemas"]["PluginApart"] | null;
             /**
              * @description The plugin's request, asked with `{}`
              * @example classes
              */
             ask: string;
+            away?: components["schemas"]["PluginAway"] | null;
+            /**
+             * @description Where each has how much was said of it, as numbers by word
+             * @example counts
+             */
+            counts?: string | null;
+            /**
+             * @description The request that changes the name and the description, with `request`, the id, both of them and the version
+             * @example save-class
+             */
+            edit?: string | null;
             /**
              * @description What to keep of each
              * @example class
              */
             id: string;
+            join?: components["schemas"]["PluginJoin"] | null;
             /**
              * @description The request that says which tag one stands for, with `request`, the id and the tag, or null for none
              * @example link-class
@@ -6730,6 +7215,13 @@ export interface components {
              */
             list: string;
             /**
+             * @description The request that says whether one of `marks` is so, with `request`, the id and the field of the mark
+             * @example mark-class
+             */
+            mark?: string | null;
+            /** @description What can be said of each with a yes or a no, at most 4 */
+            marks?: components["schemas"]["PluginMark"][];
+            /**
              * @description What to show of each
              * @example name
              */
@@ -6740,15 +7232,37 @@ export interface components {
              */
             new?: string | null;
             /**
+             * @description Where each has a few words about it, to show beside its name
+             * @example note
+             */
+            note?: string | null;
+            /**
              * @description Where each says what it is under, by id
              * @example parents
              */
             parents?: string | null;
             /**
+             * @description Where each has its version, which goes with every change to it
+             * @example revision
+             */
+            revision?: string | null;
+            /**
              * @description Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this
              * @example tag
              */
             tag?: string | null;
+        };
+        PluginMark: {
+            /**
+             * @description Where each says whether it is so
+             * @example detail
+             */
+            field: string;
+            /**
+             * @description The switch's name
+             * @example A detail of something else
+             */
+            name: string;
         };
         /** @description A page of a plugin's */
         PluginPage: {
@@ -6959,16 +7473,109 @@ export interface components {
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
         };
+        /**
+         * @description A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be
+         *     together with, shows what came once, and ends.
+         */
+        ReviewAgainst: {
+            /**
+             * @description The request for the list, asked with `{}`
+             * @example classes
+             */
+            ask: string;
+            /**
+             * @description What of `next_with` it goes with
+             * @example order
+             */
+            by: string;
+            /**
+             * @description The request that chooses the pictures, once
+             * @example draw-round
+             */
+            draw: string;
+            /**
+             * @description Where each has the ids of those it can't be together with
+             * @example apart
+             */
+            field: string;
+            /** @example class */
+            id: string;
+            /**
+             * @description And at which value
+             * @example round
+             */
+            is: string;
+            /** @example classes */
+            list: string;
+            /** @example name */
+            name: string;
+            /**
+             * @description Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others
+             * @example parents
+             */
+            parents: string;
+            /**
+             * @description Where it takes the other one
+             * @example against
+             */
+            send: string;
+            /** @example tag */
+            tag: string;
+            /**
+             * @description Where it takes the two tags
+             * @example tags
+             */
+            tags: string;
+        };
         /** @description The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives. */
         ReviewRequests: {
             /** @description What can be said about each */
             choices: string;
             /** @description What to show, a few at a time */
             next: string;
+            /** @description Puts a part of what is shown on a button of what is likely */
+            picture?: string | null;
             save: string;
             /** @description Not now */
             skip?: string | null;
             undo?: string | null;
+        };
+        /** @description How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers. */
+        ReviewStart: {
+            /**
+             * @description The ways from before anything was learned. After a yes the client asks again, and what waited goes when there is better
+             * @example [
+             *       "tags"
+             *     ]
+             */
+            first: string[];
+            /**
+             * @description Where `next` says how it found what it gives
+             * @example mode
+             */
+            mode: string;
+            /**
+             * @description What to call each way
+             * @example {
+             *       "alike": "Similar pictures",
+             *       "tags": "Tagged scenes"
+             *     }
+             */
+            names: {
+                [key: string]: string;
+            };
+            /**
+             * @description What to do, shown until something was learned
+             * @example Find one clear example
+             */
+            say?: string | null;
+            /** @description The ways that say something better comes in a moment */
+            soon?: string[];
+            /**
+             * @description Where `next` takes the ids of tags to look under first, and says which it used. Left out it chooses itself, and `[]` is none
+             * @example tags
+             */
+            tags?: string | null;
         };
         /** @description What a run did with one collection. */
         RunCollection: {
@@ -7402,6 +8009,11 @@ export interface components {
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
+        ScreenAction: {
+            icon?: components["schemas"]["ScreenIcon"] | null;
+            /** @example More */
+            name: string;
+        };
         /** @description One part of a page. `id` is for `press` and `more` */
         ScreenBlock: {
             /** @enum {string} */
@@ -7444,6 +8056,62 @@ export interface components {
             title: string;
             value: string;
         } | {
+            /** @enum {string} */
+            block: "list";
+            from: components["schemas"]["PluginList"];
+            id: string;
+            now?: string | null;
+            opens?: components["schemas"]["ScreenOpens"] | null;
+            title: string;
+            value: string;
+        } | {
+            ask: components["schemas"]["ExamRequests"];
+            /** @enum {string} */
+            block: "exam";
+            id: string;
+            /**
+             * @description How a choice's id is called
+             * @example class
+             */
+            key: string;
+            /** @description Nothing was chosen yet */
+            waits: boolean;
+            /** @description Goes with `list` and `start` */
+            with: {
+                [key: string]: string;
+            };
+        } | {
+            ask: components["schemas"]["AnswerRequests"];
+            /**
+             * @description Where the answer to `list` has them
+             * @example ratings
+             */
+            at: string;
+            /** @enum {string} */
+            block: "answers";
+            id: string;
+            /**
+             * @description How a choice's id is called
+             * @example class
+             */
+            key: string;
+            order?: components["schemas"]["ScreenOrder"] | null;
+            /**
+             * @description The words to look at, one at a time
+             * @example [
+             *       "yes",
+             *       "no"
+             *     ]
+             */
+            says: string[];
+            /** @description Nothing was chosen yet, so there is nothing to show */
+            waits: boolean;
+            /** @description Goes with every request but `undo` */
+            with: {
+                [key: string]: string;
+            };
+        } | {
+            against?: components["schemas"]["ReviewAgainst"] | null;
             ask: components["schemas"]["ReviewRequests"];
             /** @enum {string} */
             block: "review";
@@ -7455,6 +8123,12 @@ export interface components {
             key: string;
             /** @description Goes with `next` only. Another value means other pictures */
             next_with: Record<string, never>;
+            start?: components["schemas"]["ReviewStart"] | null;
+            /**
+             * @description Where `choices`, `save`, `skip` and `undo` say how far it is
+             * @example tally
+             */
+            tally?: string | null;
             /** @description Something has to be chosen above first */
             waits: boolean;
             /** @description Goes with every request but `undo` */
@@ -7462,6 +8136,11 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * @description A picture a page or an action goes with, for each client to draw in its own way
+         * @enum {string}
+         */
+        ScreenIcon: "alike" | "label" | "history" | "heart" | "moment" | "scene" | "person" | "tag" | "studio" | "collection" | "search" | "chart" | "plus" | "minus";
         ScreenMore: {
             /** @example main.0 */
             block: string;
@@ -7478,6 +8157,28 @@ export interface components {
              * @example like
              */
             set: string;
+        };
+        /** @description Another page of the same plugin, opened with one thing of a list chosen. */
+        ScreenOpens: {
+            /** @example Train it */
+            name: string;
+            /**
+             * @description The page's id
+             * @example train
+             */
+            screen: string;
+            /**
+             * @description Its value to set
+             * @example class
+             */
+            value: string;
+        };
+        /** @description The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order` */
+        ScreenOrder: {
+            now: string;
+            of: string[];
+            order: Record<string, never>;
+            value: string;
         };
         ScreenPress: {
             /** @description Which of the block's actions. Leave it out to take something out of a `chosen` block */
@@ -7505,8 +8206,8 @@ export interface components {
             scene: components["schemas"]["Card"];
         };
         ScreenThings: {
-            /** @description What else can be done with each, by name. Its place in this list is the `action` of a press */
-            actions: string[];
+            /** @description What else can be done with each. Its place in this list is the `action` of a press */
+            actions: components["schemas"]["ScreenAction"][];
             id: string;
             /** @description For `more`, if there is more */
             next?: number | null;
@@ -7783,6 +8484,16 @@ export interface components {
             values: Record<string, never>;
         };
         SignIn: {
+            /** @example Alex */
+            name: string;
+            password: string;
+        };
+        SignInApp: {
+            /**
+             * @description What the device is called in the list of signed-in devices
+             * @example Alcova on Pixel 8
+             */
+            device: string;
             /** @example Alex */
             name: string;
             password: string;
@@ -8364,9 +9075,37 @@ export interface components {
             /** @description Tags right above it */
             parents?: number[] | null;
         };
+        TagExample: {
+            /** Format: int64 */
+            id: number;
+            note?: string | null;
+            /** @description For `/pictures/{hash}` */
+            picture: string;
+            /**
+             * Format: int64
+             * @description The scene it is from. None for a picture that was given
+             */
+            scene?: number | null;
+            /** Format: double */
+            seconds?: number | null;
+            /** @description Whether it shows the tag. If not, it only looks like it */
+            shows: boolean;
+        };
+        TagExamples: {
+            examples: components["schemas"]["TagExample"][];
+            /**
+             * Format: int64
+             * @description How many a tag can have
+             */
+            most: number;
+        };
         TagLookUp: {
             /** @description Other words to search for. By default uses links, then the tag's names */
             words?: string | null;
+        };
+        TagMade: components["schemas"]["TagsChanged"] & {
+            /** Format: int64 */
+            id: number;
         };
         TagMatch: components["schemas"]["TheirTag"] & {
             aliases: string[];
@@ -8457,6 +9196,10 @@ export interface components {
             /** Format: int64 */
             until: number;
             version: string;
+        };
+        Token: {
+            /** @description Send it as `Authorization: Bearer als_…`. It works until the device is signed out, or isn't used for 90 days */
+            token: string;
         };
         /** @description Times in milliseconds. The median and `p95_ms` are of the last 1,000. */
         Took: {
@@ -12224,6 +12967,131 @@ export interface operations {
             };
         };
     };
+    pair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairDevice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paired"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Claim"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claimed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description As shown on the device */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingDevice"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description As shown on the device */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device is signed in as soon as it asks */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: {
@@ -12253,6 +13121,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["People"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    doubles: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Doubles"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeavePerformers"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -12368,6 +13298,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergePerformers"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformersMerged"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -13982,6 +14944,11 @@ export interface operations {
                 near?: boolean;
                 /** @description Wide enough to look at closely. It takes longer */
                 large?: boolean;
+                /**
+                 * @description Only this part of the exact frame, cut before it is made smaller: left, top, right and bottom from 0 to 1, with commas between
+                 * @example 0.25,0.1,0.75,0.6
+                 */
+                part?: string;
             };
             header?: never;
             path: {
@@ -14230,6 +15197,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Looked"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    learn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin: string;
+                screen: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnOn"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoesOn"];
+                };
+            };
+            /** @description There is no such page with an exam, or its plugin is off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -14731,6 +15740,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    sign_in_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInApp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -15677,6 +16718,70 @@ export interface operations {
             };
         };
     };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExampleEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -15692,6 +16797,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tags"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTag"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagMade"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -15998,6 +17135,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    upload: {
+        parameters: {
+            query?: {
+                /** @description Whether it shows the tag. If not, it only looks like it */
+                shows?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewExample"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagExamples"];
                 };
             };
             /** @description It didn't work. `code` says why */

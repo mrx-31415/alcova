@@ -165,8 +165,7 @@ pub(crate) fn by_name(mine: &Run, field: &str, name: &str) -> Result<i64> {
     if name.is_empty() || name.chars().count() > 200 { return Err(bad(field, "a name of 1 to 200 characters").into()); }
     // Someone of that name who is here already is meant, rather than a second one.
     if let Some(i) = c.prepare_cached(&format!("SELECT id FROM {table} WHERE name=?1 ORDER BY id LIMIT 1"))?.query_row([name], |r| r.get(0)).optional()? { return Ok(i); }
-    c.execute(&format!("INSERT INTO {table}(name,created_at,updated_at) VALUES(?1,?2,?2)"), params![name, now()])?;
-    let i = c.last_insert_rowid();
+    let i = if kind == "tag" { crate::tags::insert(c, name)? } else { c.execute(&format!("INSERT INTO {table}(name,created_at,updated_at) VALUES(?1,?2,?2)"), params![name, now()])?; c.last_insert_rowid() };
     mine.note(kind, i, "made", &Value::Null, &json!(name))?;
     Ok(i)
 }
@@ -191,7 +190,7 @@ fn pick(c: &Connection, mine: &Run, theirs: Option<&Run>, s: Option<&services::S
                     if let Some(i) = lookup::same(c, "tag", t.from, n)? { t.known_as("tag", i, &n.id)?; return Ok(i); }
                     let i = match c.prepare_cached("SELECT id FROM tags WHERE name=?1")?.query_row([&n.name], |r| r.get(0)).optional()? {
                         Some(i) => i,
-                        None => { c.execute("INSERT INTO tags(name,created_at,updated_at) VALUES(?1,?2,?2)", params![n.name, now()])?; let i = c.last_insert_rowid(); t.note("tag", i, "made", &Value::Null, &json!(n.name))?; i }
+                        None => { let i = crate::tags::insert(c, &n.name)?; t.note("tag", i, "made", &Value::Null, &json!(n.name))?; i }
                     };
                     t.known_as("tag", i, &n.id)?;
                     Ok(i)

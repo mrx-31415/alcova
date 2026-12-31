@@ -34,6 +34,7 @@
   import { app, device } from './lib/state.svelte'
   import { still } from './lib/still'
   import { forget, listen as warmLinks } from './lib/pages'
+  import { icon } from './lib/screens'
   import { timePages } from './lib/timing'
   import Door from './Door.svelte'
   import Find from './Find.svelte'
@@ -113,7 +114,7 @@
   const plugins = $derived.by(() => {
     const all = lister ? [{ plugin: lister.plugin, name: lister.name, href: '#/for-you', icon: 'heart' }] : []
     for (const p of app.me?.pages ?? []) if (!all.some(a => a.plugin === p.plugin)) all.push({ plugin: p.plugin, name: app.me?.made_by.find(m => m.plugin === p.plugin)?.name ?? p.name, href: `#/page/${p.plugin}/${p.id}`, icon: 'chart' })
-    for (const s of app.me?.screens ?? []) if (!all.some(a => a.plugin === s.plugin)) all.push({ plugin: s.plugin, name: app.me?.made_by.find(m => m.plugin === s.plugin)?.name ?? s.name, href: `#/screen/${s.plugin}/${s.id}`, icon: 'plug' })
+    for (const s of app.me?.screens ?? []) if (!all.some(a => a.plugin === s.plugin)) all.push({ plugin: s.plugin, name: app.me?.made_by.find(m => m.plugin === s.plugin)?.name ?? s.name, href: `#/screen/${s.plugin}/${s.id}`, icon: icon(s.icon) })
     if (app.me?.can_edit) for (const m of app.me.made_by) if (m.kind === 'moments' && !all.some(a => a.plugin === m.plugin)) all.push({ plugin: m.plugin, name: m.name, href: '#/results', icon: 'check' })
     return all
   })

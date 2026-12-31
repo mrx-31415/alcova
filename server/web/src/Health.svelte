@@ -31,6 +31,9 @@
       { id: 'tags', title: 'No tags', about: 'Tag filters never find these.', fine: 'Every scene has tags', ...scenes(lack('tags')) },
       { id: 'cover', title: 'No picture', about: 'Shown as an empty card.', fine: 'Every scene has a picture', ...scenes(cond({ field: 'cover', op: 'is_null', text: 'No picture' })) },
     ]],
+    ['Performers', [
+      { id: 'people', title: 'Performers there twice', about: 'Probably one person, with the scenes split in two.', fine: 'No performer is there twice', open: () => (location.hash = '#/health/duplicates/performers'), count: async () => (await api.get<Schemas['Doubles']>('/performers/doubles?limit=0')).total },
+    ]],
     ['Tags', [
       { id: 'tidy', title: 'Tags that may need tidying', about: 'Look alike, are one tag at a database, or loop in the tree.', fine: 'No tags need tidying', open: () => (location.hash = '#/tags/tidy'), count: async () => (await api.get<Schemas['Tidy']>('/tags/tidy')).found.length },
       { id: 'once', title: 'Tags used once', about: 'Keep them, or merge them into others.', fine: 'No tag is used only once', open: onTags('once'), count: async () => (await tags()).tags.filter(t => t.scenes === 1).length },

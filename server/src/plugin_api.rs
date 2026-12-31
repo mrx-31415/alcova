@@ -27,7 +27,7 @@ const MOST: usize = 40;
 const MOST_FILE: u64 = 256 << 10;
 const MOST_BYTES: usize = 1 << 20;
 /// How deep a description of a value goes.
-const DEEPEST: usize = 8;
+const DEEPEST: usize = 12;
 /// Questions a program gets at once. The rest wait.
 const AT_ONCE: usize = 8;
 /// An answer that takes longer is no use to a page.
@@ -88,7 +88,7 @@ impl Request {
         }
         Ok(())
     }
-    fn may(&self, who: &Who) -> bool {
+    pub fn may(&self, who: &Who) -> bool {
         (self.reads || who.scope >= Scope::Edit) && match self.r#for { For::Everyone => true, For::Editors => who.admin || who.can_edit, For::Administrators => who.admin && who.scope == Scope::Admin }
     }
 }
@@ -280,13 +280,15 @@ impl Host {
             let one = async {
                 let Some(person) = person else { return Err(Problem::new(StatusCode::CONFLICT, "too_late", "That request is over")) };
                 let _turn = turn.try_acquire().map_err(|_| Problem::new(StatusCode::SERVICE_UNAVAILABLE, "busy", format!("At most {ASKS} questions at once")))?;
-                let (tags, vision) = (of == crate::tags::TREE, of == crate::vision::ASK);
-                let (b, p, what) = (app.clone(), plugin.clone(), if tags { crate::tags::READ } else if vision { crate::vision::READ } else { crate::visual_api::READ });
+                let (tags, vision, examples, groups) = (of == crate::tags::TREE, of == crate::vision::ASK, of == crate::examples::READ, of == crate::groups::READ);
+                let (b, p, what) = (app.clone(), plugin.clone(), if tags { crate::tags::READ } else if vision { crate::vision::READ } else if examples { crate::examples::READ } else if groups { crate::groups::READ } else { crate::visual_api::READ });
                 let who = blocking(move || {
                     if !plugins::may_read(&b, &p, what)? { return Err(Problem::forbidden("The plugin may not ask that").into()) }
                     b.db.read(|c| crate::auth::person(c, person, Scope::Read, None))?.ok_or_else(|| Problem::not_found().into())
                 }).await?;
                 if tags { let b = app.clone(); return blocking(move || crate::tags::tree(&b, &who)).await }
+                if examples { let b = app.clone(); return blocking(move || crate::examples::asked(&b, &who, input)).await }
+                if groups { let b = app.clone(); return blocking(move || crate::groups::asked(&b, &who, input)).await }
                 if vision { let b = app.clone(); return blocking(move || crate::vision::asked(&b, &who, &plugin, turn_of, input)).await }
                 crate::visual_api::asked(&app, who, &of, input).await
             }.await;
@@ -452,7 +454,10 @@ fn failed(plugin: &str, why: &str) -> Problem {
 /// Ask a plugin something it answers itself. Which requests there are, and what goes in and out, is in this description
 /// once you are signed in, under the name of each plugin that is on
 #[utoipa::path(post, path = "/plugins/{id}/api/{request}", tag = "Plugins", params(("id" = String, Path), ("request" = String, Path)), request_body = Object, responses((status = 200, body = Object), (status = 409, description = "The plugin says no, and why"), (status = 502, description = "The plugin failed"), (status = 504, description = "It took too long")))]
-async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Json(input): Json<Value>) -> R<Json<Value>> {
+async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Json(input): Json<Value>) -> R<Json<Value>> { asked(&a, who, id, name, input).await.map(Json) }
+/// The same for whoever goes on with it when no page asks any more.
+pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Value) -> R<Value> {
+    let a = a.clone();
     let (b, w, p, n) = (a.clone(), who.clone(), id.clone(), name.clone());
     let (m, request, input, person) = blocking(move || {
         let Some(m) = on(&b, &p)? else { return Err(Problem::not_found().into()) };
@@ -495,7 +500,7 @@ async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Js
     // Off in the meantime, or no longer for this person: then it says nothing.
     blocking(move || {
         if on(&a, &id)?.is_none() { return Err(Problem::not_found().into()) }
-        match fit(&request.out, &mut output, "", true, &|k, i| sees(&a, &who, k, i)) { Ok(()) if output.to_string().len() <= MOST_BYTES => Ok(Json(output)), Ok(()) => Err(failed(&id, "It said more than 1 MB").into()), Err(Unfit::Hidden) => Err(Problem::not_found().into()), Err(Unfit::Wrong(e)) => Err(failed(&id, &format!("Its answer isn't what it promised. {e}")).into()) }
+        match fit(&request.out, &mut output, "", true, &|k, i| sees(&a, &who, k, i)) { Ok(()) if output.to_string().len() <= MOST_BYTES => Ok(output), Ok(()) => Err(failed(&id, "It said more than 1 MB").into()), Err(Unfit::Hidden) => Err(Problem::not_found().into()), Err(Unfit::Wrong(e)) => Err(failed(&id, &format!("Its answer isn't what it promised. {e}")).into()) }
     }).await
 }
 fn sees(a: &App, who: &Who, kind: &str, id: i64) -> Result<bool> {

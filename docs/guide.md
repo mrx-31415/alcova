@@ -8,7 +8,7 @@ You can also type what you're after in **Search everything**, also the name of a
 
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
 - For everyone: [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
-- For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [undo a change](#undo-a-change)
+- For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [make one of a performer who is there twice](#make-one-of-a-performer-who-is-there-twice), [undo a change](#undo-a-change)
 - For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
 ## Before you start
@@ -112,7 +112,7 @@ The pen on a moment changes it later.
 
 **Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**. The first time, Alcova offers to show how it works, with your own file. The **?** beside **Is this it?** shows it again.
 
-1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
+1. Under **Is this it?** you see your file, and what it may be, with both lengths beside each other: a few seconds apart is fine, minutes are another video. If it is right, press **Yes, use it**.
 2. If a name could be someone you already have, say so first. The button waits for your answer.
 3. If it is wrong, press **Show the other match**, or **No, search myself** and type other words or paste a link to the scene.
 4. If nothing is right, press **Keep it without details**.
@@ -144,9 +144,23 @@ You should see a line that says what was done, with **See what changed** and **U
 
 **Undo:** press **Undo** in that line, or later in the menu under **Library**, **Changes**. Scenes get the tags back as they were.
 
+## Make one of a performer who is there twice
+
+*Needs someone who may edit.*
+
+1. Open **Library** in the menu, then **Health**, and press **Performers there twice**. If it isn't there, Alcova found nobody.
+2. Two performers who are probably one are shown side by side, with why. The marked one stays. Press **Keep this one** at the other to keep that one instead.
+3. Press **Make one performer**. The one that stays gets the scenes, tags, names, links and missing details of the other. What it says already doesn't change.
+
+You should see a line that says who is one performer now, with **Undo**.
+
+**They are two people.** Press **Not the same person**, and Alcova doesn't show the pair again. The bottom of the page brings all of them back.
+
+**Undo:** press **Undo** in that line, or later under **Changes**. The other performer comes back with their own scenes.
+
 ## Undo a change
 
-*Needs someone who may edit.* This works for details that were filled in, edits, merged and deleted tags, collections, and scenes copied
+*Needs someone who may edit.* This works for details that were filled in, edits, merged and deleted tags, merged performers, collections, and scenes copied
 from Stash. It doesn't bring back a library folder that was removed.
 
 1. Open **Library** in the menu, then **Changes**. The latest is at the top.

@@ -43,13 +43,13 @@ struct Description;
 
 pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
     let json = OpenApiRouter::with_openapi(Description::openapi())
-        .routes(routes!(status)).routes(routes!(set_up)).routes(routes!(sign_in, sessions)).routes(routes!(sign_out))
+        .routes(routes!(status)).routes(routes!(set_up)).routes(routes!(sign_in, sessions)).routes(routes!(sign_out)).merge(crate::pairing::routes())
         .routes(routes!(me, change_me)).routes(routes!(keys, make_key)).routes(routes!(remove_key))
         .routes(routes!(rate, unrate)).routes(routes!(favorite, unfavorite)).routes(routes!(watched)).routes(routes!(unfinished)).routes(routes!(history))
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::captions::routes())
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(filter_lists)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::stash_find::routes()).merge(crate::plugins::routes()).merge(crate::plugin_api::routes()).merge(crate::better::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::picks::routes()).merge(crate::screens::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::unreadable::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes()).merge(crate::folders::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::stash_find::routes()).merge(crate::plugins::routes()).merge(crate::plugin_api::routes()).merge(crate::better::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::picks::routes()).merge(crate::screens::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::examples::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::unreadable::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::doubles::routes()).merge(crate::performers::routes()).merge(crate::folders::routes())
         // Harder takes twice as long for a long list, and makes it a tenth smaller at best.
         .layer(tower_http::compression::CompressionLayer::new().quality(tower_http::CompressionLevel::Precise(3)));
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::visual_api::media()).merge(crate::plugins::media()).merge(crate::better::media()).merge(crate::admin::events_route());
@@ -64,7 +64,7 @@ fn finish(api: &mut openapi::OpenApi) {
     (api.info, api.tags) = (own.info, own.tags);
     api.info.version = env!("CARGO_PKG_VERSION").into();
     let parts = api.components.get_or_insert_default();
-    parts.add_security_scheme("key", SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).description(Some("An API key")).build()));
+    parts.add_security_scheme("key", SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).description(Some("An API key, or the token of an app that signed in")).build()));
     parts.add_security_scheme("worker", SecurityScheme::ApiKey(ApiKey::Header(ApiKeyValue::with_description("Authorization", "A worker's key, as `Worker <key>`: only for the work of the plugin it was made for"))));
     parts.add_security_scheme("session", SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(auth::COOKIE, "Signing in gives your browser this by itself: leave it empty here"))));
     api.security = Some(vec![SecurityRequirement::new::<_, [String; 0], String>("session", []), SecurityRequirement::new::<_, [String; 0], String>("key", [])]);
@@ -155,18 +155,22 @@ struct SignIn { #[schema(example = "Alex")] name: String, password: String }
 /// Sign in
 #[utoipa::path(post, path = "/sessions", tag = "Start", security(()), request_body = SignIn, responses((status = 204, description = "Signed in. The session is a cookie")))]
 async fn sign_in(State(a): S, from: auth::From, h: HeaderMap, Json(b): Json<SignIn>) -> R<Response> {
-    a.guesses.check(from.0, &b.name)?;
+    with_password(a, from.0, b.name, b.password, move |c, id| Ok(with_cookie(Some(auth::start_session(c, id, &auth::device(&h), auth::secure(&h))?)))).await
+}
+/// Does this for whoever has this name and password, and slows down guessing.
+pub async fn with_password<T: Send + 'static>(a: Arc<App>, from: std::net::IpAddr, name: String, password: String, then: impl FnOnce(&rusqlite::Connection, i64) -> Result<T> + Send + 'static) -> R<T> {
+    a.guesses.check(from, &name)?;
     let _turn = crate::timing::turn(a.passwords.acquire()).await.map_err(anyhow::Error::from)?;
     let app = a.clone();
     blocking(move || {
-        let found: Option<(i64, Option<String>)> = app.db.read(|c| Ok(c.query_row("SELECT id,password FROM people WHERE name=?1", [b.name.trim()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+        let found: Option<(i64, Option<String>)> = app.db.read(|c| Ok(c.query_row("SELECT id,password FROM people WHERE name=?1", [name.trim()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
         let (id, stored) = found.map_or((0, None), |f| (f.0, f.1));
-        if !auth::password_fits(&b.password, stored.as_deref()) {
-            app.guesses.wrong(from.0, &b.name);
+        if !auth::password_fits(&password, stored.as_deref()) {
+            app.guesses.wrong(from, &name);
             return Err(Problem { field: Some("password"), ..Problem::new(StatusCode::UNAUTHORIZED, "wrong_password", "The name or the password is wrong") }.into());
         }
-        app.guesses.right(from.0, &b.name);
-        Ok(with_cookie(Some(app.db.write(|c| auth::start_session(c, id, &auth::device(&h), auth::secure(&h)))?)))
+        app.guesses.right(from, &name);
+        app.db.write(|c| then(c, id))
     }).await
 }
 

@@ -100,25 +100,38 @@ minute it rests until the minute is over.
 |---|---|---|
 | `visual.now` | | `profile`, the model to use, or `null` while nothing is indexed. `scope`, a word that changes when this person gets to see other libraries |
 | `visual.search` | As `POST /visual/search` | As that |
-| `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5 | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds` |
+| `visual.sample` | `profile`, `exclude`, `limit` up to 100, `views` up to 5, `filter` as for scenes | `scenes`, others each time, each with `scene` and `frames` spread over it: `id` and `seconds`. With a `filter`, `filtered` is true: an older Alcova refuses it |
 | `visual.at` | `profile`, and up to 1,000 `times` with `scene` and `at` | `frames`, in that order: `id`, `seconds` and `vector` in base64 of the frame nearest to each time, or `null` |
+| `visual.exact` | the same as `visual.at`, and `make` | `offered`, `pending`, and `frames` in that order: `seconds` and `vector` of exactly that moment, `{"pending": true}` while it is made, `{"problem": …}`, or `null` for a scene this person can't see |
+
+`visual.exact` makes what isn't there yet, so ask again later: `exact` in `visual.now` is how many there are, and changes when more come. With `"make": false` it only gives what is there, and `null` for the rest: use that
+when someone only looks at a page, so that it doesn't start work they stopped. `seconds` is when the picture
+at that moment begins. Go by the time that was asked for, not by this one. It is `null` in `visual.now`, and `offered` is false, when the plugin that made the index doesn't
+[make exact moments](visual-index.md#exact-moments).
 
 With `reads = ["tags"]` it may ask `tags.tree`, with `{}`. That gives `tags`, those this person can see, each with `id`, `name` and `parents`, the ids
 of what it is right under. `mark` changes when any of it does. Tags can be in a circle.
+`was` has the ids of tags that were merged into it, if any. Undoing that takes them out again, so go by it each time rather than keep it.
 
 With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is in pictures. Another plugin with a [vision model](#a-vision-model) looks at them.
 
 ```json
 {"question": "Someone wears a red hat", "scenes": [{"scene": 812, "at": [10.5, 62]}, {"scene": 77, "at": [5]}]}
-{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1, "moving": true}
+{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1, "moving": true, "model": "5f0c2a9e41d7b386"}
 ```
 
 - It takes a question of up to 1,000 characters and up to 48 scenes with 1 to 3 times each. It answers at once with what is known: `yes`, `no`,
   `unsure`, `waiting` or `failed`. A scene is a `yes` as soon as one picture is, with its time. Ask again, such as every two seconds, while `left` isn't 0.
 - What is asked last is all this person wants from this plugin. Everything else that waits is dropped, and so is all of it a minute after the last
   question. No scenes is how to stop. What someone waits for goes before indexing.
+- With `"scores": true` each scene that was looked at also has `scores`, one for each of its times: how sure the model is, higher for a clearer yes.
+  A plugin with answers of its own can find out above which score the model tends to be right. It is `null` where the model gave none. What a number means
+  differs between models. `model` changes with the model, its plugin's version and its settings: keep it with a score.
 - `moving` is false when nothing was looked at for two minutes, such as when the machine with the model is off. Indexing goes on then.
 - The same is never looked at twice, until the video, the model's plugin or its settings change. What failed is tried again after ten minutes.
+- `"background": true` is for a long list that can wait, such as to sort a library. It takes up to 500 scenes, is kept beside what the person waits for,
+  and for ten minutes after it was last asked. Ask again every half a minute or so, and send the next scenes when `left` is 0. It goes after all
+  other work, so `moving` can be false for hours. No scenes and `"background": true` stops only this.
 - `no_model` says that no plugin with a model is on.
 
 - `id` is the program's own, and `for` is the request it answers. Until 30 seconds after its answer it may still ask, such as to
@@ -127,6 +140,33 @@ With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is i
 - What this person may see is looked up at each question, not when the request came in. A profile they see nothing of is a
   `not_found` in a search, and empty in a sample.
 - At most 4 questions at once. One more is `busy`. The time they take counts for the answer's ten seconds.
+
+### Examples of tags
+
+A plugin that reads `tags.examples` may ask for the pictures that show what a tag means, as far as the person it answers can see them:
+
+```json
+{"type":"ask","id":"q-5","for":"r-9","of":"tags.examples","input":{"tags":[12]}}
+{"type":"told","id":"q-5","output":{"tags":[{"id":12,"examples":[{"id":3,"picture":"9e10…","shows":true,"note":null,"scene":7,"seconds":61.5}]}]}}
+```
+
+- `shows: false` marks a picture that is easily taken for the tag, and isn't it.
+- `scene` and `seconds` say where it is from. `visual.at` gives the closest vector of that time, and `/scenes/{id}/frame` the picture.
+  Both are null for a picture someone gave: it has no vector yet.
+- A tag this person can't see is left out. At most 200 tags at once.
+
+### Scenes from the same studios
+
+A plugin that learns from pictures has to check itself on studios it didn't learn from, or it only learns how a studio's videos look.
+With `reads = ["scene.groups"]` it may ask `scene.groups`, with `{}`:
+
+```json
+{"groups": [{"group": 4, "scenes": [77, 812]}, {"group": 9, "scenes": [5]}], "without": [31]}
+```
+
+- A studio and all that is under it are one group. The number says nothing else, and names aren't told.
+- `without` has the scenes without a studio. They may be from any.
+- Only scenes this person can see. A scene gets another group when its studio changes, so keep what you decided about a scene.
 
 ### A vision model
 
@@ -140,6 +180,10 @@ setting with `[choices]`, and it runs where the administrator says: here, or on 
 
 - Each picture is a JPEG whose longest side is at most 1,024. It never gets the video, the scene or who asks.
 - It answers about every picture in their order, and stops after the first `yes`. Anything else is refused.
+- With `"scores": true` in its input it goes on after a `yes`, and adds a `score` to each answer: a number that is higher the surer it is of a yes,
+  such as the difference between what it gives for yes and for no.
+- What is asked in the background comes with up to 24 pictures of several scenes. `groups` has the names of the pictures again, a list for each scene, in the
+  same order: `[["picture-0"],["picture-1","picture-2"]]`. A first `yes` then ends only its own group, and `answers` stays one list. Without `groups` all are of one scene.
 - Answers are kept by the hash of the question for 180 days, and go when the plugin is removed. They are no ratings, and Alcova uses them for nothing else.
 
 **What takes long, not built yet.** An answer has ten seconds. For more, such as training or a model on another computer,

@@ -17,6 +17,10 @@ use std::time::{Duration, Instant};
 use utoipa::ToSchema;
 
 pub const COOKIE: &str = "alcova_session";
+/// How the token of an app begins. It is a session, sent as a key.
+const APP: &str = "als_";
+/// How an app without a sign-in gets one.
+const APPS: &[&str] = &["/api/v1/sessions/app", "/api/v1/pairings", "/api/v1/pairings/claim"];
 const SESSION: i64 = 90 * 86400;
 const OPEN: &[&str] = &["/api/v1/status", "/api/v1/setup", "/api/v1/openapi.json"];
 /// With a key that only reads, these are the POSTs that change nothing.
@@ -73,22 +77,23 @@ fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
     if let Some(v) = h.get(header::AUTHORIZATION) {
         // A wrong key never falls back to something else: the caller should hear about it.
         let Some(key) = v.to_str().ok().and_then(|v| v.strip_prefix("Bearer ")) else { return Ok(None) };
+        if key.starts_with(APP) { return of_session(app, key, now); }
         let found: Option<(i64, i64, String, Option<i64>)> = app.db.read(|c| Ok(c.prepare_cached("SELECT id,person_id,scope,used_at FROM api_keys WHERE hash=?1 AND (expires_at IS NULL OR expires_at>?2)")?.query_row((hash(key), now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
         let Some((id, owner, scope, used)) = found else { return Ok(None) };
         if used.is_none_or(|u| now - u > 3600) { app.db.write(|c| Ok(c.execute("UPDATE api_keys SET used_at=?2 WHERE id=?1", [id, now])?))?; }
         let scope = match scope.as_str() { "admin" => Scope::Admin, "edit" => Scope::Edit, _ => Scope::Read };
         return app.db.read(|c| person(c, owner, scope, None));
     }
-    if let Some(token) = cookie(h) {
-        let token = hash(&token);
-        let found: Option<(i64, i64)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
-        if let Some((id, used)) = found {
-            if now - used > 3600 { app.db.write(|c| Ok(c.execute("UPDATE sessions SET used_at=?2,expires_at=?3 WHERE hash=?1", (&token, now, now + SESSION))?))?; }
-            return app.db.read(|c| person(c, id, Scope::Admin, Some(token)));
-        }
-    }
+    if let Some(token) = cookie(h) && let Some(who) = of_session(app, &token, now)? { return Ok(Some(who)); }
     if app.sign_in.load(Relaxed) { return Ok(None); }
     app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; person(c, one, Scope::Admin, None) })
+}
+fn of_session(app: &App, token: &str, now: i64) -> Result<Option<Who>> {
+    let token = hash(token);
+    let found: Option<(i64, i64)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+    let Some((id, used)) = found else { return Ok(None) };
+    if now - used > 3600 { app.db.write(|c| Ok(c.execute("UPDATE sessions SET used_at=?2,expires_at=?3 WHERE hash=?1", (&token, now, now + SESSION))?))?; }
+    app.db.read(|c| person(c, id, Scope::Admin, Some(token)))
 }
 fn cookie(h: &HeaderMap) -> Option<String> {
     h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('=').map(Into::into))
@@ -113,10 +118,12 @@ pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> 
     if path.starts_with("/api/v1/work/") { return next.run(req).await; }
     let reads = matches!(*req.method(), Method::GET | Method::HEAD);
     if !reads && h.get(header::AUTHORIZATION).is_none() {
+        // A browser always says where a change comes from, so without that it is an app. It gets a token in the answer, never a cookie.
+        let app_signs_in = APPS.contains(&path.as_str()) && h.get(header::ORIGIN).is_none();
         let from = h.get(header::ORIGIN).and_then(|o| o.to_str().ok()).and_then(|o| o.split_once("://")).map(|o| o.1);
-        if from != Some(host.as_str()) { return Problem::forbidden("Changes have to come from Alcova's own pages, or with an API key").into_response(); }
+        if !app_signs_in && from != Some(host.as_str()) { return Problem::forbidden("Changes have to come from Alcova's own pages, or with an API key").into_response(); }
     }
-    let open = OPEN.contains(&path.as_str()) || path == "/api/v1/sessions" && req.method() == Method::POST;
+    let open = OPEN.contains(&path.as_str()) || APPS.contains(&path.as_str()) || path == "/api/v1/sessions" && req.method() == Method::POST;
     let (a, headers) = (app.clone(), h.clone());
     let who = match crate::timing::blocking(move || identify(&a, &headers)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
     match who {
@@ -156,10 +163,21 @@ impl<S: Send + Sync> FromRequestParts<S> for From {
 
 /// Starts a session and answers the cookie for it.
 pub fn start_session(c: &Connection, person: i64, device: &str, secure: bool) -> Result<String> {
-    let (token, now) = (secret(), db::now());
-    c.execute("DELETE FROM sessions WHERE expires_at<?1", [now])?;
-    c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?4,?4,?5)", (hash(&token), person, device.chars().take(80).collect::<String>(), now, now + SESSION))?;
+    let token = secret();
+    keep(c, &token, person, device)?;
     Ok(format!("{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION}{}", if secure { "; Secure" } else { "" }))
+}
+/// Starts a session for an app and answers its token.
+pub fn app_session(c: &Connection, person: i64, device: &str) -> Result<String> {
+    let token = format!("{APP}{}", secret());
+    keep(c, &token, person, device)?;
+    Ok(token)
+}
+fn keep(c: &Connection, token: &str, person: i64, device: &str) -> Result<()> {
+    let now = db::now();
+    c.execute("DELETE FROM sessions WHERE expires_at<?1", [now])?;
+    c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?4,?4,?5)", (hash(token), person, device.chars().take(80).collect::<String>(), now, now + SESSION))?;
+    Ok(())
 }
 /// "Firefox on Android", from what the browser says about itself.
 pub fn device(h: &HeaderMap) -> String {

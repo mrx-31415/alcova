@@ -1,3 +1,11 @@
+<script module lang="ts">
+  type Pick = Schemas['Pick']
+  type Item = { pick: Pick; name: string; picture?: string | null; got?: string; fresh?: boolean }
+  type Texts = 'title' | 'date' | 'code' | 'director' | 'details'
+  type Values = Record<Texts, string> & { studio: Item | null; performers: Item[]; tags: Item[]; links: string[] }
+  /** What is in the window but not saved yet. */
+  export type Draft = { was: Values; v: Values; got: Partial<Record<Texts | 'studio', string>>; offer: Schemas['Candidate'] | null; cover: boolean; found: Schemas['Looked'] | null; words: string; typed: Record<string, string>; link: string }
+</script>
 <script lang="ts">
   import { api, Problem, type Schemas } from './lib/api'
   import { lookScene, sceneTexts, sceneTitle } from './lib/find-details'
@@ -12,21 +20,19 @@
   import Improve from './Improve.svelte'
   /** One scene's details, changed by hand or filled in from a database. Empty fields take what was found; where there is
    *  something already, what was found is only offered beside it. */
-  let { s, better = $bindable(null), changed = async () => {}, ask, done, close, compare }: { s: Schemas['Scene']; /** How its cover's sharper version stands, where a plugin makes one */ better?: Schemas['BetterOne'] | null; changed?: () => Promise<unknown>; ask: boolean; done: (e: Schemas['Edited']) => void; close: () => void; /** Shows the original and the sharper one on the page */ compare?: () => void } = $props()
-  type Pick = Schemas['Pick']
-  type Item = { pick: Pick; name: string; picture?: string | null; got?: string; fresh?: boolean }
-  type Texts = 'title' | 'date' | 'code' | 'director' | 'details'
+  let { s, better = $bindable(null), changed = async () => {}, ask, done, close, compare, draft, help }: { s: Schemas['Scene']; /** How its cover's sharper version stands, where a plugin makes one */ better?: Schemas['BetterOne'] | null; changed?: () => Promise<unknown>; ask: boolean; done: (e: Schemas['Edited']) => void; close: () => void; /** Shows the original and the sharper one on the page */ compare?: () => void; /** What was changed before help was opened */ draft?: Draft | null; /** Opens help, and is given what was changed so far */ help?: (d: Draft) => void } = $props()
   const TEXTS: [Texts, string, boolean][] = [['title', 'Title', false], ['date', 'Released', false], ['details', 'About', true], ['code', 'Code', false], ['director', 'Director', false]]
-  const start = () => ({
+  const start = (): Values => ({
     title: sceneTitle(s), date: s.date ?? '', code: s.code ?? '', director: s.director ?? '', details: s.details ?? '',
-    studio: s.studio ? ({ pick: s.studio.id, name: s.studio.name } as Item) : null, performers: s.cast.map(p => ({ pick: p.id, name: p.name, picture: p.picture }) as Item),
+    studio: s.studio ? { pick: s.studio.id, name: s.studio.name } : null, performers: s.cast.map(p => ({ pick: p.id, name: p.name, picture: p.picture }) as Item),
     tags: s.tags.map(t => ({ pick: t.id, name: t.name }) as Item), links: [...s.links],
   })
-  const was = start()
-  let v = $state(start()), got = $state<Partial<Record<Texts | 'studio', string>>>({}), offer = $state<Schemas['Candidate'] | null>(null), cover = $state(false)
-  let found = $state<Schemas['Looked'] | null>(null), words = $state(''), looking = $state(false), saving = $state(false), wrong = $state(''), bad = $state('')
-  let box = $state<HTMLDialogElement>()
-  $effect(() => { if (box) show(box, untrack(() => !!demo.edit)) })
+  const kept = untrack(() => draft)
+  const was = kept?.was ?? start()
+  let v = $state(kept?.v ?? start()), got = $state<Draft['got']>(kept?.got ?? {}), offer = $state<Draft['offer']>(kept?.offer ?? null), cover = $state(kept?.cover ?? false)
+  let found = $state<Draft['found']>(kept?.found ?? null), words = $state(kept?.words ?? ''), looking = $state(false), saving = $state(false), wrong = $state(''), bad = $state('')
+  let box = $state<HTMLDialogElement>(), why = $state<HTMLButtonElement>()
+  $effect(() => { if (box) { show(box, untrack(() => !!demo.edit)); if (kept) why?.focus() } })
   // In help, whoever is added when nobody chose them.
   $effect(() => { const p = demo.edit?.who; if (p) untrack(() => add('performers', { pick: p.id, name: p.name, picture: p.picture })) })
 
@@ -71,7 +77,7 @@
   const fresh = $derived(v.performers.filter(p => p.fresh).length)
 
   // Typing in a list field suggests what the library has, and offers the words as something new.
-  let typed = $state<Record<string, string>>({}), hits = $state<Record<string, Schemas['Hit'][]>>({}), timer = 0
+  let typed = $state<Record<string, string>>(kept?.typed ?? {}), hits = $state<Record<string, Schemas['Hit'][]>>({}), timer = 0
   const LISTS = { performers: 'performers', tags: 'tags', studio: 'studios' } as const
   function suggest(k: keyof typeof LISTS) {
     clearTimeout(timer)
@@ -86,7 +92,7 @@
   }
   const exact = (k: keyof typeof LISTS) => (hits[k] ?? []).some(h => h.name.toLowerCase() === (typed[k] ?? '').trim().toLowerCase())
   const drop = (k: 'performers' | 'tags', i: number) => v[k].splice(i, 1)
-  let link = $state('')
+  let link = $state(kept?.link ?? '')
 </script>
 {#snippet chips(k: keyof typeof LISTS, items: Item[], one: boolean)}
   <div class="cf">
@@ -96,11 +102,11 @@
   {#if typed[k]?.trim()}<div class="sug">{#each hits[k] ?? [] as h (h.id)}<button type="button" onclick={() => add(k, { pick: h.id, name: h.name, picture: h.picture })}>{h.name}{#if h.also}<i>{h.also}</i>{/if}</button>{/each}{#if !exact(k)}<button type="button" onclick={() => add(k, { pick: { name: typed[k].trim() }, name: typed[k].trim(), fresh: true })}>Add “{typed[k].trim()}” as new</button>{/if}</div>{/if}
 {/snippet}
 <dialog id="edit" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label="Edit scene">
-  <div class="ehead"><h2>Edit scene</h2><button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
+  <div class="ehead"><h2>Edit scene</h2>{#if help}<button class="help6" bind:this={why} disabled={saving} aria-label="Help with editing a scene" title="Help with editing a scene" onclick={() => help($state.snapshot({ was, v, got, offer, cover, found, words, typed, link }) as Draft)}>?</button>{/if}<button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
   <div class="ebody">
     {#if ask}<form class="lookup" onsubmit={e => { e.preventDefault(); look(words.trim() || undefined) }}><input aria-label="Look up" placeholder="Other words, or a link" bind:value={words} maxlength="300" autocomplete="off" /><button class="do main" disabled={looking}><Icon name="search" />{looking ? 'Looking…' : 'Find details'}</button></form>
       <p class="hint2">{words.trim() ? 'Searches the databases for these words, or opens the link.' : 'Asks the databases by the file itself, or by the one it is linked to.'}</p>{/if}
-    {#if found}<div class="cands">{#each found.matches as m (m.id)}<Match {m} label="Use this" use={() => take(m)} />{:else}<p class="mock">Nothing found. Try other words, or paste a link to the scene.</p>{/each}</div>{/if}
+    {#if found}<div class="cands">{#each found.matches as m (m.id)}<Match {m} length={s.duration} label="Use this" use={() => take(m)} />{:else}<p class="mock">Nothing found. Try other words, or paste a link to the scene.</p>{/each}</div>{/if}
     {#if offer}<p class="mock got1"><Icon name="check" />Filled in what was empty from {offer.service}. Check it, then save.</p>{/if}
     <div class="epic is-scene"><span class="pic">{#if cover && offer}<img src="/api/v1/matches/{offer.id}/picture" alt="" />{:else if s.cover}<Picture hash={s.cover} sizes="200px" />{/if}</span>
       <div>{#if cover && offer}<small>From {offer.service}</small><button class="lnk" type="button" onclick={() => (cover = false)}>Keep my own</button>{:else if offer?.has_picture}<button class="lnk" type="button" onclick={() => (cover = true)}>Use the picture from {offer.service}</button>{/if}{#if better && s.cover && !cover}<Improve bind:one={better} id={s.id} of="scene" place="edit" {changed} began={() => { if (JSON.stringify(v) === JSON.stringify(was)) close() }} compare={compare && JSON.stringify(v) === JSON.stringify(was) ? () => { close(); compare() } : undefined} />{/if}</div></div>

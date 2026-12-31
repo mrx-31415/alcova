@@ -308,6 +308,7 @@ pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
         if used.is_empty() && who.must_edit().is_ok() {
             used = c.prepare_cached("SELECT CASE item_kind WHEN 'performer' THEN 'performers' ELSE item_kind END,item_id FROM plugin_media WHERE kind='better-picture' AND ?1 IN (photo,hash)")?.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         }
-        Ok(used.iter().any(|(kind, id)| if kind == "scene" { a.index.can_see(&who.viewer, *id) } else { a.index.name(c, &who.viewer, kind, *id).is_some() }))
+        if used.iter().any(|(kind, id)| if kind == "scene" { a.index.can_see(&who.viewer, *id) } else { a.index.name(c, &who.viewer, kind, *id).is_some() }) { return Ok(true) }
+        crate::examples::sees(a, c, who, hash)
     })
 }

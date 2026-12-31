@@ -1,4 +1,5 @@
 mod admin;
+mod announce;
 mod api;
 mod auth;
 mod config;
@@ -10,9 +11,11 @@ mod db;
 mod duplicates;
 mod edit;
 mod log;
+mod doubles;
 mod performers;
 mod pages;
 mod picks;
+mod pairing;
 mod people_find;
 mod runs;
 mod filters;
@@ -28,6 +31,7 @@ mod unsure;
 mod tracks;
 mod guide;
 mod icons;
+mod learn;
 mod index;
 mod lookup;
 mod measure;
@@ -64,6 +68,8 @@ mod stash_pictures;
 mod system;
 mod studios;
 mod tags;
+mod examples;
+mod groups;
 mod themes;
 mod timing;
 mod trash;
@@ -78,6 +84,7 @@ mod visual;
 mod visual_api;
 mod screens;
 mod visual_many;
+mod visual_points;
 mod visual_fast;
 mod vision;
 mod disk;
@@ -106,6 +113,8 @@ mod source_tests;
 mod track_tests;
 #[cfg(test)]
 mod vision_tests;
+#[cfg(test)]
+mod example_tests;
 #[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]
@@ -147,6 +156,9 @@ enum Command {
         /// Keeps where the time of each request goes, for finding what is slow. Also timings = true in config.toml
         #[arg(long)]
         timings: bool,
+        /// Tells apps on the network to come to this port, if something in front of Alcova is what they can reach
+        #[arg(long)]
+        announce_port: Option<u16>,
     },
     /// Prints the description of the API (OpenAPI)
     Openapi,
@@ -210,7 +222,7 @@ fn work_here(home: &std::path::Path) -> Result<()> { if cfg!(windows) { service:
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
-        Command::Serve { listen, set_up_again, timings } => return serve::run(&args.data, listen, set_up_again, timings),
+        Command::Serve { listen, set_up_again, timings, announce_port } => return serve::run(&args.data, listen, set_up_again, timings, announce_port),
         Command::Openapi => println!("{}", serve::description()),
         Command::Worker { what: WorkerCommand::Join { server, code } } => {
             let home = service::home()?;

@@ -25,10 +25,12 @@ pub struct Config {
     pub stash_generated: Option<PathBuf>,
     /// Where the files Alcova makes are kept, if not in the data folder.
     pub folders: crate::folders::Places,
+    /// Tell the network that Alcova is here, for the apps: see announce.rs.
+    pub announce: bool,
     /// Keep where the time of each request goes: see timing.rs.
     pub timings: bool,
 }
-impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default(), timings: false } } }
+impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default(), announce: true, timings: false } } }
 
 /// Lets a player have one file, without the player knowing who it is for.
 pub struct Ticket { pub path: PathBuf, pub plan: play::Plan, pub session: Option<Vec<u8>>, pub until: Instant }
@@ -58,6 +60,8 @@ pub struct App {
     pub sign_in: AtomicBool,
     pub setup: Mutex<Option<String>>,
     pub guesses: auth::Guesses,
+    /// Devices that show a code to sign in with.
+    pub pairings: crate::pairing::Pairings,
     pub passwords: Semaphore,
     pub tickets: Mutex<HashMap<String, Ticket>>,
     pub plays: Mutex<HashMap<(i64, i64), Play>>,
@@ -111,7 +115,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
+            passwords: Semaphore::new(2), pairings: Default::default(), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
         crate::stash_pictures::changed(&app)?;
         Ok(app)
     }
@@ -195,7 +199,7 @@ async fn listen_at(at: SocketAddr) -> Result<TapIo<tokio::net::TcpListener, fn(&
     let l = tokio::net::TcpListener::bind(at).await.with_context(|| format!("listening on {at}"))?;
     Ok(l.tap_io(at_once as fn(&mut tokio::net::TcpStream)))
 }
-pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings: bool) -> Result<()> {
+pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings: bool, announce_port: Option<u16>) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
     let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => crate::config::read(&t).with_context(|| format!("reading {}", file.display()))?.0, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
@@ -229,11 +233,14 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
         println!("Alcova is ready after {:.1} s on port {}", t.elapsed().as_secs_f32(), at.port());
         if let Some(code) = app.setup.lock().unwrap().as_ref() { println!("Set it up by opening http://{}/#/setup/{code}", if at.ip().is_unspecified() { format!("localhost:{}", at.port()) } else { at.to_string() }); }
         if !app.sign_in.load(Relaxed) && !at.ip().is_loopback() { println!("Signing in is off: everyone who can reach this address can use it."); }
+        // Nothing else waits for it: without it the address can still be typed.
+        let announced = if app.config.announce { crate::announce::start(at, announce_port).unwrap_or_else(|e| { tracing::warn!("telling the network that Alcova is here: {e}"); None }) } else { None };
         let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
         let serving = axum::serve(l, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = stopping.await; }).into_future();
         tokio::pin!(serving);
         tokio::select! { r = &mut serving => return Ok(r?), _ = crate::system::asked_to_stop() => {} }
         let _ = stop.send(());
+        if let Some(a) = announced { a.stop(); }
         // Whoever is watching would otherwise keep it running until the video ends.
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), serving).await;
         Ok(())

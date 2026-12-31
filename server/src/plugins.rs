@@ -25,7 +25,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 8] = [vision::PICTURES, vision::READ, "performer.photo", better::READS, found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
+const READS: [&str; 10] = [crate::groups::READ, crate::examples::READ, vision::PICTURES, vision::READ, "performer.photo", better::READS, found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
 pub const PORTRAIT: &str = "portrait-clip";
 const ADDS: [&str; 9] = [PORTRAIT, vision::KIND, better::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
 /// What needs no jobs, and so no command.
@@ -59,6 +59,8 @@ struct RawManifest {
     #[serde(default)] trial: bool,
     /// Whether it wants to hear of the next job early, to read its files meanwhile: see docs/v1/plugin-media.md
     #[serde(default)] ahead: bool,
+    /// Whether it also makes vectors of exact moments: see docs/v1/visual-index.md
+    #[serde(default)] points: bool,
     /// Which vectors it makes, if it does: see docs/v1/visual-index.md
     #[serde(default)] profile: Option<visual::Profile>,
     /// The files with its interactive pages: see docs/v1/plugin-screens.md
@@ -114,7 +116,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub ahead: bool, pub profile: Option<visual::Profile> }
+pub struct Manifest { pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub ahead: bool, pub points: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -156,10 +158,10 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
     if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
     if let Some(p) = &m.profile { p.check()?; }
-    if let Some(r) = permissions.reads.iter().find(|r| [crate::visual_api::READ, crate::tags::READ].contains(&r.as_str())).filter(|_| !permissions.adds.iter().any(|k| k == plugin_api::KIND)) { return Err(format!("Only a plugin that adds an api can read {r}")) }
+    if let Some(r) = permissions.reads.iter().find(|r| [crate::visual_api::READ, crate::tags::READ, crate::examples::READ, crate::groups::READ].contains(&r.as_str())).filter(|_| !permissions.adds.iter().any(|k| k == plugin_api::KIND)) { return Err(format!("Only a plugin that adds an api can read {r}")) }
     screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
     plugin_api::named(m.api.as_deref(), m.serve.as_deref(), permissions.adds.iter().any(|k| k == plugin_api::KIND))?;
-    Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, ahead: m.ahead, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, ahead: m.ahead, points: m.points, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -698,7 +700,7 @@ pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> 
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), better::KIND => better::result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), vision::KIND => vision::result(a, plugin, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), better::KIND => better::result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND if !ctx["points"].is_null() => crate::visual_points::result(a, item, ctx, result, dir), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), vision::KIND => vision::result(a, plugin, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.

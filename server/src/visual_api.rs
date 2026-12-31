@@ -298,23 +298,32 @@ pub const READ: &str = "visual.frames";
 struct Nothing {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Sample { profile: i64, #[serde(default)] exclude: Vec<i64>, #[serde(default = "few")] limit: usize, #[serde(default = "one")] views: usize }
+struct Sample { profile: i64, #[serde(default)] exclude: Vec<i64>, #[serde(default = "few")] limit: usize, #[serde(default = "one")] views: usize, /** Only scenes that fit, as for `/scenes/query` */ #[serde(default)] filter: Option<Value> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct At { profile: i64, times: Vec<Time> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AtExactly { profile: i64, times: Vec<Time>, #[serde(default = "yes")] make: bool }
+fn yes() -> bool { true }
 
 /// docs/v1/plugin-api.md says what each gets and gives. This person sees no more here than anywhere.
 pub async fn asked(a: &Arc<App>, who: Who, of: &str, input: Value) -> R<Value> {
     fn read<T: serde::de::DeserializeOwned>(v: Value) -> R<T> { serde_json::from_value(v).map_err(|e| Problem::field("input", e.to_string())) }
     let b = a.clone();
     match of {
-        "visual.now" => { let Nothing {} = read(input)?; blocking(move || Ok(json!({"profile": usual(&b, &who)?.map(|p| p.0), "scope": scope(&who)}))).await }
+        "visual.now" => { let Nothing {} = read(input)?; blocking(move || { let p = usual(&b, &who)?.map(|p| p.0); Ok(json!({"profile": p, "scope": scope(&who), "exact": match p { Some(p) => crate::visual_points::made(&b, p)?, None => None }})) }).await }
         // By way of text, which writes a score as short as it is. As a value it gets twice the digits.
         "visual.search" => { let r = searched(a, who, read(input)?).await?; Ok(serde_json::to_string(&r).and_then(|t| serde_json::from_str(&t)).map_err(anyhow::Error::from)?) }
         "visual.sample" => {
             let q: Sample = read(input)?;
             if !(1..=SCENES).contains(&q.limit) || !(1..=VIEWS).contains(&q.views) || q.exclude.len() > LISTED { return Err(Problem::field("input", format!("1 to {SCENES} scenes with 1 to {VIEWS} views"))) }
             blocking(move || sample(&b, &who, &q)).await
+        }
+        "visual.exact" => {
+            let q: AtExactly = read(input)?;
+            if q.times.len() > VECTORS || q.times.iter().any(|t| !t.fits() || t.to.is_some()) { return Err(Problem::field("times", format!("At most {VECTORS} times, each from 0 on"))) }
+            blocking(move || crate::visual_points::asked(&b, &who, q.profile, &q.times.iter().map(|t| (t.scene, t.at)).collect::<Vec<_>>(), q.make)).await
         }
         "visual.at" => {
             let q: At = read(input)?;
@@ -337,6 +346,7 @@ fn sample(a: &App, who: &Who, q: &Sample) -> Result<Value> {
     use std::hash::BuildHasher;
     let (not, by): (HashSet<i64>, _) = (q.exclude.iter().copied().collect(), std::hash::RandomState::new());
     let mut sets: Vec<SetRow> = seen(a, who, a.db.read(|c| visual::sets(c, q.profile))?).into_values().filter(|s| s.frames > 0 && !not.contains(&s.scene)).collect();
+    if let Some(f) = &q.filter { let fit: HashSet<i64> = a.db.read(|c| a.index.query(c, &who.viewer, Some(f), "", "created_at", false))?.into_iter().collect(); sets.retain(|s| fit.contains(&s.scene)); }
     sets.sort_by_cached_key(|s| by.hash_one(s.scene));
     let mut scenes = vec![];
     for s in sets {
@@ -346,7 +356,10 @@ fn sample(a: &App, who: &Who, q: &Sample) -> Result<Value> {
         at.dedup();
         scenes.push(json!({"scene": s.scene, "frames": at.into_iter().map(|i| json!({"id": name(s.id, t[i].0), "seconds": seconds(&s, t[i].1)})).collect::<Vec<_>>()}));
     }
-    Ok(json!({"scenes": scenes}))
+    let mut out = json!({"scenes": scenes});
+    // An Alcova that doesn't know filters would give any scene, so it says that these fit.
+    if q.filter.is_some() { out["filtered"] = json!(true); }
+    Ok(out)
 }
 /// The frame closest to each time. How far off it is shows from its seconds, and whether that will do is for who asks to say.
 fn nearest(a: &App, who: &Who, q: &At) -> Result<Value> {

@@ -14,39 +14,209 @@ SETS = {"sort": [("A kite", {"kite": "yes"}), ("No kite", {"kite": "no"}), ("Red
 GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {t}"} for t in ("kite", "ball")]} for c in ("Red", "Blue")]
 
 
+# What is probably in a picture, the likeliest first. A real plugin compares it with pictures that were answered.
+LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}, "pictures": [{"scene": n, "at": 5, "part": [0.25, 0.25, 0.75, 0.75]}]} for n, c in enumerate((c for g in GROUPS for c in g["choices"]), 1)]
+
+
+def likely(db, person):
+    chosen = dict(db.execute("SELECT button, picture FROM faces WHERE person=?", (person,)))
+    return [{**p, "pictures": [json.loads(chosen[b])]} if (b := json.dumps(sorted(p["says"]))) in chosen else p for p in LIKELY]
+
+
 def following(db, person, kind, count=6, waiting=(), last=False):
     had = {r[0] for r in db.execute("SELECT scene FROM answers WHERE person=? AND kind=?", (person, kind))} | {w["scene"] for w in waiting}
     left = [s for s in (range(40, 0, -1) if last else range(1, 41)) if s not in had][:count]
-    return {"items": [{"views": [{"scene": s, "at": 10.5}, {"scene": s, "at": 20.5}][: 1 if kind == "cuts" else 2]} for s in left]}
+    if kind == "cuts":
+        return {"items": [{"views": [{"scene": s, "at": 10.5}]} for s in left]}
+    known = likely(db, person)
+    return {"items": [{"views": [{"scene": s, "at": at, "likely": known[s % 4 :] + known[: s % 4]} for at in (10.5, 20.5)]} for s in left]}
+
+
+def latest(db, person):
+    """The answers as they are now. A change is a new row, so taking it back is deleting it."""
+    now = {}
+    for row, request, kind, scene, at, says in db.execute("SELECT rowid, request, kind, scene, at, says FROM answers WHERE person=? ORDER BY rowid", (person,)):
+        before = now.pop((kind, scene, at), None)
+        now[kind, scene, at] = {"row": row, "scene": scene, "at": at, "says": json.loads(says) or {}, "revision": (before["revision"] if before else 0) + 1}
+    return now
+
+
+def things(db, person, away=False):
+    said = [a["says"] for a in latest(db, person).values()]
+    return [{"choice": c, "name": n, "about": about, "revision": rev, "away": bool(gone), "apart": sorted(b if a == c else a for a, b in db.execute("SELECT one, other FROM apart WHERE ? IN (one, other)", (c,))), "counts": {w: sum(s.get(c) == w for s in said) for w in ("yes", "no", "unsure")}}
+            for c, n, about, rev, gone in db.execute("SELECT choice, name, about, revision, away FROM things ORDER BY rowid") if away or not gone]
+
+
+def given(db, person, choice, says, count=24, after="", order="last"):
+    rows = [a for a in latest(db, person).values() if a["says"].get(choice) == says]
+    rows.sort(key=lambda a: a["row"], reverse=order == "last")
+    begin = next((i + 1 for i, a in enumerate(rows) if str(a["row"]) == after), 0)
+    part = rows[begin : begin + count]
+    return {"given": [{k: a[k] for k in ("scene", "at", "says", "revision")} for a in part], "more": str(part[-1]["row"]) if begin + count < len(rows) else None}
+
+
+def change(db, person, choice, request, scene, at, says, clear=(), revision=None):
+    kind, before = next(((k, a) for (k, s, t), a in latest(db, person).items() if (s, t) == (scene, at)), ("toys", {"says": {}, "revision": 0}))
+    after = {**{k: v for k, v in before["says"].items() if k not in clear}, **says}
+    db.execute("INSERT OR IGNORE INTO answers VALUES(?, ?, ?, ?, ?, ?)", (request, person, kind, scene, at, json.dumps(after)))
+    return {"receipt": request, "rating": {"says": after, "revision": before["revision"] + 1}}
+
+
+def join(db, person, request=None, **q):
+    one, other = q["from"], q["into"]
+    both = [a for a in latest(db, person).values() if one in a["says"]]
+    if request is None:
+        return {"moved": sum(other not in a["says"] for a in both), "disagree": sum(a["says"].get(other, a["says"][one]) != a["says"][one] for a in both)}
+    # Enough for an example: it is put away, and taking it back is having it again.
+    db.execute("UPDATE things SET away=1, revision=revision+1 WHERE choice=?", (one,))
+    return {"receipt": f"join {one}"}
+
+
+def tally(db, person, kind):
+    """How far it is. The goal is only there to have one."""
+    said = [set(a["says"].values()) for (k, _, _), a in latest(db, person).items() if k == kind]
+    yes, no = sum("yes" in s for s in said), sum(s == {"no"} for s in said)
+    return {"counts": [{"name": "Yes", "n": yes, "of": 10}, {"name": "No", "n": no, "of": 10}, {"name": "Seen", "n": len(said)}], "say": f"Find {10 - yes} more yes" if yes < 10 else "Enough to try"}
 
 
 def keep(db, person, kind, request, scene, at, says=None, revision=None):
     # The same request again has the same receipt, and changes nothing.
     db.execute("INSERT OR IGNORE INTO answers VALUES(?, ?, ?, ?, ?, ?)", (request, person, kind, scene, at, json.dumps(says)))
-    return {"receipt": request}
+    return {"receipt": request, "tally": tally(db, person, kind)}
+
+
+STEPS = ["sample", "measure", "label", "fit", "check", "ready"]
+EXAM = 6
+
+
+def run_of(db, person, run):
+    kind, step, stopped = db.execute("SELECT kind, step, stopped FROM runs WHERE rowid=? AND person=?", (run, person)).fetchone()
+    yes, no = (c["n"] for c in tally(db, person, kind)["counts"][:2])
+    short = {(True, True): "both", (True, False): "yes", (False, True): "no"}.get((yes < 1, no < 1), "none")
+    state = "blocked" if short != "none" else "cancelled" if stopped else STEPS[step]
+    return {"run": run, "state": state, "done": step, "total": 5, "note": "answers" if state == "blocked" else "ok", "answers": {"yes": yes, "no": no, "minimum": 1, "short": short, "apart": [{"class": "red-ball", "name": "Red ball", "pair": True}]}, **({"panel": p} if (p := panel_of(db, run)) else {})}
+
+
+def panel_of(db, run):
+    """Four pictures of two things, the first two at random and the rest because they are hard."""
+    row = db.execute("SELECT peer, signs, (SELECT count(*) FROM compared WHERE run=panels.run) FROM panels WHERE run=?", (run,)).fetchone()
+    return row and {"run": run, "peer": row[0], "done": row[2], "total": 4, "state": "done" if row[2] == 4 else "open", **({"signs": json.loads(row[1])} if row[1] != "null" else {})}
+
+
+def compare(db, name, q):
+    run = q["run"]
+    if name == "compare":
+        db.execute("INSERT OR IGNORE INTO panels VALUES(?, ?, ?)", (run, q["peer"], json.dumps(q.get("signs"))))
+    now = panel_of(db, run)
+    if name == "compare-next":
+        return {"done": now["done"], "total": 4, "items": [{"item": i, "scene": 10 + i, "at": 10.5} for i in range(now["done"] + 1, 5)][:3]}
+    if name == "compare-answer" and q["item"] == now["done"] + 1:
+        db.execute("INSERT OR IGNORE INTO compared VALUES(?, ?, ?, ?)", (q["request"], run, q["item"], q["answer"]))
+    if name == "compare-undo" and q["done"] == now["done"] and now["state"] == "open":
+        db.execute("DELETE FROM compared WHERE run=? AND item=?", (run, q["done"]))
+    if name != "compare-result":
+        return panel_of(db, run)
+    cells = lambda low: [{"answer": a, "n": n} for a, n in db.execute("SELECT answer, count(*) FROM compared WHERE run=? AND (item<3)=? GROUP BY 1", (run, low))]
+    return {"groups": [{"part": "check", "pool": 40, "studios": 2, "cells": cells(1)}, {"part": "train", "pool": 9, "studios": 2, "cells": cells(0)}]}
+
+
+def round_of(db, round):
+    run, done = db.execute("SELECT run, (SELECT count(*) FROM judged WHERE round=rounds.rowid) FROM rounds WHERE rowid=?", (round,)).fetchone()
+    return {"round": round, "run": run, "state": "done" if done == EXAM else "open", "done": done, "total": EXAM}
+
+
+def exams(db, name, person, q):
+    """Learning that learns nothing, and an exam about the scenes from 21 on: enough to show how the page works."""
+    if name == "learned":
+        runs = [r for (r,) in db.execute("SELECT rowid FROM runs WHERE person=? AND kind=? ORDER BY rowid", (person, q["kind"]))]
+        return {"runs": [run_of(db, person, r) for r in runs], "rounds": [round_of(db, n) for r in runs for (n,) in db.execute("SELECT rowid FROM rounds WHERE run=? ORDER BY rowid", (r,))]}
+    if name == "learn":
+        db.execute("INSERT OR IGNORE INTO runs VALUES(?, ?, ?, 0, 0)", (q["request"], person, q["kind"]))
+        return run_of(db, person, db.execute("SELECT rowid FROM runs WHERE request=?", (q["request"],)).fetchone()[0])
+    if name in ("learn-on", "learn-stop"):
+        db.execute("UPDATE runs SET step=min(step+?, 5), stopped=? WHERE rowid=? AND person=? AND NOT stopped", (name == "learn-on", name == "learn-stop", q["run"], person))
+        return run_of(db, person, q["run"])
+    if name == "exam":
+        for (n,) in db.execute("SELECT rowid FROM rounds WHERE run=? ORDER BY rowid DESC LIMIT 1", (q["run"],)):
+            if round_of(db, n)["state"] == "open":
+                return round_of(db, n)
+        db.execute("INSERT OR IGNORE INTO rounds VALUES(?, ?)", (q["request"], q["run"]))
+        return round_of(db, db.execute("SELECT rowid FROM rounds WHERE request=?", (q["request"],)).fetchone()[0])
+    now = round_of(db, q["round"])
+    if name == "exam-next":
+        return {"done": now["done"], "total": EXAM, "items": [{"item": i, "scene": 20 + i, "at": 10.5} for i in range(now["done"] + 1, EXAM + 1)][:3]}
+    if name == "exam-answer" and q["item"] == now["done"] + 1:
+        db.execute("INSERT OR IGNORE INTO judged VALUES(?, ?, ?, ?)", (q["request"], q["round"], q["item"], q["answer"]))
+    if name == "exam-undo" and q["done"] == now["done"] and now["state"] == "open":
+        db.execute("DELETE FROM judged WHERE round=? AND item=?", (q["round"], q["done"]))
+    if name != "exam-result":
+        return round_of(db, q["round"])
+    said = [a for (a,) in db.execute("SELECT answer FROM judged WHERE round=? ORDER BY item", (q["round"],))]
+    bands = [{"band": b, "population": 40, **{w: part.count(w) for w in ("yes", "no", "unsure")}} for b, part in (("sure", said[:4]), ("low", said[4:]))]
+    yes, judged = bands[0]["yes"], bands[0]["yes"] + bands[0]["no"]
+    part = yes / judged if judged else 0
+    return {"verdict": "unknown" if judged < 2 else "pass" if part >= 0.8 else "fail", "judged": judged, **({"precision": part, "recall": 0.1} if judged else {}), "low": max(0, part - 0.2), "high": min(1, part + 0.1), "sure": 40, "bands": bands}
 
 
 def undo(db, person, request, receipt):
+    if receipt.startswith("join "):
+        db.execute("UPDATE things SET away=0, revision=revision+1 WHERE choice=?", (receipt[5:],))
+        return {}
+    kind = next((k for (k,) in db.execute("SELECT kind FROM answers WHERE person=? AND request=?", (person, receipt))), "")
     db.execute("DELETE FROM answers WHERE person=? AND request=?", (person, receipt))
-    return {}
+    return {"tally": tally(db, person, kind)}
 
 
 def answer(db, name, person, q):
+    if name.startswith("compare"):
+        return compare(db, name, q)
+    if name.startswith(("learn", "exam")):
+        return exams(db, name, person, q)
     if name == "kinds":
-        return {"kinds": [{"id": i, "name": n, "tag": t} for i, n, t in db.execute("SELECT request, name, tag FROM kinds ORDER BY rowid")]}
+        return {"kinds": [{"id": i, "name": n, "tag": t, "alone": bool(a), "part": bool(p), "note": f"{tally(db, person, i)['counts'][0]['n']} yes"} for i, n, t, a, p in db.execute("SELECT request, name, tag, alone, part FROM kinds ORDER BY rowid")]}
     if name == "add-kind":
-        db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?, ?)", (q["request"], q["name"], q.get("tag")))
+        db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?, ?, 0, 0)", (q["request"], q["name"], q.get("tag")))
         return {}
     if name == "link-kind":
-        db.execute("UPDATE kinds SET tag=? WHERE request=?", (q["tag"], q["id"]))
+        db.execute("UPDATE kinds SET tag=?, alone=? WHERE request=?", (q["tag"], q["tag"] is None and q.get("alone", False), q["id"]))
+        return {}
+    if name == "mark-kind":
+        db.execute("UPDATE kinds SET part=? WHERE request=?", (q["part"], q["id"]))
         return {}
     if name in ("choices", "cut-choices"):
         kind = "sort" if name == "choices" else "cuts"
-        return {"groups": GROUPS if kind == "sort" else [], "sets": [{"name": n, "says": s} for n, s in SETS[kind]]}
+        return {"groups": GROUPS if kind == "sort" else [], "sets": [{"name": n, "says": s} for n, s in SETS[kind]], **({"tally": tally(db, person, q["kind"])} if kind == "sort" else {})}
+    if name == "dress":
+        db.execute("DELETE FROM faces WHERE person=? AND button=?", (person, json.dumps(sorted(q["button"]))))
+        if q["picture"]:
+            db.execute("INSERT INTO faces VALUES(?, ?, ?)", (person, json.dumps(sorted(q["button"])), json.dumps(q["picture"])))
+        return {}
+    if name == "things":
+        return {"things": things(db, person, **q)}
+    if name in ("save-thing", "retire-thing"):
+        q = {"name": None, "about": None, "away": None, **q}
+        db.execute("UPDATE things SET name=coalesce(:name, name), about=coalesce(:about, about), away=coalesce(:away, away), revision=revision+1 WHERE choice=:choice", q)
+        return {}
+    if name == "keep-apart":
+        db.execute("DELETE FROM apart WHERE ? IN (one, other)", (q["choice"],))
+        db.executemany("INSERT OR IGNORE INTO apart VALUES(?, ?)", [(q["choice"], other) for other in q["with"]])
+        db.execute("UPDATE things SET revision=revision+1 WHERE choice=?", (q["choice"],))
+        return {}
+    if name == "names":
+        return {"groups": [{"name": "Things", "choices": [{"choice": t["choice"], "name": t["name"]} for t in things(db, person, True)]}]}
+    if name in ("given", "change", "preview-join", "join-things"):
+        return {"given": given, "change": change}.get(name, join)(db, person, **q)
     if name == "undo":
         return undo(db, person, **q)
     kind = "cuts" if name.endswith("-cut") else q.pop("kind")
-    if name.startswith("next"):
+    if name == "next":
+        # Where someone begins, until they said yes to something. The tag of the kind is a hint, and theirs go before it.
+        tags = q.pop("tags", None)
+        if tags is None:
+            tags = [t for (t,) in db.execute("SELECT tag FROM kinds WHERE request=? AND tag IS NOT NULL", (kind,))]
+        yes = any("yes" in (json.loads(s) or {}).values() for (s,) in db.execute("SELECT says FROM answers WHERE person=? AND kind=?", (person, kind)))
+        return {**following(db, person, kind, **q), "mode": "alike" if yes else "tags" if tags else "any", "tags": tags}
+    if name == "next-cut":
         return following(db, person, kind, **q)
     kept = keep(db, person, kind, **q)
     return {} if kind == "cuts" else kept
@@ -56,8 +226,17 @@ say(type="ready", protocol=1)
 start = json.loads(sys.stdin.readline())
 db = sqlite3.connect(start["store"] + "/answers.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind TEXT, scene INTEGER, at REAL, says TEXT, PRIMARY KEY(person, request))")
-db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER)")
-db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL)", [("toys", "Toys"), ("colours", "Colours")])
+db.execute("CREATE TABLE IF NOT EXISTS faces(person TEXT, button TEXT, picture TEXT, PRIMARY KEY(person, button))")
+db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER, alone INTEGER, part INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS things(choice TEXT PRIMARY KEY, name TEXT, about TEXT, revision INTEGER, away INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS apart(one TEXT, other TEXT, PRIMARY KEY(one, other))")
+db.execute("CREATE TABLE IF NOT EXISTS runs(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS rounds(request TEXT UNIQUE, run INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS judged(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS panels(run INTEGER PRIMARY KEY, peer TEXT, signs TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS compared(request TEXT UNIQUE, run INTEGER, item INTEGER, answer TEXT)")
+db.executemany("INSERT OR IGNORE INTO things VALUES(?, ?, '', 0, 0)", [("kite", "Kite")] + [(c["choice"], c["name"]) for g in GROUPS for c in g["choices"]])
+db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0, 0)", [("toys", "Toys"), ("colours", "Colours")])
 db.commit()
 for line in sys.stdin:
     q = json.loads(line)

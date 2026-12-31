@@ -10,6 +10,7 @@ See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths be
 | `server/migrations/` | The database. Released steps never change: add a new one |
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn. `videos` is in the library, `more` isn't, for tests that add a folder. `box.py` is a made-up StashDB and `stash_fake.py` a made-up Stash that answers from a Stash database file: **never ask a real one in a test** |
+| `android/` | The apps for Android, in Kotlin. `core/` is what they share: requests, lists, playing. `tv/` is the TV app, with a screen per `…Page.kt`. They use only what `docs/v1/openapi.json` describes, and take their themes from the web app's files when they are built |
 | `docs/` | `decisions.md` what was decided and why, `v1/` database and API, `findings.md` measurements |
 | `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished [prototype](prototype.md). A source of parts; not maintained, not tested on pull requests |
 | `experiments/10-look/` | The agreed design, as a working mockup. New screens follow it |
@@ -27,6 +28,7 @@ python3 server/fixtures/library.py target/release/alcova /tmp/lib               
 target/release/alcova --data /tmp/lib/data serve                                  # prints the link to set it up
 scripts/dev.py DATA            # shows changes as they are saved, on port 8601: screens at once, the server in about 3 seconds.
                                # Use the synthetic DATA above. Everyone on the network can open it.
+scripts/check.sh android       # the apps: tests, lint and a build. Not part of the full check; needs JDK 17 and ANDROID_HOME
 (cd server/web && ALCOVA=../../target/release/alcova npx playwright test --project=iphone)   # one kind of client
 ```
 Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check
@@ -37,6 +39,9 @@ waits for all of them and adds up which lines of the server they reached. A devi
 tests can be on different machines, so none may count on an earlier one. Most machines make only what they need of a new
 server (`SHORT_START=1`); one runs every test of that and nothing else. Add a kind of client both to `playwright.config.ts` and to the list
 in `.github/workflows/check.yml`.
+
+Ubuntu's packages for the checks, such as ffmpeg and what the browsers need, come from a copy that `main` keeps in GitHub's cache
+and makes anew each week (`scripts/ci-setup.sh packages`). A job downloads its own only when there is none or it doesn't fit.
 
 **What is slow in real use.** `scripts/dev.py` starts the server with `--timings`. Each answer then has a `Server-Timing` header,
 which the browser shows under Network: `wait` for its turn or a free thread, `db` the database, `own` the rest. What takes 0.1 s or
@@ -82,6 +87,8 @@ release-please keeps a pull request open with the next version and its changes. 
 `gh workflow run check.yml --ref release-please--branches--main--components--alcova`. Merging makes the release
 with the programs for Linux (Intel/AMD and arm64), Windows and Mac (Apple chips) and the image, as `mrx31415/alcova` on Docker Hub and `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
 built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.
+The TV app is signed with a key of its own, which GitHub keeps in the environment `android`, open to `main` only. `android/certificate.sha256` says which key it is, and
+the release stops if another was used. `gh workflow run android.yml` on `main` tries it without a release. Builds from anywhere else are signed as trials, and Android doesn't replace one with the other. `-Preleases=URL` makes a build that looks for updates elsewhere.
 `scripts/try.py PROGRAM` tries a program on any system, and `scripts/try-worker.py PROGRAM` as a worker machine. Windows, Mac and arm64 are only built and tried for a release: to do it
 for a branch, `gh workflow run check.yml --ref BRANCH`, with `-f only=mac` for one of them.
 While the repository is private, minutes are limited, and Windows counts twice and Mac ten times.

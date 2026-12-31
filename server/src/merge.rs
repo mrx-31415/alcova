@@ -28,7 +28,7 @@ struct MergeScenes { /** The scene that stays */ into: i64, /** Those that go in
 #[derive(Serialize, ToSchema)]
 struct ScenesMerged { /** For `/runs/{id}/undo` */ run: i64 }
 
-type Row = Map<String, Value>;
+pub(crate) type Row = Map<String, Value>;
 /// Tables with rows of a scene, by `scene_id`. All of them are kept, so that undoing puts them back. What a plugin said
 /// is about the file it read, so it doesn't go to the scene that stays.
 const OF_SCENE: [&str; 14] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags", "picks"];
@@ -40,16 +40,17 @@ struct Gone {
     /** Moments that went along, and those that were there already, with their tags */ moments: Vec<i64>, twins: Vec<Row>, twin_tags: Vec<Row>,
     /** What the scene that stays got, or how it was */ got: Vec<(String, Row)>, progress: Vec<(Row, Row)>, played: Option<i64>, plays: Option<i64>,
     /** The numbers a connected Stash knows them by meanwhile: kind, own, aside */ aside: Vec<(String, i64, i64)>, /** Plays written down as sent */ sent: Vec<i64>,
+    /** Examples of tags that went along */ #[serde(default)] examples: Vec<i64>,
 }
 
-fn rows(c: &Connection, sql: &str, by: i64) -> Result<Vec<Row>> {
+pub(crate) fn rows(c: &Connection, sql: &str, by: i64) -> Result<Vec<Row>> {
     let mut q = c.prepare_cached(sql)?;
     let names: Vec<String> = q.column_names().into_iter().map(String::from).collect();
     let all = q.query_map([by], |r| names.iter().enumerate().map(|(i, n)| Ok((n.clone(), match r.get_ref(i)? { ValueRef::Null => Value::Null, ValueRef::Integer(x) => json!(x), ValueRef::Real(x) => json!(x), _ => json!(r.get::<_, String>(i)?) }))).collect::<rusqlite::Result<Row>>())?.collect::<rusqlite::Result<_>>()?;
     Ok(all)
 }
 /// Whether it was put in. One whose tag, performer or person is gone since simply isn't.
-fn insert(c: &Connection, table: &str, row: &Row) -> Result<bool> {
+pub(crate) fn insert(c: &Connection, table: &str, row: &Row) -> Result<bool> {
     let (names, marks): (Vec<String>, Vec<String>) = row.keys().enumerate().map(|(i, k)| (format!("\"{k}\""), format!("?{}", i + 1))).unzip();
     let values = row.values().map(|v| match v { Value::Null => Sql::Null, Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), x => Sql::Text(x.to_string()) });
     match c.prepare_cached(&format!("INSERT OR IGNORE INTO {table}({}) VALUES({})", names.join(","), marks.join(",")))?.execute(params_from_iter(values)) {
@@ -60,10 +61,14 @@ fn insert(c: &Connection, table: &str, row: &Row) -> Result<bool> {
 }
 fn int(r: &Row, k: &str) -> Option<i64> { r.get(k).and_then(Value::as_i64) }
 fn real(r: &Row, k: &str) -> f64 { r.get(k).and_then(Value::as_f64).unwrap_or(0.0) }
+/// A number below zero that nothing Stash knows is under.
+pub(crate) fn free(c: &Connection) -> Result<i64> {
+    Ok(c.query_row("SELECT min(0,coalesce((SELECT min(item) FROM stash_links),0),coalesce((SELECT min(item) FROM stash_agreed),0),coalesce((SELECT min(item) FROM stash_choices),0),coalesce((SELECT min(item) FROM stash_sends),0))-1", [], |r| r.get(0))?)
+}
 /// What a connected Stash knows it by goes to a number nothing has: it isn't sent there or brought back, and nothing new
 /// here is ever taken for it.
 fn aside(c: &Connection, g: &mut Gone, kind: &str, id: i64) -> Result<()> {
-    let free: i64 = c.query_row("SELECT min(0,coalesce((SELECT min(item) FROM stash_links),0),coalesce((SELECT min(item) FROM stash_agreed),0),coalesce((SELECT min(item) FROM stash_choices),0),coalesce((SELECT min(item) FROM stash_sends),0))-1", [], |r| r.get(0))?;
+    let free = free(c)?;
     stash(c, kind, id, free)?;
     g.aside.push((kind.into(), id, free));
     Ok(())
@@ -128,6 +133,8 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     }
     g.moments = rows(c, "SELECT id FROM markers WHERE scene_id=?1", id)?.iter().filter_map(|m| int(m, "id")).collect();
     c.execute("UPDATE markers SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
+    g.examples = rows(c, "SELECT id FROM tag_examples WHERE scene_id=?1", id)?.iter().filter_map(|m| int(m, "id")).collect();
+    c.execute("UPDATE tag_examples SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
     c.execute("UPDATE scene_files SET scene_id=?2 WHERE scene_id=?1", [id, into])?;
     aside(c, &mut g, "scene", id)?;
     let title = lookup::get(c, "scene", id, "title")?;
@@ -136,6 +143,21 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     r.note("scene", into, &format!("{FIELD}{id}"), &serde_json::to_value(&g)?, &name)
 }
 
+/// Takes away again what one got from another that went into it: ratings, own fields and places in collections.
+pub(crate) fn give_back(c: &Connection, kind: &str, into: i64, got: &[(String, Row)]) -> Result<()> {
+    for (t, row) in got {
+        // What someone changed since is theirs.
+        match t.as_str() {
+            "ratings" => { c.execute(&format!("DELETE FROM ratings WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
+            "favorites" => { c.execute(&format!("DELETE FROM favorites WHERE person_id=?1 AND kind='{kind}' AND item=?2"), params![int(row, "person_id"), into])?; }
+            t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='{kind}' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
+            "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
+            "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 /// The scene that went into this one comes back as it was, and what this one got from it goes. Its number, as it may be taken.
 pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64> {
     let mut g: Gone = serde_json::from_str(before)?;
@@ -165,21 +187,12 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
         }
     }
     for m in &g.moments { c.execute("UPDATE markers SET scene_id=?3 WHERE id=?1 AND scene_id=?2", [*m, into, id])?; }
+    for e in &g.examples { c.execute("UPDATE tag_examples SET scene_id=?3 WHERE id=?1 AND scene_id=?2", [*e, into, id])?; }
     for m in &g.twins { let mut m = m.clone(); m.insert("scene_id".into(), json!(id)); insert(c, "markers", &m)?; }
     for t in &g.twin_tags { insert(c, "marker_tags", t)?; }
     for (kind, own, free) in &g.aside { stash(c, kind, *free, if kind == "scene" { id } else { *own })?; }
     for s in &g.sent { c.execute("DELETE FROM stash_sends WHERE id=?1", [s])?; }
-    for (t, row) in &g.got {
-        // What someone changed since is theirs.
-        match t.as_str() {
-            "ratings" => { c.execute("DELETE FROM ratings WHERE person_id=?1 AND kind='scene' AND item=?2 AND rating=?3", params![int(row, "person_id"), into, int(row, "rating")])?; }
-            "favorites" => { c.execute("DELETE FROM favorites WHERE person_id=?1 AND kind='scene' AND item=?2", params![int(row, "person_id"), into])?; }
-            t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='scene' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
-            "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
-            "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
-            _ => {}
-        }
-    }
+    give_back(c, "scene", into, &g.got)?;
     for (b, n) in &g.progress {
         let (person, more) = (int(b, "person_id"), real(n, "watched") - real(b, "watched"));
         c.execute("UPDATE progress SET watched=max(0,watched-?3) WHERE person_id=?1 AND scene_id=?2", params![person, into, more])?;
@@ -241,8 +254,8 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         let all: Vec<String> = db.read(|c| Ok(c.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND (EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name='scene_id') OR (SELECT count(*) FROM pragma_table_info(m.name) WHERE name IN ('kind','item'))=2) ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
-        // Moments move by themselves, what Stash calls them goes aside, and runs and jobs are the past.
-        let mut known: Vec<&str> = super::OF_SCENE.iter().chain(&super::OF_ITEM).copied().chain(["markers", "stash_links", "stash_agreed", "stash_choices", "stash_sends", "changes", "jobs"]).collect();
+        // Moments and examples of tags move by themselves, what Stash calls them goes aside, and runs and jobs are the past.
+        let mut known: Vec<&str> = super::OF_SCENE.iter().chain(&super::OF_ITEM).copied().chain(["markers", "tag_examples", "stash_links", "stash_agreed", "stash_choices", "stash_sends", "changes", "jobs"]).collect();
         known.sort();
         assert_eq!(all, known);
     }

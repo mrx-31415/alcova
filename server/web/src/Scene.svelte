@@ -7,7 +7,7 @@
   import { untrack } from 'svelte'
   import Help from './Help.svelte'
   import { demo, EXAMPLE } from './lib/demo.svelte'
-  import { startHelp, tried } from './lib/tour.svelte'
+  import { startHelp, tour, tried } from './lib/tour.svelte'
   import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
@@ -23,10 +23,11 @@
   import Collect from './Collect.svelte'
   import { going } from './lib/collections.svelte'
   import Did from './Did.svelte'
-  import Editor from './Editor.svelte'
+  import Editor, { type Draft } from './Editor.svelte'
   import Found from './Found.svelte'
   import MomentEditor from './MomentEditor.svelte'
   import { at as at1 } from './lib/screens'
+  import ExampleEditor from './ExampleEditor.svelte'
   import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
@@ -44,7 +45,7 @@
   
   $effect(() => { load(id) })
   async function load(i: number) {
-    s = null; rest = []; problem = ''; sheet = null; intro = null; finding = null
+    s = null; rest = []; problem = ''; sheet = null; intro = null; finding = null; kept = null
     try {
       const x = await ask<S>('/scenes/' + i)
       if (i !== id) return
@@ -72,7 +73,11 @@
   const shown = $derived(tabs.some(t => t.key === part) ? part : 'about')
   const turn = (key: string) => (part = localStorage.sceneTab = key)
   let finding = $state<number | null>(null), editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
-  const edited = (e: Schemas['Edited']) => { if (!s || e.scene.id !== s.id || s.id !== id) return; editing = false; s = { ...e.scene, my: s.my }; saved = e.run ?? null }
+  const edited = (e: Schemas['Edited']) => { if (!s || e.scene.id !== s.id || s.id !== id) return; editing = false; kept = null; s = { ...e.scene, my: s.my }; saved = e.run ?? null }
+  // Help with editing shows an example in the same window. What was changed so far waits, and is there again afterwards.
+  let draft = $state.raw<{ id: number; d: Draft } | null>(null), kept = $state.raw<Draft | null>(null)
+  function explain(d: Draft) { draft = { id, d }; editing = false; startHelp('edit') }
+  $effect(() => { if (draft && tour.at < 0 && !demo.edit) untrack(() => { if (draft!.id === id) { kept = draft!.d; editing = true } draft = null }) })
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
   // Adding a moment starts where the video is; the video waits meanwhile.
@@ -89,6 +94,9 @@
   // A quick one asks only for its tag, and the video goes on afterwards if it was playing.
   let quick = $state<{ at: number; playing: boolean } | null>(null)
   function quickly() { const v = view?.video; if (!v || quick || marking || editing) return; quick = { at: v.currentTime, playing: !v.paused }; v.pause() }
+  // The picture there becomes an example of a tag.
+  let showing = $state<number | null>(null), showed = $state<{ id: number; name: string } | null>(null)
+  function show1() { const v = view?.video; if (v && !v.paused) v.pause(); showed = null; showing = v?.currentTime ?? 0 }
   function goOn() { const was = quick; quick = null; if (was?.playing) view?.video.play().catch(() => {}) }
   async function marked(saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) {
     marking = null; gone1 = removed ?? null
@@ -132,8 +140,6 @@
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
     if (app.me?.can_edit) p.also('Add a moment', 'a', 'marker', quickly)
-    const can = app.offers('player')
-    if (can.length && !x.missing) p.also(can.length > 1 ? 'More to do' : can[0].name, '', 'plug', () => { v.pause(); app.offer('player', at1(x.id, v.currentTime)) })
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
@@ -146,6 +152,8 @@
   }
   function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }
   $effect(() => { const v = view?.video, on = device.sfw; if (!v) return; if (on) hush(v); else if (v.dataset.hushed) { v.muted = false; delete v.dataset.hushed } })
+  /** What plugins offer to do with what the video shows. It is near the title, as the player's bar has no room to spare. */
+  const can = $derived(app.offers('player')), alike = $derived(can.length > 1 ? 'More to do' : can[0]?.name)
   const frame = (t: number) => { const i = Math.min(80, Math.floor((81 * t) / (s?.duration || 1))); return `background:url(${s?.sprites}) ${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%/900% 900%` }
 
   async function rate(r: number | null) { if (!s) return; const old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
@@ -186,7 +194,7 @@
         {#if k.previous}<a class="step" href="#/scene/{k.previous}" aria-label="Previous in {k.name}" title="Previous"><Icon name="back" /></a>{:else}<span class="step" aria-hidden="true"><Icon name="back" /></span>{/if}
         <a class="place" href="#/collection/{k.id}" aria-label="{k.name}, {num(k.part)} of {num(k.of)}"><b>{k.name}</b><small>{num(k.part)} of {num(k.of)}</small></a>
         {#if k.next}<a class="step on1" href="#/scene/{k.next}" aria-label="Next in {k.name}" title="Next"><Icon name="back" /></a>{:else}<span class="step on1" aria-hidden="true"><Icon name="back" /></span>{/if}</nav>{/each}
-      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1 editit" onclick={() => { if (demo.edit) { demo.edit.open = true; tried() } else editing = true }}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = s!.id)}><Icon name="search" />Find details</button>{#if saved || demo.edit?.title}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => { if (!demo.edit) unsave(saved!) }}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if can.length && !s.missing}<button class="do edit1" title="{alike}, from what the video shows now" onclick={() => { const v = view?.video; v?.pause(); app.offer('player', at1(s!.id, v?.currentTime ?? 0)) }}><Icon name={can.length > 1 ? 'plug' : can[0].icon} /><span class="say">{alike}</span></button>{/if}{#if app.me?.can_edit}<button class="do edit1 editit" onclick={() => { if (demo.edit) { demo.edit.open = true; tried() } else editing = true }}><Icon name="pen" /><span class="say">Edit</span></button><button class="do" onclick={() => (finding = s!.id)}><Icon name="search" />Find details</button>{#if saved || demo.edit?.title}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => { if (!demo.edit) unsave(saved!) }}>Undo</button></span>{/if}{/if}</div>
       {#if improver && s.cover}{#if pair}<div class="covnew">{#key pair.after}<Compare fresh={pair.fresh && !pair.old} old={pair.old} before={pair.before} after={pair.after} alt="the cover" />{/key}</div>{/if}<Improve bind:one={better} bind:pair id={s.id} of="scene" place="page" changed={again} />{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
@@ -195,11 +203,13 @@
       {#if maker}
         <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit}<Found scene={s.id} length={s.duration ?? null} gone={!s.file || s.missing} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={done => { made = done; looked++ }} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render more()}</Found>{:else}{@render more()}{/if}</section></div>
       {/if}
-      {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button><button class="help6" aria-label="Help with moments" title="Help with moments" onclick={() => startHelp('moments')}>?</button></div>{/if}
+      {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button>{#if s.file && !s.missing}<button class="do" onclick={show1}><Icon name="tag" />Example of a tag</button>{/if}<button class="help6" aria-label="Help with moments" title="Help with moments" onclick={() => startHelp('moments')}>?</button></div>{/if}
         {#if s.moments_list.length}<Help of="moments" title="This video has moments" says="Want a quick look at what you can do with them?" />{/if}
         {#if moments.length}<div class="mgrid">{#each moments as m, i (m.id)}<div class="mk" class:now={i === now} class:example={m.id === EXAMPLE}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (!demo.moments && innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.offers('moment').length}{@const l = app.offers('moment')}<button class="mkedit offer1" class:beside={app.me?.can_edit} title={l.length > 1 ? 'More to do' : l[0].name} aria-label="{l.length > 1 ? 'More to do' : l[0].name}: {m.title || 'moment'} at {time(m.seconds)}" onclick={() => app.offer('moment', at1(s!.id, m.seconds, m.end_seconds))}><Icon name="plug" /></button>{/if}{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section></div>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
+      {#if showed}<div class="strip" role="status"><span>Kept as an example of <a href="#/tag/{showed.id}">{showed.name}</a></span><button class="ex" aria-label="Close" onclick={() => (showed = null)}><Icon name="close" /></button></div>{/if}
+      {#if showing != null}<ExampleEditor scene={s.id} at={showing} length={s.duration ?? null} tags={s.tags.map(t => ({ id: t.id, name: t.name }))} close={() => (showing = null)} done={t => { showing = null; showed = t }} />{/if}
       {#if demo.adding}<MomentEditor scene={s.id} at={demo.adding.at} length={s.duration ?? null} close={() => (demo.adding = null)} />{:else if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
       {#if quick}<QuickMoment scene={s.id} at={quick.at} close={goOn} done={m => { goOn(); marked(m) }} more={first => { marking = { at: quick!.at, first }; quick = null }} />{/if}
       {#if shown === 'about'}<div role="tabpanel" id="part-about" aria-labelledby="tab-about">
@@ -209,7 +219,7 @@
         <Did changed={again} />
         {#if s.collections.length}<div class="cat">{#each s.collections as k (k.id)}<a class="ft" href="#/collection/{k.id}">{k.name}</a>{/each}</div>{/if}</section>{/if}
       {#if links.length}<section class="weblinks"><h2>Links <span class="n">{links.length}</span></h2><p class="links">{#each links as [h, [u, host]] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if s.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host)}" alt="" loading="lazy" fetchpriority="low" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p></section>{/if}
-      <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
+      <Databases id={s.id} length={s.duration} known={s.services} unknown={s.unknown_to} changed={again} />
       <Custom kind="scene" id={s.id} />
       <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
 </section>
@@ -222,9 +232,9 @@
   {/key}
   {#if ended && view}{#key ended.id}<PlayOn k={ended} into={view.box} stop={() => (ended = null)} />{/key}{/if}
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
-  {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words)} close={() => (finding = null)}
+  {#if finding === s.id && s.id === id}<FindDetails search={words => sceneMatches(id, words, s?.duration)} close={() => (finding = null)}
     save={async b => edited(await api.change<Schemas['Edited']>(`/scenes/${id}`, b))} />{/if}
-  {#if editing || demo.edit?.open}<Editor {s} bind:better compare={() => { pair = bothOf(better); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ block: 'nearest' }), 100) }} changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; if (demo.edit) demo.edit.open = false }} />{/if}
+  {#key !!demo.edit}{#if editing || demo.edit?.open}<Editor {s} draft={demo.edit ? null : kept} help={demo.edit ? undefined : explain} bind:better compare={() => { pair = bothOf(better); setTimeout(() => document.querySelector('.cmp')?.scrollIntoView({ block: 'nearest' }), 100) }} changed={again} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => { editing = false; kept = null; if (demo.edit) demo.edit.open = false }} />{/if}{/key}
 {/if}
 <style>
   /* Before and after in a collection. An end keeps its place, so the other doesn't move under the finger. */

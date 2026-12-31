@@ -131,8 +131,23 @@ async fn state(State(a): S, who: Who) -> R<Json<Vec<Indexing>>> {
     }).await
 }
 
-/// Where a scene's job may run.
-enum Place { /** Wherever the plugin runs */ Any, /** Only on the server: no machine reads it */ Here, /** Nowhere, without copying it */ Far }
+/// Where a plugin runs, and the folders its machines read.
+pub struct Places { place: String, reaches: Vec<BTreeMap<String, String>> }
+pub fn places(a: &App, plugin: &str) -> Result<Places> {
+    let (place, machines): (String, Vec<(i64, String)>) = a.db.read(|c| Ok((c.query_row("SELECT place FROM plugins WHERE id=?1", [plugin], |r| r.get(0))?,
+        c.prepare("SELECT w.id,w.name FROM plugin_workers p JOIN workers w ON w.id=p.worker WHERE p.plugin=?1")?.query_map([plugin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)))?;
+    Ok(Places { place, reaches: machines.iter().map(|(id, name)| reach(a, *id, name)).collect() })
+}
+impl Places {
+    fn direct(&self, v: &Video) -> bool { self.reaches.iter().any(|r| crate::wake::there(r, v.path()).is_some()) }
+    /// The options of a job about this video that copies it nowhere. None if nothing can do it then.
+    pub fn options(&self, plugin: &str, spacing: i64, v: &Video) -> Option<Value> {
+        let mut o = visual::options(plugin, spacing, false);
+        if self.place == "here" || self.direct(v) { return Some(o) }
+        // Only on the server: no machine reads it.
+        (self.place == "either").then(|| { o["here"] = json!(true); o })
+    }
+}
 /// Let a plugin make the vectors of many scenes, after everything else there is to do
 #[utoipa::path(post, path = "/visual/indexing", tag = "Frames", request_body = IndexMany, responses((status = 200, body = IndexStarted)))]
 async fn start(State(a): S, who: Who, Json(b): Json<IndexMany>) -> R<Json<IndexStarted>> {
@@ -146,11 +161,7 @@ async fn start(State(a): S, who: Who, Json(b): Json<IndexMany>) -> R<Json<IndexS
             // A whole library is fine here, unlike where people choose scenes to change.
             None => match &b.query { Some(q) => a.db.read(|c| crate::scenes::ids(&a, c, &who, q))?.to_vec(), None => collections::chosen(&a, &who, Which { scenes: b.scenes, query: None })? },
         };
-        let (place, machines): (String, Vec<(i64, String)>) = a.db.read(|c| Ok((c.query_row("SELECT place FROM plugins WHERE id=?1", [&m.id], |r| r.get(0))?,
-            c.prepare("SELECT w.id,w.name FROM plugin_workers p JOIN workers w ON w.id=p.worker WHERE p.plugin=?1")?.query_map([&m.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)))?;
-        let reaches: Vec<_> = machines.iter().map(|(id, name)| reach(&a, *id, name)).collect();
-        let direct = |v: &Video| reaches.iter().any(|r| crate::wake::there(r, v.path()).is_some());
-        let place_of = |v: &Video| match place.as_str() { _ if b.copy => Place::Any, "here" => Place::Any, _ if direct(v) => Place::Any, "either" => Place::Here, _ => Place::Far };
+        let places = places(&a, &m.id)?;
         let busy: HashMap<i64, bool> = jobs(&a, &who, &m.id)?.into_iter().filter(|j| j.state != "failed").map(|j| (j.item, j.state == "running")).collect();
         let (mut go, mut had, mut bytes, mut copied) = (vec![], HashSet::new(), 0, 0);
         let (mut indexed, mut without, mut far) = (0, 0, 0);
@@ -160,8 +171,8 @@ async fn start(State(a): S, who: Who, Json(b): Json<IndexMany>) -> R<Json<IndexS
                 let Some(v) = found::video(c, s)? else { without += 1; continue };
                 if visual::has(c, &m.id, &profile, &v, b.spacing)? { indexed += 1; continue }
                 if busy.get(&s) == Some(&true) || b.limit.is_some() && busy.contains_key(&s) { continue }
-                let options = match place_of(&v) { Place::Any => visual::options(&m.id, b.spacing, b.copy), Place::Here => { let mut o = visual::options(&m.id, b.spacing, false); o["here"] = json!(true); o } Place::Far => { far += 1; continue } };
-                if b.copy && place != "here" && !direct(&v) { copied += v.bytes(); }
+                let options = if b.copy { visual::options(&m.id, b.spacing, true) } else if let Some(o) = places.options(&m.id, b.spacing, &v) { o } else { far += 1; continue };
+                if b.copy && places.place != "here" && !places.direct(&v) { copied += v.bytes(); }
                 bytes += visual::room(&v, &profile, b.spacing);
                 go.push((s, options));
             }

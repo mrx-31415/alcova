@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/packages
       - run: scripts/ci-setup.sh program && scripts/check.sh web && scripts/check.sh others
   # Built once, for the tests and the browsers. A pull request finds only what main has kept, so main builds it too.
   program:
@@ -39,6 +40,7 @@ jobs:
             target/coverage/debug/build
             target/coverage/debug/.fingerprint
           key: rust-26.04-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - uses: ./.github/actions/packages
       - if: inputs.only != 'cache' || steps.kept.outputs.cache-hit != 'true'
         run: scripts/ci-setup.sh program && scripts/check.sh program
       - if: inputs.only != 'cache'
@@ -46,6 +48,20 @@ jobs:
       - if: inputs.only != 'cache'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: program, path: program.tgz, retention-days: 1, compression-level: 0 }
+  # Ubuntu's packages, new every week and whenever something else is needed. The others use them, and last week's until then.
+  packages:
+    if: inputs.only == 'cache'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/packages
+        id: kept
+      - if: steps.kept.outputs.hit != 'true'
+        run: scripts/ci-setup.sh packages
+      - if: steps.kept.outputs.hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.kept-packages, key: "${{ steps.kept.outputs.key }}" }
   server:
     needs: program
     if: inputs.only == '' || inputs.only == 'check' || github.event_name != 'workflow_dispatch'
@@ -55,6 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: program }
+      - uses: ./.github/actions/packages
       - run: scripts/ci-setup.sh browsers && tar -xzf program.tgz && PART_NAME=server scripts/check.sh server
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: reached-server, path: "target/coverage/*.profraw", retention-days: 1 }
@@ -73,6 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: program }
+      - uses: ./.github/actions/packages
       - run: scripts/ci-setup.sh browsers chromium ${{ matrix.needs }} && tar -xzf program.tgz && SHORT_START=${{ !matrix.whole_start && 1 || '' }} PART_NAME=${{ matrix.name }} scripts/check.sh browsers ${{ matrix.args }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "reached-${{ matrix.name }}", path: "target/coverage/*.profraw", retention-days: 1 }
@@ -124,6 +142,17 @@ jobs:
       # One browser doesn't reach all that the floor counts on.
       - if: github.event.pull_request.draft != true
         run: scripts/ci-setup.sh reach && tar -xzf program.tgz && scripts/check.sh reach
+  # Only for a change to the apps. It ends at once for any other, as the merge waits for it.
+  android:
+    if: inputs.only == '' || inputs.only == 'check' || github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 2 }
+      - run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- android server/web/src/themes.css server/web/src/app.css server/web/src/lib/themes.ts; then echo "Nothing changed in the apps"; exit; fi
+          JAVA_HOME="$JAVA_HOME_17_X64" scripts/check.sh android
   linux:
     if: github.event.pull_request.draft != true && (inputs.only == '' || inputs.only == 'linux' || github.event_name != 'workflow_dispatch')
     # Both kinds of processor for a release, which is checked by hand or by release.yml; one for every other change.
@@ -141,7 +170,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.only == '' || inputs.only == 'mac')
     uses: ./.github/workflows/mac.yml
   merge:
-    needs: [title, check, linux]
+    needs: [title, check, linux, android]
     if: >-
       github.event_name == 'pull_request' && !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository

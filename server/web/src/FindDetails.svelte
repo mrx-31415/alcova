@@ -3,6 +3,7 @@
   import { Problem } from './lib/api'
   import { matchChanges, type DetailMatch, type Field } from './lib/find-details'
   import Icon from './Icon.svelte'
+  import Lengths from './Lengths.svelte'
 
   let { available = true, wordsOnly = false, search, save, close }: {
     available?: boolean; search: (words: string) => Promise<DetailMatch[]>;
@@ -119,6 +120,7 @@
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
     {#if notice}<p class="hint2" role="status">{notice}</p>{/if}
     {#if match}
+      {#if match.lengths}<div class="long"><Lengths ours={match.lengths[0]} theirs={match.lengths[1]} /></div>{/if}
       {#if fields.length}
         <div class="comparison">
           <div class="labels"><b>Yours</b><b>Theirs</b></div>
@@ -148,7 +150,7 @@
         {#each matches as m (m.id)}
           <div class="cand" class:wordsOnly>
             {#if !wordsOnly}<span class="pic">{#if m.picture}<img src={m.picture} alt="" />{/if}</span>{/if}
-            <div><b>{m.title}</b><small>{m.byline}</small></div>
+            <div><b>{m.title}</b><small>{m.byline}</small><Lengths ours={m.lengths?.[0]} theirs={m.lengths?.[1]} /></div>
             <button class="do" aria-label={'Compare ' + m.title} disabled={busy} onclick={() => select(m)}>Compare</button>
           </div>
         {/each}
@@ -166,6 +168,7 @@
   .lookup input { min-width: 0 }
   .cand > div { min-width: 0; overflow-wrap: anywhere }
   .cand.wordsOnly { grid-template-columns: minmax(0, 1fr) auto }
+  .long { margin-top: 14px }
   .comparison { margin-top: 16px; overflow-wrap: anywhere }
   .labels, .values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
   .labels { color: var(--dim) }

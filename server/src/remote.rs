@@ -481,7 +481,7 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let token = crate::auth::secret();
             let taken = a.db.write(|c| {
                 // In their order, passing over videos that this machine would have to have copied.
-                let mut q = c.prepare_cached("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND json_extract(j.options,'$.kind')='frame-embeddings') AND j.run_after<=?2 AND p.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY j.priority DESC,j.id")?;
+                let mut q = c.prepare_cached(&format!("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND {}) AND j.run_after<=?2 AND p.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY j.priority DESC,j.id", work::FOR_LATER.replace("jobs.", "j.")))?;
                 let mut rows = q.query(params![wid, now(), has, busy, cant])?;
                 let mut next = None;
                 while let Some(r) = rows.next()? {

@@ -10,10 +10,10 @@ request can be tried on your own library. What is below and not in there is stil
 See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic query and saved-filter parity.
 
 ## Rules for every request
-- **Who:** a session cookie, or `Authorization: Bearer` with an API key or a plugin's key. When sign-in is
+- **Who:** a session cookie, or `Authorization: Bearer` with an API key, an app's token or a plugin's key. When sign-in is
   off, a request without either is the one person there is. Keys are never accepted in an address.
 - **Other websites are refused:** a change needs a matching `Origin`, or none together with a key, and the
-  `Host` must be one the server knows.
+  `Host` must be one the server knows. An app has no `Origin`, so it may leave it out when it signs in.
 - **What they can't see doesn't exist:** it gives 404, never 403, and no count includes it.
 - **Errors** look the same everywhere: `{"error": {"code": "not_found", "message": "…", "field": null}}`.
   Codes are stable. Messages are for people.
@@ -27,7 +27,9 @@ See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic qu
 | `GET /me` | Who am I, what may I do, my settings. The first request of every client |
 | `PATCH /me` | Own name, password, settings |
 | `POST /sessions`, `DELETE /sessions/{id}` | Sign in, sign out; `GET` lists my devices |
-| `POST /pairings`, `POST /pairings/{code}/confirm` | A TV asks for a code, a phone confirms it |
+| `POST /sessions/app` | Sign in an app: name, password and what the device is called. The answer has a token instead of a cookie |
+| `POST /pairings`, `POST /pairings/{code}/confirm` | A TV asks for a code, a phone confirms it. `GET /pairings/{code}` says which device it is |
+| `POST /pairings/claim` | The TV asks every few seconds whether it was confirmed, and gets its token once. A code works for ten minutes |
 | `/me/keys` | My API keys. The key itself is in the answer once |
 | `/people`, `/libraries` | Administrators only: people, folders, and who sees what |
 
@@ -178,8 +180,10 @@ Built. For whoever may edit; services for administrators only.
 | `GET`, `PUT`, `DELETE /folders`, `GET /folders/sizes`, `POST /folders/without` | Where the files Alcova makes are kept, for administrators. `PUT` takes `all` or a folder for each of `previews`, `small`, `pictures`, `vectors` and `archive`, and moves the files as background work. `DELETE` stops that. `without` goes on without folders that can't be reached |
 | `POST`, `GET`, `DELETE /performers/find-details` | Finds details for many performers in the background, chosen or as `query` lists them: each at the entry they are linked to, or else the only one with their name whose birthdate fits. It fills what is empty and, with `refresh`, brings up to date what came from that database before; what someone typed stays. One run, whose page lists each performer; `/runs/{id}/undo` with `performers` undoes one at a time |
 | `GET /tags`, `GET /tags/{id}` | Every tag you can see, whole: other names, category and its group, its own scenes and those with the tags below it, moments, performers, and the tags right above and below. One tag adds its path from the top, its description and the services it is linked to |
+| `POST /tags` | Make a tag that nothing has yet, with a `name`. Only for editors who see every library. Undo as above |
 | `POST /tags/{id}/look-up` | Finds the linked entries on configured services, or searches by the tag's name and other names. Optional `words` searches instead. Returns each match's name, other names, description and category when available, using cached tag lists when possible. To save selected fields with `PATCH /tags/{id}`, use `keep_old_name` when renaming and `merge_into` to confirm a merge with the tag that has the proposed name. The merge and the edits share one undo run |
 | `PATCH`, `DELETE /tags/{id}`, `POST /tags/change`, `POST /tags/merge`, `POST /tags/merge-many` | Change a tag (name, other names, category, place in the tree; nothing may end up above itself), many at once, merge tags into one, many groups at once, or delete one. Each is a run that can be undone: a merged or deleted tag is kept whole in the run, and comes back as it was |
+| `GET /tags/{id}/examples`, `POST`, `PUT`; `PATCH /tag-examples/{id}`, `DELETE` | Pictures that show what a tag means, and ones that only look like it. `POST` takes one from a time in a scene, `PUT` a picture of your own. One that was taken away can be put back for 30 days with `{"gone": false}` |
 | `GET /tags/tidy`, `POST /tags/link` | What may need tidying, compared also with the whole list of tags of each service with a key, read once a week or with `POST /tags/categories`; and linking tags to those tags, which gives them their category and, if asked, their name |
 | `POST /moments/query`, `POST /moments/facets` | Moments, filtered like scenes: `tags` means the moment's own, everything else the scene it is in. Sorted newest first, by the scene's date or title, by name or shuffled |
 | `GET /moments/{id}/picture`, `GET /moments/{id}/clip` | A moment's picture and a few silent seconds: Alcova's own, or for whole seconds Stash's in `generated/markers`. The missing ones are made with the scene's pictures, clips only when previews are made |

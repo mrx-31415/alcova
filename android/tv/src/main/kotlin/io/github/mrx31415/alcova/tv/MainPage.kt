@@ -1,0 +1,201 @@
+package io.github.mrx31415.alcova.tv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Tab as TabButton
+import androidx.tv.material3.TabDefaults
+import androidx.tv.material3.TabRow
+import androidx.tv.material3.TabRowDefaults
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import io.github.mrx31415.alcova.core.Api
+import io.github.mrx31415.alcova.core.Card
+import io.github.mrx31415.alcova.core.Listing
+import io.github.mrx31415.alcova.core.SceneQuery
+import io.github.mrx31415.alcova.core.Theme
+import io.github.mrx31415.alcova.core.asScene
+import io.github.mrx31415.alcova.core.time
+import kotlinx.coroutines.delay
+
+private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added last", "created_at", true), Triple("Title", "title", false), Triple("Longest", "duration", true), Triple("Random", "random", false))
+
+@Composable fun MainPage(a: Alcova, api: Api, page: Page.Main) = Column(Modifier.fillMaxSize()) {
+    val menu = remember { FocusRequester() }; val focus = LocalFocusManager.current
+    TabRow(a.tab.ordinal, Modifier.otherwise(page).padding(start = Edge - 12.dp, top = 24.dp, bottom = 12.dp),
+        indicator = { places, focused -> places.getOrNull(a.tab.ordinal)?.let { TabRowDefaults.PillIndicator(it, focused, activeColor = Ink.accent, inactiveColor = Ink.up) } }) {
+        for (t in Tab.entries) TabButton(a.tab == t, { a.tab = t }, Modifier.testTag("tab-${t.name}").remembered(page, "tab-${t.name}", t == a.tab).then(if (t == a.tab) Modifier.focusRequester(menu) else Modifier),
+            colors = TabDefaults.pillIndicatorTabColors(contentColor = Ink.text, inactiveContentColor = Ink.dim, selectedContentColor = Ink.text, focusedContentColor = Ink.text, focusedSelectedContentColor = Ink.on)) { Text(if (t == Tab.Settings && a.update.found != null) "${t.label}  •" else t.label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontSize = 16.sp, lineHeight = 22.sp) }
+    }
+    val open: (Card) -> Unit = { a.go(Page.Scene(it.asScene())) }
+    // Far down a list the menu is a long way up. So Left goes there when nothing is further to the left.
+    Box(Modifier.onKeyEvent { e ->
+        if (e.key != Key.DirectionLeft || e.type != KeyEventType.KeyDown) false
+        else { if (!focus.moveFocus(FocusDirection.Left) && e.nativeKeyEvent.repeatCount == 0) runCatching { menu.requestFocus() }; true }
+    }) {
+        key(a.tab) {
+            when (a.tab) {
+                Tab.Home -> Home(a, api, page, open)
+                Tab.Scenes -> Column {
+                    Row(Modifier.padding(horizontal = Edge, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        for ((label, sort, desc) in ORDERS) Press(label, { a.sorted(sort, desc) }, Modifier.remembered(page, "sort-$sort"), strong = a.scenes?.query?.sort == sort)
+                    }
+                    a.scenes?.let { Grid(a, it, api, page, "scenes", "No scenes yet", open) }
+                }
+                Tab.Search -> Column {
+                    Field(a.typed, { a.typed = it }, "Title, performer, studio or tag", a::search, Modifier.padding(horizontal = Edge, vertical = 6.dp).width(480.dp)
+                        // Or the keyboard would open on the way back to something that was found.
+                        .focusProperties { canFocus = page.wanted == null || page.wanted == "search" }.remembered(page, "search"), action = ImeAction.Search)
+                    LaunchedEffect(a.typed) { delay(200); a.search() }
+                    a.wrongSearch?.let { Text("$it.", Modifier.padding(horizontal = Edge, vertical = 8.dp), color = Ink.bad) }
+                    a.found?.let { Found(a, api, page, it, open) }
+                }
+                Tab.Settings -> Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
+                    Looks(a, page)
+                    Column(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp)) {
+                        Heading(a.person?.let { "Signed in as $it" } ?: "Alcova")
+                        Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.")
+                        val u = a.update; val part = u.part
+                        Dim("Alcova for TV ${u.version}" + (u.found?.let { ". Version ${it.version} is out" } ?: "") + (u.note?.let { ". $it" } ?: ""))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            u.found?.let { Press(if (part != null) "Downloading, ${(part * 100).toInt()}%" else "Install ${it.version}", u::install, Modifier.remembered(page, "install"), strong = true) }
+                            Press("Look for new versions: " + if (u.on) "on" else "off", { u.turn(!u.on) }, Modifier.remembered(page, "look"))
+                        }
+                        Dim(if (a.locked) "Alcova asks for your code whenever it is opened." else "A code of arrows or digits can keep children out. If you forget it, only clearing Alcova's data in this device's own settings helps.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Press(if (a.locked) "Change the code" else "Lock with a code", a::newCode, Modifier.remembered(page, "lock"))
+                            if (a.locked) Press("Remove the lock", a::unlock)
+                        }
+                        if (api.token != null) Press("Sign out", a::signOut, Modifier.remembered(page, "out"))
+                        Press("Another server", a::otherServer, Modifier.remembered(page, "server"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The themes of the web app. Each card wears its own colours, and OK puts them on everything. */
+@Composable private fun Looks(a: Alcova, page: Page) = Column {
+    Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Heading("Theme"); Dim(a.theme.hint, Modifier.weight(1f))
+        Press(if (a.light) "Light" else "Dark", { a.wear(l = !a.light) }, Modifier.remembered(page, "light").semantics { contentDescription = "Dark or light, now " + if (a.light) "light" else "dark" })
+    }
+    val list = rememberLazyListState((Theme.all.indexOf(a.theme) - 1).coerceAtLeast(0))
+    LazyRow(Modifier.testTag("themes"), list, contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        itemsIndexed(Theme.all, { _, t -> t.id }) { _, t ->
+            val c = if (a.light) t.light else t.dark
+            PictureCard(t.name, if (t == a.theme) "In use" else t.group, Modifier.width(132.dp).remembered(page, "theme-${t.id}"), 16f / 9, { a.wear(t) }) {
+                Column(Modifier.fillMaxSize().background(Color(c.bg)).padding(12.dp), Arrangement.SpaceBetween) {
+                    Box(Modifier.width(64.dp).height(8.dp).background(Color(c.text), CircleShape))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (x in listOf(c.accent, c.second, c.up)) Box(Modifier.size(20.dp).background(Color(x), CircleShape)) }
+                }
+            }
+        }
+    }
+}
+
+/** By kind, as in the web app. Whatever there is none of is left out. */
+@Composable private fun Found(a: Alcova, api: Api, page: Page, r: Results, open: (Card) -> Unit) = key(r) {
+    val h = r.hits; val scenes: (Int) -> String = { if (it == 1) "1 scene" else "%,d scenes".format(it) }
+    if (h.performers.isEmpty() && h.tags.isEmpty() && h.studios.isEmpty() && h.scenes.total == 0 && (r.moments?.total ?: 0) == 0) Dim("Nothing found for “${r.asked}”.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
+    LazyColumn(Modifier.testTag("found"), contentPadding = PaddingValues(top = 10.dp, bottom = Edge), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (h.performers.isNotEmpty()) item("performers") { Shelf("Performers") { itemsIndexed(h.performers, { _, p -> p.id }) { _, p ->
+            PictureCard(p.name, scenes(p.scenes), Modifier.width(120.dp).remembered(page, "p-${p.id}"), 2f / 3, { a.some(p.name, SceneQuery.with("performers", p.id)) }) { p.picture?.let { AsyncImage(api.picture(it, 480), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+        } } }
+        for ((name, field, list) in listOf(Triple("Tags", "tags", h.tags), Triple("Studios", "studio", h.studios))) if (list.isNotEmpty()) item(field) { Shelf(name) { itemsIndexed(list, { _, t -> t.id }) { _, t ->
+            Press("${t.name}  ·  %,d".format(t.scenes), { a.some(t.name, SceneQuery.with(field, t.id)) }, Modifier.remembered(page, "$field-${t.id}"))
+        } } }
+        if (h.scenes.total > 0) item("scenes") { Shelf("Scenes") {
+            itemsIndexed(h.scenes.items, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "s-${c.id}"), open) }
+            if (h.scenes.total > h.scenes.items.size) item("all") { Press("All %,d".format(h.scenes.total), { a.some("“${r.asked}”", SceneQuery(q = r.asked)) }, Modifier.padding(top = 48.dp).remembered(page, "all")) }
+        } }
+        val m = r.moments?.items.orEmpty()
+        if (m.isNotEmpty()) item("moments") { Shelf("Moments") { itemsIndexed(m, { _, x -> x.id }) { _, x ->
+            // Back goes to its scene, as that is where it is from.
+            PictureCard(x.title, "${time(x.seconds)}  ·  ${x.scene.title}", Modifier.width(210.dp).remembered(page, "m-${x.id}"), 16f / 9, { open(x.scene); a.go(Page.Play(x.scene.id, x.seconds)) }) { MomentPicture(api, x.id, null, 0f, cover = x.scene.cover) }
+        } } }
+    }
+}
+
+@Composable fun SomePage(a: Alcova, api: Api, page: Page.Some) = Column(Modifier.fillMaxSize().padding(top = 32.dp)) {
+    Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(page.title); page.list.total?.let { Dim(if (it == 1) "1 scene" else "%,d scenes".format(it)) } }
+    Grid(a, page.list, api, page, "some", "No scenes", { a.go(Page.Scene(it.asScene())) }, first = true)
+}
+
+@Composable private fun Home(a: Alcova, api: Api, page: Page, open: (Card) -> Unit) {
+  val list = rememberLazyListState(); val any = !a.unfinished.isNullOrEmpty()
+  // What comes in above would stay out of sight. Someone further down, or coming back to there, stays.
+  LaunchedEffect(any) { if (any && listOf("new-", "row-").none { page.focus?.startsWith(it) == true }) list.scrollToItem(0) }
+  LazyColumn(state = list, contentPadding = PaddingValues(bottom = Edge), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+    a.problem?.let { p -> item("problem") { Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$p.", color = Ink.bad); Press("Try again", a::refresh) } } }
+    val on = a.unfinished.orEmpty()
+    if (on.isNotEmpty()) item("on") { Shelf("Continue watching") { itemsIndexed(on, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "on-${c.id}"), open) } } }
+    val new = a.newest
+    if (new != null) item("new") { Shelf("Added last") {
+        items(minOf(new.total ?: 5, new.query.limit), { it }) { i -> LaunchedEffect(i, new[i] != null) { a.ahead(new, i + 4..i + 9) }; SceneCard(api, new[i], Modifier.width(248.dp).remembered(page, "new-$i"), open) }
+    } }
+    // The row is part of the key, as a scene can be in several.
+    for (r in a.rows) item("row-${r.id}") { Shelf(r.name) {
+        itemsIndexed(r.scenes, { _, c -> c.id }) { i, c -> LaunchedEffect(i) { a.ahead(i + 4..i + 9) { r.scenes.getOrNull(it) } }; SceneCard(api, c, Modifier.width(248.dp).remembered(page, "row-${r.id}-${c.id}"), open) }
+        if (r.total > r.scenes.size) item("all") { Press("All %,d".format(r.total), { a.all(r) }, Modifier.padding(top = 48.dp).remembered(page, "row-${r.id}-all")) }
+    } }
+    if (new?.total == 0) item("none") { Dim("No scenes yet. Add folders with videos in Alcova's settings, in a browser.", Modifier.padding(horizontal = Edge)) }
+  }
+}
+@Composable private fun Shelf(name: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Column {
+    Heading(name, Modifier.padding(start = Edge, bottom = 4.dp))
+    // Room above for a card that grows when it has the focus.
+    LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), content = content)
+}
+
+@Composable private fun Grid(a: Alcova, l: Listing, api: Api, page: Page, name: String, none: String, open: (Card) -> Unit, first: Boolean = false) = key(l) {
+    LaunchedEffect(l) { l.need(0) }
+    l.problem?.let { Row(Modifier.padding(horizontal = Edge, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", { l.need(0) }) } }
+    if (l.total == 0) Dim("$none.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
+    LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().testTag(name), contentPadding = PaddingValues(start = Edge, end = Edge, top = 12.dp, bottom = Edge), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        items(l.total ?: if (l.problem == null) 8 else 0, { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 12..i + 23) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i", first && i == 0), open) } }
+    }
+}

@@ -4379,6 +4379,170 @@
         }
       }
     },
+    "/api/v1/pairings": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Ask for a code to sign in with",
+        "description": "For a TV, where typing a password is no fun. Show the code, and ask `/pairings/claim` every few seconds whether someone confirmed it.",
+        "operationId": "pair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paired"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/pairings/claim": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Was the code confirmed?",
+        "description": "Answers `not_found` once the code is too old: ask for a new one.",
+        "operationId": "claim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Claimed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/pairings/{code}": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Which device shows this code?",
+        "operationId": "pairing",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "As shown on the device",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingDevice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pairings/{code}/confirm": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Sign in the device that shows this code, as me",
+        "operationId": "confirm",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "As shown on the device",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The device is signed in as soon as it asks"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/performers": {
       "get": {
         "tags": [
@@ -4461,6 +4625,92 @@
               }
             }
           },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/doubles": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Performers who are probably here twice",
+        "description": "By an entry at a database both are tied to, or by the full name and the day of birth. Nothing is changed.",
+        "operationId": "doubles",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doubles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/doubles/leave": {
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Say that two performers who look like one aren't",
+        "description": "Everyone's list goes without them.",
+        "operationId": "leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeavePerformers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
           "default": {
             "description": "It didn't work. `code` says why",
             "content": {
@@ -4580,6 +4830,47 @@
         "responses": {
           "204": {
             "description": "It stops in a moment"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/merge": {
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Make one performer of several who are the same person",
+        "description": "Scenes, tags, links, names, databases and what is empty in the one that stays come from the others, and each person\nkeeps their rating. It can be undone.",
+        "operationId": "merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergePerformers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformersMerged"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -6791,6 +7082,16 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "description": "Only this part of the exact frame, cut before it is made smaller: left, top, right and bottom from 0 to 1, with commas between",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "0.25,0.1,0.75,0.6"
           }
         ],
         "responses": {
@@ -7116,6 +7417,68 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/screens/{plugin}/{screen}/learn": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open",
+        "description": "It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or\nwhen the plugin is asked to stop.",
+        "operationId": "learn",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "screen",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearnOn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoesOn"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such page with an exam, or its plugin is off"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -7734,6 +8097,50 @@
         "responses": {
           "204": {
             "description": "Signed in. The session is a cookie"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/sessions/app": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Sign in an app",
+        "description": "For apps, which have no use for a cookie. `DELETE /sessions/current` signs it out.",
+        "operationId": "sign_in_app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInApp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -8819,6 +9226,96 @@
         }
       }
     },
+    "/api/v1/tag-examples/{id}": {
+      "delete": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Takes an example away from its tag. The scene and the file stay as they are",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Changes what is said about an example, or puts back one that was taken away in the last 30 days",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExampleEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags": {
       "get": {
         "tags": [
@@ -8832,6 +9329,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Tags"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Makes a tag that nothing has yet. It can be undone while nothing uses it",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagMade"
                 }
               }
             }
@@ -9209,6 +9744,159 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/examples": {
+      "get": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Pictures that show what a tag means, and ones that only look like it, as far as you can see them",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Adds a picture of your own to a tag, sent as the picture itself (JPEG, PNG, WebP or GIF, at most 30 MB). Everyone who sees the tag sees it",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "shows",
+            "in": "query",
+            "description": "Whether it shows the tag. If not, it only looks like it",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/*": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Adds the picture at a time in a scene to a tag. It is kept by itself, so it stays the same when the file is replaced",
+        "operationId": "add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewExample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
                 }
               }
             }
@@ -10871,6 +11559,36 @@
           ]
         }
       },
+      "AnswerRequests": {
+        "type": "object",
+        "description": "The requests of a plugin for what someone answered before.",
+        "required": [
+          "list",
+          "choices",
+          "save"
+        ],
+        "properties": {
+          "choices": {
+            "type": "string",
+            "description": "What can be said, for the names"
+          },
+          "list": {
+            "type": "string",
+            "description": "What was answered, some at a time"
+          },
+          "save": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Takes a change back"
+          }
+        },
+        "additionalProperties": false
+      },
       "Answered": {
         "type": "object",
         "required": [
@@ -10929,7 +11647,9 @@
               "filter",
               "choice",
               "pick",
-              "review"
+              "review",
+              "list",
+              "answers"
             ]
           },
           "more": {
@@ -11579,7 +12299,7 @@
           },
           "task": {
             "type": "string",
-            "description": "`moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is"
+            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is"
           }
         }
       },
@@ -12207,6 +12927,31 @@
           "then": "follow"
         }
       },
+      "Claim": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "From `POST /pairings`"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Claimed": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` while nobody has confirmed the code. Once it is here it isn't given again. Use it as the one from `/sessions/app`"
+          }
+        }
+      },
       "Clip": {
         "type": "object",
         "description": "A clip to play where the photo is.",
@@ -12499,6 +13244,36 @@
           "details": "In the order they were made",
           "name": "Harbour nights"
         }
+      },
+      "CompareRequests": {
+        "type": "object",
+        "description": "The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with.",
+        "required": [
+          "start",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Chooses the pictures, or gives the comparison that was begun"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ConfigFile": {
         "type": "object",
@@ -13111,6 +13886,154 @@
           }
         }
       },
+      "Double": {
+        "type": "object",
+        "required": [
+          "why",
+          "into",
+          "together",
+          "people"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The one to keep, if they are the same: the one in most scenes, then the one with the most filled in"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoublePerson"
+            },
+            "description": "Two, the one to keep first"
+          },
+          "together": {
+            "type": "integer",
+            "description": "Scenes you can see that have both, which speaks against it",
+            "minimum": 0
+          },
+          "why": {
+            "$ref": "#/components/schemas/DoubleWhy"
+          }
+        }
+      },
+      "DoubleEntry": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their page there"
+          }
+        }
+      },
+      "DoublePerson": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "scenes",
+          "services"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other names"
+          },
+          "birthdate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes with them that you can see",
+            "minimum": 0
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoubleEntry"
+            },
+            "description": "Databases they are tied to"
+          }
+        }
+      },
+      "DoubleWhy": {
+        "type": "string",
+        "enum": [
+          "entry",
+          "birthday",
+          "name"
+        ]
+      },
+      "Doubles": {
+        "type": "object",
+        "required": [
+          "pairs",
+          "total",
+          "left"
+        ],
+        "properties": {
+          "left": {
+            "type": "integer",
+            "description": "Pairs someone said to leave alone",
+            "minimum": 0
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Double"
+            },
+            "description": "The pairs asked for, the most certain first"
+          },
+          "total": {
+            "type": "integer",
+            "description": "All there are",
+            "minimum": 0
+          }
+        }
+      },
       "DryRun": {
         "type": "object",
         "description": "What sending would do now, without writing anything. The first `most` changes are checked with Stash.",
@@ -13306,6 +14229,96 @@
           "on": {
             "type": "boolean"
           }
+        }
+      },
+      "ExamRequests": {
+        "type": "object",
+        "description": "The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives.",
+        "required": [
+          "list",
+          "start",
+          "step",
+          "stop",
+          "draw",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "compare": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompareRequests",
+                "description": "For two things that look alike: people say which it is in pictures the plugin chose, to find out where it goes wrong"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draw": {
+            "type": "string",
+            "description": "Chooses the pictures of an exam"
+          },
+          "list": {
+            "type": "string",
+            "description": "Every time it learned, and every exam"
+          },
+          "next": {
+            "type": "string",
+            "description": "The next pictures of it"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Begins to learn"
+          },
+          "step": {
+            "type": "string",
+            "description": "Goes on for a moment"
+          },
+          "stop": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExampleEdit": {
+        "type": "object",
+        "properties": {
+          "gone": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`false` puts back one that was taken away"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty takes it away"
+          },
+          "shows": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "shows": false
         }
       },
       "Extra": {
@@ -14426,6 +15439,18 @@
           }
         }
       },
+      "GoesOn": {
+        "type": "object",
+        "required": [
+          "paused"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "Background work is paused, so it waits until that is over"
+          }
+        }
+      },
       "Group": {
         "type": "object",
         "required": [
@@ -15542,6 +16567,25 @@
           }
         }
       },
+      "LearnOn": {
+        "type": "object",
+        "description": "What to go on with",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "draw": {
+            "type": "boolean",
+            "description": "Go on choosing the pictures of its exam instead"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As the plugin gave it when it began"
+          }
+        },
+        "additionalProperties": false
+      },
       "Leave": {
         "type": "object",
         "required": [
@@ -15569,6 +16613,30 @@
           "clips": "make",
           "files": true
         }
+      },
+      "LeavePerformers": {
+        "type": "object",
+        "required": [
+          "leave"
+        ],
+        "properties": {
+          "leave": {
+            "type": "boolean",
+            "description": "False brings them back"
+          },
+          "performers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Two who aren't the same person. Without it all pairs that were left alone, to bring them back"
+          }
+        },
+        "additionalProperties": false
       },
       "Leaving": {
         "type": "object",
@@ -16440,6 +17508,35 @@
           ]
         }
       },
+      "MergePerformers": {
+        "type": "object",
+        "required": [
+          "into",
+          "performers"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The one that stays"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those that go into it, at most twenty"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "into": 2,
+          "performers": [
+            7
+          ]
+        }
+      },
       "MergeScenes": {
         "type": "object",
         "required": [
@@ -16927,6 +18024,17 @@
           "offers"
         ],
         "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenIcon",
+                "description": "None if the plugin named none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "example": "alike"
@@ -17059,6 +18167,39 @@
             "format": "int64",
             "description": "New scenes that still need something from a person"
           }
+        }
+      },
+      "NewExample": {
+        "type": "object",
+        "required": [
+          "scene",
+          "seconds"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line, such as what to look at"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "shows": {
+            "type": "boolean",
+            "description": "Whether it shows the tag. If not, it only looks like it"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scene": 1,
+          "seconds": 61.5
         }
       },
       "NewFiles": {
@@ -17243,6 +18384,21 @@
             ],
             "description": "Why looking up didn't work"
           }
+        }
+      },
+      "NewTag": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "name": "Beach"
         }
       },
       "NewWorker": {
@@ -17964,6 +19120,63 @@
           "share",
           "date"
         ]
+      },
+      "PairDevice": {
+        "type": "object",
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "What the device is called, for whoever confirms it",
+            "example": "Living room TV"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Paired": {
+        "type": "object",
+        "required": [
+          "code",
+          "link",
+          "secret",
+          "expires_in"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Show this, and where to type it: Settings, Account, Sign in a device",
+            "example": "CDF347"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the code stops working",
+            "minimum": 0
+          },
+          "link": {
+            "type": "string",
+            "description": "The same as a link, to draw as a QR code. It goes after the server's address",
+            "example": "/#/settings/account/pair/CDF347"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Keep this to yourself: it gets the token"
+          }
+        }
+      },
+      "PairingDevice": {
+        "type": "object",
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "example": "Living room TV"
+          }
+        }
       },
       "Part": {
         "type": "object",
@@ -18911,6 +20124,19 @@
           }
         }
       },
+      "PerformersMerged": {
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`"
+          }
+        }
+      },
       "Permissions": {
         "type": "object",
         "description": "What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics\ncard need the operating system's confinement, which worker plugins don't have yet.",
@@ -19571,6 +20797,77 @@
           }
         }
       },
+      "PluginApart": {
+        "type": "object",
+        "description": "Which of a list can't be so at the same time, so that a yes to one is a no to the other.",
+        "required": [
+          "ask",
+          "field"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request, with `request`, the id, the version and `with`, the ids of all it can't be together with",
+            "example": "keep-apart"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each has those ids. The plugin sees to it that both say so",
+            "example": "apart"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginAway": {
+        "type": "object",
+        "description": "How one is put away without losing what was said of it.",
+        "required": [
+          "ask",
+          "field"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request, with `request`, the id, the version and `field` as yes or no",
+            "example": "retire-class"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each says that it is away. The list also gives those when it gets this as yes",
+            "example": "retired"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginJoin": {
+        "type": "object",
+        "description": "How two become one. Each request gets the ids as `from` and `into`, and with a version `fromRevision` and `intoRevision`.",
+        "required": [
+          "preview",
+          "ask"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "Does it, also with `request`, and gives a `receipt`",
+            "example": "join-classes"
+          },
+          "preview": {
+            "type": "string",
+            "description": "Says what would happen: how many answers are `moved`, and on how many pictures the two `disagree`",
+            "example": "preview-join"
+          },
+          "undo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Takes it back, with `request` and `receipt`",
+            "example": "undo"
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginList": {
         "type": "object",
         "description": "Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name.",
@@ -19581,15 +20878,77 @@
           "name"
         ],
         "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has its description",
+            "example": "about"
+          },
+          "alone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag",
+            "example": "alone"
+          },
+          "apart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginApart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ask": {
             "type": "string",
             "description": "The plugin's request, asked with `{}`",
             "example": "classes"
           },
+          "away": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginAway"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has how much was said of it, as numbers by word",
+            "example": "counts"
+          },
+          "edit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request that changes the name and the description, with `request`, the id, both of them and the version",
+            "example": "save-class"
+          },
           "id": {
             "type": "string",
             "description": "What to keep of each",
             "example": "class"
+          },
+          "join": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginJoin"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "link": {
             "type": [
@@ -19604,6 +20963,21 @@
             "description": "The list in the answer",
             "example": "classes"
           },
+          "mark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request that says whether one of `marks` is so, with `request`, the id and the field of the mark",
+            "example": "mark-class"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMark"
+            },
+            "description": "What can be said of each with a yes or a no, at most 4"
+          },
           "name": {
             "type": "string",
             "description": "What to show of each",
@@ -19617,6 +20991,14 @@
             "description": "The request that adds one, with `request` and what it is called under `name`",
             "example": "save-class"
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has a few words about it, to show beside its name",
+            "example": "note"
+          },
           "parents": {
             "type": [
               "string",
@@ -19625,6 +21007,14 @@
             "description": "Where each says what it is under, by id",
             "example": "parents"
           },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each has its version, which goes with every change to it",
+            "example": "revision"
+          },
           "tag": {
             "type": [
               "string",
@@ -19632,6 +21022,26 @@
             ],
             "description": "Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this",
             "example": "tag"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginMark": {
+        "type": "object",
+        "required": [
+          "field",
+          "name"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Where each says whether it is so",
+            "example": "detail"
+          },
+          "name": {
+            "type": "string",
+            "description": "The switch's name",
+            "example": "A detail of something else"
           }
         },
         "additionalProperties": false
@@ -20210,6 +21620,83 @@
           }
         }
       },
+      "ReviewAgainst": {
+        "type": "object",
+        "description": "A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be\ntogether with, shows what came once, and ends.",
+        "required": [
+          "by",
+          "is",
+          "ask",
+          "list",
+          "id",
+          "name",
+          "field",
+          "parents",
+          "tag",
+          "draw",
+          "send",
+          "tags"
+        ],
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The request for the list, asked with `{}`",
+            "example": "classes"
+          },
+          "by": {
+            "type": "string",
+            "description": "What of `next_with` it goes with",
+            "example": "order"
+          },
+          "draw": {
+            "type": "string",
+            "description": "The request that chooses the pictures, once",
+            "example": "draw-round"
+          },
+          "field": {
+            "type": "string",
+            "description": "Where each has the ids of those it can't be together with",
+            "example": "apart"
+          },
+          "id": {
+            "type": "string",
+            "example": "class"
+          },
+          "is": {
+            "type": "string",
+            "description": "And at which value",
+            "example": "round"
+          },
+          "list": {
+            "type": "string",
+            "example": "classes"
+          },
+          "name": {
+            "type": "string",
+            "example": "name"
+          },
+          "parents": {
+            "type": "string",
+            "description": "Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others",
+            "example": "parents"
+          },
+          "send": {
+            "type": "string",
+            "description": "Where it takes the other one",
+            "example": "against"
+          },
+          "tag": {
+            "type": "string",
+            "example": "tag"
+          },
+          "tags": {
+            "type": "string",
+            "description": "Where it takes the two tags",
+            "example": "tags"
+          }
+        },
+        "additionalProperties": false
+      },
       "ReviewRequests": {
         "type": "object",
         "description": "The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives.",
@@ -20227,6 +21714,13 @@
             "type": "string",
             "description": "What to show, a few at a time"
           },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Puts a part of what is shown on a button of what is likely"
+          },
           "save": {
             "type": "string"
           },
@@ -20242,6 +21736,70 @@
               "string",
               "null"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReviewStart": {
+        "type": "object",
+        "description": "How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers.",
+        "required": [
+          "mode",
+          "names",
+          "first"
+        ],
+        "properties": {
+          "first": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ways from before anything was learned. After a yes the client asks again, and what waited goes when there is better",
+            "example": [
+              "tags"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "description": "Where `next` says how it found what it gives",
+            "example": "mode"
+          },
+          "names": {
+            "type": "object",
+            "description": "What to call each way",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "example": {
+              "alike": "Similar pictures",
+              "tags": "Tagged scenes"
+            }
+          },
+          "say": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to do, shown until something was learned",
+            "example": "Find one clear example"
+          },
+          "soon": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ways that say something better comes in a moment"
+          },
+          "tags": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where `next` takes the ids of tags to look under first, and says which it used. Left out it chooses itself, and `[]` is none",
+            "example": "tags"
           }
         },
         "additionalProperties": false
@@ -21427,6 +22985,28 @@
           "admin"
         ]
       },
+      "ScreenAction": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenIcon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "More"
+          }
+        }
+      },
       "ScreenBlock": {
         "oneOf": [
           {
@@ -21641,6 +23221,171 @@
           },
           {
             "type": "object",
+            "description": "All that the plugin lists, to look through, and one of them to change once its id is in `values` under `value`",
+            "required": [
+              "id",
+              "title",
+              "value",
+              "from",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "list"
+                ]
+              },
+              "from": {
+                "$ref": "#/components/schemas/PluginList"
+              },
+              "id": {
+                "type": "string"
+              },
+              "now": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "opens": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScreenOpens"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Learning from the answers about one thing, and an exam on what was learned. The client asks the plugin itself",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/ExamRequests"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "exam"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called",
+                "example": "class"
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Nothing was chosen yet"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with `list` and `start`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "What someone answered before about one thing, as pictures. The client asks the plugin itself",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "at",
+              "says",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/AnswerRequests"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the answer to `list` has them",
+                "example": "ratings"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "answers"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called",
+                "example": "class"
+              },
+              "order": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScreenOrder"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "says": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The words to look at, one at a time",
+                "example": [
+                  "yes",
+                  "no"
+                ]
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Nothing was chosen yet, so there is nothing to show"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with every request but `undo`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`",
             "required": [
               "id",
@@ -21652,6 +23397,17 @@
               "block"
             ],
             "properties": {
+              "against": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewAgainst",
+                    "description": "With what is chosen now it is one short round, and `next` isn't asked"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "ask": {
                 "$ref": "#/components/schemas/ReviewRequests"
               },
@@ -21673,6 +23429,24 @@
                 "type": "object",
                 "description": "Goes with `next` only. Another value means other pictures"
               },
+              "start": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewStart"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tally": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where `choices`, `save`, `skip` and `undo` say how far it is",
+                "example": "tally"
+              },
               "waits": {
                 "type": "boolean",
                 "description": "Something has to be chosen above first"
@@ -21691,6 +23465,26 @@
           }
         ],
         "description": "One part of a page. `id` is for `press` and `more`"
+      },
+      "ScreenIcon": {
+        "type": "string",
+        "description": "A picture a page or an action goes with, for each client to draw in its own way",
+        "enum": [
+          "alike",
+          "label",
+          "history",
+          "heart",
+          "moment",
+          "scene",
+          "person",
+          "tag",
+          "studio",
+          "collection",
+          "search",
+          "chart",
+          "plus",
+          "minus"
+        ]
       },
       "ScreenMore": {
         "type": "object",
@@ -21734,6 +23528,59 @@
             "type": "string",
             "description": "The value to set, to a list with one time",
             "example": "like"
+          }
+        }
+      },
+      "ScreenOpens": {
+        "type": "object",
+        "description": "Another page of the same plugin, opened with one thing of a list chosen.",
+        "required": [
+          "name",
+          "screen",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Train it"
+          },
+          "screen": {
+            "type": "string",
+            "description": "The page's id",
+            "example": "train"
+          },
+          "value": {
+            "type": "string",
+            "description": "Its value to set",
+            "example": "class"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScreenOrder": {
+        "type": "object",
+        "description": "The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order`",
+        "required": [
+          "value",
+          "of",
+          "now",
+          "order"
+        ],
+        "properties": {
+          "now": {
+            "type": "string"
+          },
+          "of": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "order": {
+            "type": "object"
+          },
+          "value": {
+            "type": "string"
           }
         }
       },
@@ -21809,9 +23656,9 @@
           "actions": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ScreenAction"
             },
-            "description": "What else can be done with each, by name. Its place in this list is the `action` of a press"
+            "description": "What else can be done with each. Its place in this list is the `action` of a press"
           },
           "id": {
             "type": "string"
@@ -22397,6 +24244,29 @@
           "password"
         ],
         "properties": {
+          "name": {
+            "type": "string",
+            "example": "Alex"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SignInApp": {
+        "type": "object",
+        "required": [
+          "name",
+          "password",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "What the device is called in the list of signed-in devices",
+            "example": "Alcova on Pixel 8"
+          },
           "name": {
             "type": "string",
             "example": "Alex"
@@ -24065,6 +25935,69 @@
           ]
         }
       },
+      "TagExample": {
+        "type": "object",
+        "required": [
+          "id",
+          "picture",
+          "shows"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "picture": {
+            "type": "string",
+            "description": "For `/pictures/{hash}`"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene it is from. None for a picture that was given"
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "shows": {
+            "type": "boolean",
+            "description": "Whether it shows the tag. If not, it only looks like it"
+          }
+        }
+      },
+      "TagExamples": {
+        "type": "object",
+        "required": [
+          "examples",
+          "most"
+        ],
+        "properties": {
+          "examples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagExample"
+            }
+          },
+          "most": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many a tag can have"
+          }
+        }
+      },
       "TagLookUp": {
         "type": "object",
         "properties": {
@@ -24077,6 +26010,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "TagMade": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TagsChanged"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
       },
       "TagMatch": {
         "allOf": [
@@ -24353,6 +26305,18 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "Token": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Send it as `Authorization: Bearer als_…`. It works until the device is signed out, or isn't used for 90 days"
           }
         }
       },
@@ -25764,7 +27728,7 @@
       "key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An API key"
+        "description": "An API key, or the token of an app that signed in"
       },
       "session": {
         "type": "apiKey",

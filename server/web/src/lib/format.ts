@@ -28,6 +28,12 @@ export function ago(at: number, now = Date.now() / 1000): string {
   const s = Math.max(0, now - at), say = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'} ago`
   return s < 60 ? 'just now' : s < 3600 ? say(Math.floor(s / 60), 'minute') : s < 86400 ? say(Math.floor(s / 3600), 'hour') : say(Math.floor(s / 86400), 'day')
 }
+/** How the length of a match compares with one's own file, if both are known. A few seconds apart is still the same video, as it is for the server. */
+export function lengths(ours: number | null | undefined, theirs: number | null | undefined): { fits: boolean; says: string } | null {
+  if (!ours || !theirs) return null
+  const d = Math.abs(ours - theirs), n = Math.round(d < 90 ? d : d / 60)
+  return d <= 5 ? { fits: true, says: d < 1 ? 'Same length' : 'About the same length' } : { fits: false, says: `${num(n)} ${d < 90 ? 'seconds' : 'minutes'} ${theirs < ours ? 'shorter' : 'longer'}` }
+}
 export const lines = (h: number | null | undefined) => (h == null ? null : h >= 2000 ? '4K' : `${h}p`)
 export const together = (a: string[]) => (a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1))
 export function bytes(n: number): string {

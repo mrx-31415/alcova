@@ -18,7 +18,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list)).routes(routes!(one, edit, remove)).routes(routes!(look_up_tag)).routes(routes!(merge)).routes(routes!(merge_many)).routes(routes!(change_many)).routes(routes!(tidy)).routes(routes!(link))
+    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(one, edit, remove)).routes(routes!(look_up_tag)).routes(routes!(merge)).routes(routes!(merge_many)).routes(routes!(change_many)).routes(routes!(tidy)).routes(routes!(link))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -63,6 +63,17 @@ fn cards(a: &App, c: &Connection, who: &Who) -> Result<Tags> {
 
 /// The permission of a plugin to ask for the tags, as the person it answers, and the question itself.
 pub const READ: &str = "tags";
+/// A new tag. Its id was never that of another one, also not of one that is gone: plugins keep things by it, and undoing brings a tag back with its own.
+pub fn insert(c: &Connection, name: &str) -> Result<i64> {
+    let id: i64 = c.prepare_cached("SELECT 1+max(ifnull((SELECT max(id) FROM tags),0),ifnull((SELECT max(item) FROM changes WHERE kind='tag' AND field='gone'),0))")?.query_row([], |r| r.get(0))?;
+    c.prepare_cached("INSERT INTO tags(id,name,created_at,updated_at) VALUES(?1,?2,?3,?3)")?.execute(params![id, name, crate::db::now()])?;
+    Ok(id)
+}
+/// What each tag that is gone was merged into. What was undone since doesn't count.
+fn merged(c: &Connection) -> Result<HashMap<i64, i64>> {
+    Ok(c.prepare_cached("SELECT x.item,x.after->>'into' FROM changes x JOIN runs r ON r.id=x.run_id WHERE x.kind='tag' AND x.field='gone' AND r.undone_at IS NULL AND NOT EXISTS(SELECT 1 FROM tags WHERE id=x.item) ORDER BY x.run_id")?
+        .query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().filter_map(|(a, b)| Some((a, b?))).collect())
+}
 pub const TREE: &str = "tags.tree";
 /// The tags this person can see and what each is right under. The mark changes when any of it does.
 pub fn tree(a: &App, who: &Who) -> Result<Value> {
@@ -71,12 +82,20 @@ pub fn tree(a: &App, who: &Who) -> Result<Value> {
         let r = rows(c)?;
         let all = a.index.tags(c, &who.viewer);
         let seen: HashSet<i64> = all.iter().map(|t| t.0).collect();
-        let mut l: Vec<(i64, String, Vec<i64>)> = all.into_iter().map(|t| { let mut p: Vec<i64> = r.parents.get(&t.0).into_iter().flatten().copied().filter(|p| seen.contains(p)).collect(); p.sort_unstable(); (t.0, t.1, p) }).collect();
+        // Merged more than once: under the one that is left.
+        let into = merged(c)?;
+        let mut was: HashMap<i64, Vec<i64>> = HashMap::new();
+        for from in into.keys() {
+            let (mut at, mut steps) = (*from, 0);
+            while let Some(n) = into.get(&at).filter(|_| steps < into.len()) { at = *n; steps += 1; }
+            was.entry(at).or_default().push(*from);
+        }
+        let mut l: Vec<(i64, String, Vec<i64>, Vec<i64>)> = all.into_iter().map(|t| { let mut p: Vec<i64> = r.parents.get(&t.0).into_iter().flatten().copied().filter(|p| seen.contains(p)).collect(); p.sort_unstable(); let mut w = was.remove(&t.0).unwrap_or_default(); w.sort_unstable(); (t.0, t.1, p, w) }).collect();
         l.sort_unstable_by_key(|t| t.0);
         Ok(l)
     })?;
     let mark: String = Sha256::digest(serde_json::to_vec(&tags)?).iter().take(8).map(|b| format!("{b:02x}")).collect();
-    Ok(json!({"mark": mark, "tags": tags.into_iter().map(|(id, name, parents)| json!({"id": id, "name": name, "parents": parents})).collect::<Vec<_>>()}))
+    Ok(json!({"mark": mark, "tags": tags.into_iter().map(|(id, name, parents, was)| { let mut t = json!({"id": id, "name": name, "parents": parents}); if !was.is_empty() { t["was"] = json!(was); } t }).collect::<Vec<_>>()}))
 }
 
 /// Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most
@@ -202,6 +221,29 @@ fn edit_one(r: &Run, id: i64, b: TagEdit) -> Result<()> {
     let _ = under;
     Ok(())
 }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"name": "Beach"}))]
+pub struct NewTag { pub name: String }
+#[derive(Serialize, ToSchema)]
+pub struct TagMade { pub id: i64, #[serde(flatten)] pub changed: TagsChanged }
+/// Makes a tag that nothing has yet. It can be undone while nothing uses it
+#[utoipa::path(post, path = "/tags", tag = "Tags", request_body = NewTag, responses((status = 200, body = TagMade)))]
+async fn add(State(a): S, who: Who, Json(b): Json<NewTag>) -> R<Json<TagMade>> {
+    who.must_edit()?;
+    // They only know of tags that scenes in their libraries have, so it would be gone for them at once.
+    if who.viewer.libraries.is_some() { return Err(Problem::forbidden("Someone who sees every library has to make a tag that no scene has yet")); }
+    blocking(move || {
+        let mut id = 0;
+        let run = run_of(&a, &who, "New tag", |r| {
+            if b.name.trim().is_empty() || b.name.trim().chars().count() > 200 { return Err(bad("name", "A name, of at most 200 characters").into()); }
+            if r.c.prepare_cached("SELECT 1 FROM tags WHERE name=?1 COLLATE NOCASE")?.exists([b.name.trim()])? { return Err(bad("name", "There is a tag of this name already").into()); }
+            id = crate::edit::by_name(r, "tags", &b.name)?;
+            Ok(())
+        })?;
+        Ok(Json(TagMade { id, changed: TagsChanged { run, tags: a.db.read(|c| cards(&a, c, &who))? } }))
+    }).await
+}
 /// Changes a tag: its name, other names, description, category and place in the tree. It can be undone
 #[utoipa::path(patch, path = "/tags/{id}", tag = "Tags", params(("id" = i64, Path)), request_body = TagEdit, responses((status = 200, body = TagsChanged)))]
 async fn edit(State(a): S, who: Who, Path(id): Path<i64>, Json(mut b): Json<TagEdit>) -> R<Json<TagsChanged>> {
@@ -271,6 +313,7 @@ struct Gone {
     name: String, sort_name: Option<String>, details: Option<String>, picture: Option<String>, category_id: Option<i64>, category_at: Option<i64>, created_at: i64, updated_at: i64,
     aliases: Vec<String>, parents: Vec<i64>, children: Vec<i64>, scenes: Vec<i64>, performers: Vec<i64>, marker_tags: Vec<i64>, markers: Vec<i64>, external: Vec<(String, String)>,
     /** Merged into it */ into: Option<i64>, /** What the one it went into got from it, and didn't have */ got_scenes: Vec<i64>, got_performers: Vec<i64>, got_marker_tags: Vec<i64>, got_children: Vec<i64>, got_parents: Vec<i64>,
+    /** Its examples, whole: they go with it, or to the one it went into */ #[serde(default)] examples: Vec<crate::merge::Row>,
     /** What people picked between it and another tag */ #[serde(default)] picks: Vec<crate::picks::Was>,
 }
 fn ids(c: &Connection, sql: &str, id: i64) -> Result<Vec<i64>> { Ok(c.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) }
@@ -287,9 +330,13 @@ fn take(r: &Run, id: i64, into: Option<i64>) -> Result<String> {
     g.marker_tags = ids(c, "SELECT marker_id FROM marker_tags WHERE tag_id=?1", id)?;
     g.markers = ids(c, "SELECT id FROM markers WHERE tag_id=?1", id)?;
     g.external = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='tag' AND item=?1")?.query_map([id], |x| Ok((x.get(0)?, x.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    g.examples = crate::merge::rows(c, "SELECT * FROM tag_examples WHERE tag_id=?1", id)?;
     g.picks = crate::picks::tag_goes(c, id, into)?;
     if let Some(t) = into {
         g.into = Some(t);
+        // A picture both have stays as the one that stays has it.
+        c.execute("DELETE FROM tag_examples WHERE tag_id=?2 AND gone_at IS NOT NULL AND picture IN (SELECT picture FROM tag_examples WHERE tag_id=?1 AND gone_at IS NULL)", [id, t])?;
+        c.execute("UPDATE OR IGNORE tag_examples SET tag_id=?2 WHERE tag_id=?1", [id, t])?;
         let have = |sql: &str| -> Result<HashSet<i64>> { Ok(ids(c, sql, t)?.into_iter().collect()) };
         let (s, p, m) = (have("SELECT scene_id FROM scene_tags WHERE tag_id=?1")?, have("SELECT performer_id FROM performer_tags WHERE tag_id=?1")?, have("SELECT marker_id FROM marker_tags WHERE tag_id=?1")?);
         let (ch, pa) = (have("SELECT child_id FROM tag_parents WHERE parent_id=?1")?, have("SELECT parent_id FROM tag_parents WHERE child_id=?1")?);
@@ -345,6 +392,10 @@ pub fn restore(c: &Connection, run: i64, id: i64, before: &str) -> Result<()> {
         for x in &g.got_children { c.execute("DELETE FROM tag_parents WHERE parent_id=?1 AND child_id=?2", [t, *x])?; }
         for x in &g.got_parents { c.execute("DELETE FROM tag_parents WHERE parent_id=?1 AND child_id=?2", [*x, t])?; }
         for (s, x) in &g.external { c.execute("DELETE FROM external_ids WHERE kind='tag' AND item=?1 AND service=?2 AND id=?3", params![t, s, x])?; }
+    }
+    for e in &g.examples {
+        c.execute("DELETE FROM tag_examples WHERE id=?1 AND tag_id IS ?2", params![e["id"].as_i64(), g.into])?;
+        crate::merge::insert(c, "tag_examples", e)?;
     }
     crate::picks::tag_back(c, id, g.into, &g.picks)?;
     for s in &g.scenes { crate::scenes::words_changed(c, *s)?; }

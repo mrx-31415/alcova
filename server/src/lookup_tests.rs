@@ -225,6 +225,13 @@ async fn a_person_decides_what_is_unclear() {
     let whom = |p: &crate::services::PersonFound, leave: &[Gender]| t.a.db.read(|c| lookup::whom(c, &t.at, p, leave)).unwrap();
     use lookup::Whom::*;
     assert_eq!((whom(&found("p4", "Someone", "FEMALE"), &[]), whom(&found("p9", "Cleo", "FEMALE"), &[])), (Here(2), New), "a namesake who is tied to another record is someone else");
+    // A service can have one person twice: with the same day of birth too, someone says whether it is them.
+    let born = |id: &str, name: &str, day: &str| crate::services::PersonFound { birthdate: Some(day.into()), ..found(id, name, "FEMALE") };
+    t.sql("UPDATE performers SET birthdate='1990-05-10' WHERE id=2");
+    assert_eq!((whom(&born("p9", "Cleo", "1990-05-10"), &[]), whom(&born("p9", "Cleo", "1990"), &[]), whom(&born("p9", "Cleo", "1991-05-10"), &[]), whom(&born("p9", "Cleo Fern", "1990-05-10"), &[])), (Unclear(vec![2]), New, New, New));
+    t.sql("INSERT INTO aliases VALUES('performer',2,'Cleo Fern')");
+    assert_eq!(whom(&born("p9", "Cleo Fern", "1990-05-10"), &[]), New, "a sister whose name is another name of someone here");
+    t.sql("DELETE FROM aliases WHERE item=2 AND alias='Cleo Fern'");
     let men = [Gender::Male, Gender::NonBinary];
     assert_eq!((whom(&found("m", "Some Man", "MALE"), &men), whom(&found("m", "Some One", "NON_BINARY"), &men), whom(&found("m", "Some Man", "MALE"), &[]), whom(&found("a", "Ada Birch", "FEMALE"), &[Gender::Female]), whom(&found("p4", "Someone", "FEMALE"), &[Gender::Female])), (Left, Left, New, Left, Left), "also someone who is here already");
 
@@ -346,6 +353,24 @@ async fn several_services_in_the_order_given() {
     // A new key goes last.
     t.ok("DELETE", &format!("/services?endpoint={}", t.at), json!(null)).await; t.key().await;
     assert_eq!(t.ok("GET", "/services", json!(null)).await[1]["endpoint"], json!(t.at));
+}
+
+/// A run over many scenes has nobody to ask, so someone with the same name and day of birth is the one who is here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_makes_nobody_twice() {
+    let t = setup().await;
+    t.key().await;
+    t.sql("DELETE FROM new_scenes");
+    t.ok("POST", "/services/link", json!({"endpoint": t.at})).await;
+    t.finish().await;
+    let (people, in_it) = (t.n("SELECT count(*) FROM performers"), t.n("SELECT count(*) FROM scene_performers WHERE scene_id=1"));
+    assert!(in_it > 1);
+    // The same scene and people, all under other ids at the same service.
+    t.told.lock().unwrap().other = true;
+    t.sql("DELETE FROM scene_performers WHERE scene_id=1; DELETE FROM external_ids WHERE kind='scene'");
+    t.ok("POST", "/services/link", json!({"endpoint": t.at})).await;
+    t.finish().await;
+    assert_eq!((t.n("SELECT count(*) FROM performers"), t.n("SELECT count(*) FROM scene_performers WHERE scene_id=1"), t.n("SELECT count(*) FROM external_ids WHERE kind='performer' AND id='b-p1'")), (people, in_it, 1));
 }
 
 #[tokio::test(flavor = "multi_thread")]

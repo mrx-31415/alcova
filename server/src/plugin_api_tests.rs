@@ -52,7 +52,7 @@ fn plays_a_plugin() {
 
 fn put(a: &App, id: &str, name: &str, text: &str) { let d = a.data.join("plugins").join(id); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join(name), text).unwrap(); }
 pub(crate) fn played(a: &App) {
-    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\", \"vision.answers\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
+    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\", \"vision.answers\", \"scene.groups\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
     let out = json!({"type": "object", "properties": {"said": {"type": "string"}, "one": {"type": "integer", "format": "scene"}, "scenes": {"type": "array", "items": {"type": "integer", "format": "scene"}}}});
     let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}, "of": {"type": "string"}, "with": {"type": "object", "additionalProperties": true}}});
     put(a, "played", "api.json", &json!({
@@ -177,7 +177,7 @@ fn requests_that_make_no_sense_are_refused_with_a_reason() {
         (with(json!({"type": "array"})), "doesn't say of what"), (with(json!({"type": "integer", "format": "performer"})), "format doesn't make sense"), (with(json!({"type": "object", "required": ["a"]})), "required doesn't make sense"), (with(json!(5)), "must be an object")] {
         let e = read(v.clone()).unwrap_err(); assert!(e.contains(why), "{v}: {e}");
     }
-    let mut deep = json!({"type": "string"}); for _ in 0..9 { deep = json!({"type": "array", "items": deep}); }
+    let mut deep = json!({"type": "string"}); for _ in 0..13 { deep = json!({"type": "array", "items": deep}); }
     assert!(read(with(deep)).unwrap_err().contains("too deep"));
     assert!(read(with(json!({"type": ["string", "null"], "maxLength": 5, "enum": ["a", null], "description": "V", "example": "a"}))).is_ok());
 }
@@ -249,12 +249,53 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     let all = asks(&two, "visual.sample", json!({"profile": p, "exclude": [1, 2], "limit": 100, "views": 2})).await;
     assert_eq!(scenes(&all), (3..=20).filter(|s| s % 5 != 0).collect::<Vec<_>>());
     assert_eq!((scenes(&asks(&one, "visual.sample", json!({"profile": p, "limit": 100})).await).len(), asks(&one, "visual.sample", json!({"profile": p, "limit": 3})).await["scenes"].as_array().unwrap().len()), (20, 3));
+    // Only those that fit, and it says so. Nobody learns of a hidden scene that way.
+    let few = json!({"field": "tags", "op": "any", "value": [4, 11], "children": true});
+    let of = async |c: &Client<'_>| { let mut l: Vec<i64> = c.ask("POST", "/scenes/query", Some(json!({"filter": few, "limit": 100}))).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); l.sort(); l };
+    for c in [&one, &two] { let s = asks(c, "visual.sample", json!({"profile": p, "filter": few, "limit": 100})).await; assert_eq!((scenes(&s), &s["filtered"]), (of(c).await, &json!(true))); }
+    assert!(all.get("filtered").is_none());
     let frames = all["scenes"][0]["frames"].as_array().unwrap(); assert!(frames.len() == 2 && frames[0]["seconds"].as_f64() < frames[1]["seconds"].as_f64());
     // A frame it was shown is found again at its own second. One nearby says how far off it is.
     let (scene, at) = (all["scenes"][0]["scene"].as_i64().unwrap(), frames[0]["seconds"].as_f64().unwrap());
     let near = asks(&two, "visual.at", json!({"profile": p, "times": [{"scene": scene, "at": at}, {"scene": scene, "at": at + 0.2}, {"scene": 5, "at": at}, {"scene": 999, "at": 1}]})).await["frames"].clone();
     assert!(near[0]["id"] == frames[0]["id"] && near[0]["seconds"] == at && near[1]["seconds"] == at && near[0]["vector"].as_str().unwrap().len() > 8, "{near}");
     assert_eq!((&near[2], &near[3]), (&Value::Null, &Value::Null));
+    // An exact second is made when it is first asked for, and is there from then on. A hidden scene has none.
+    use base64::Engine;
+    let name = |s: i64| -> String { a.db.read(|c| Ok(c.query_row("SELECT f.name FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [s], |r| r.get(0))?)).unwrap() };
+    let want = json!({"profile": p, "times": [{"scene": scene, "at": 3.25}, {"scene": 5, "at": 3.25}, {"scene": scene, "at": 91}, {"scene": 999, "at": 1}]});
+    assert_eq!(asks(&two, "visual.now", json!({})).await["exact"], 0);
+    // Only looking makes none, and doesn't bring back what was stopped.
+    let look = json!({"profile": p, "make": false, "times": want["times"]});
+    let waiting = || a.db.read(|c| Ok(c.query_row("SELECT (SELECT count(*) FROM jobs)+(SELECT count(*) FROM visual_points)", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let before = waiting();
+    assert_eq!(asks(&two, "visual.exact", look.clone()).await, json!({"offered": true, "pending": 0, "frames": [null, null, null, null]}));
+    assert_eq!(waiting(), before);
+    for _ in 0..2 { assert_eq!(asks(&two, "visual.exact", want.clone()).await, json!({"offered": true, "pending": 2, "frames": [{"pending": true}, null, {"pending": true}, null]})); }
+    // Its job may go while it waits, as when a run is stopped, and asking again brings it back.
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap();
+    let before = waiting(); asks(&two, "visual.exact", look.clone()).await; assert_eq!(waiting(), before);
+    asks(&two, "visual.exact", want.clone()).await;
+    crate::plugin_tests::run(&a);
+    let made = asks(&two, "visual.exact", want.clone()).await;
+    let made_as = |s: i64, us: u32| base64::engine::general_purpose::STANDARD.encode(crate::visual_tests::vector(&name(s), us));
+    assert_eq!(made, json!({"offered": true, "pending": 0, "frames": [{"seconds": 3.0, "vector": made_as(scene, 3_250_000)}, null, {"problem": "no_frame"}, null]}));
+    assert_eq!(asks(&two, "visual.exact", look).await, made, "what is there is given all the same");
+    assert_eq!((asks(&two, "visual.now", json!({})).await["exact"].clone(), asks(&one, "visual.exact", want).await["frames"][1].clone()), (json!(1), json!({"pending": true})));
+    // More than one job takes. Then another file is there, so they are made again.
+    let many = json!({"profile": p, "times": (0..280).map(|i| json!({"scene": scene, "at": i as f64 / 4.0 + 0.1})).collect::<Vec<_>>()});
+    assert_eq!(asks(&two, "visual.exact", many.clone()).await["pending"], 280);
+    // The Work page counts them apart from going through videos.
+    assert_eq!(one.ask("GET", "/jobs", None).await.json()["waiting"][0]["by"]["task"], "exact-moments");
+    crate::plugin_tests::run(&a);
+    assert_eq!(asks(&two, "visual.exact", many).await["pending"], 0);
+    let few = json!({"profile": p, "times": [{"scene": scene, "at": 3.25}]});
+    a.db.write(|c| Ok(c.execute("UPDATE files SET mtime_ns=mtime_ns+1 WHERE id=(SELECT file_id FROM scenes WHERE id=?1)", [scene])?)).unwrap();
+    assert_eq!(asks(&two, "visual.exact", few.clone()).await["pending"], 1); crate::plugin_tests::run(&a);
+    assert_eq!(asks(&two, "visual.exact", few).await["frames"][0]["seconds"], 3.0);
+    assert!(asks(&two, "visual.exact", json!({"profile": p, "times": (0..100).map(|i| json!({"scene": 3, "at": i})).collect::<Vec<_>>()})).await["message"].is_string());
+    assert_eq!(asks(&two, "visual.exact", json!({"profile": 999, "times": [{"scene": scene, "at": 1}]})).await, json!({"offered": false, "pending": 0, "frames": [null]}));
+    a.db.write(|c| Ok(c.execute("UPDATE files SET mtime_ns=mtime_ns-1 WHERE id=(SELECT file_id FROM scenes WHERE id=?1)", [scene])?)).unwrap();
     // A search is the same as by the person themselves.
     let q = json!({"profile": p, "queries": [{"name": "a", "frame": frames[0]["id"]}], "limit": 50});
     assert_eq!(asks(&two, "visual.search", q.clone()).await, two.ask("POST", "/visual/search", Some(q)).await.json());
@@ -264,8 +305,19 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     assert_eq!(said(&two, json!({"do": "learn"})).await.1, "yes");
     let mut late = Value::Null;
     for _ in 0..50 { late = serde_json::from_str(said(&two, json!({"do": "told"})).await.1.as_str().unwrap()).unwrap(); if !late.is_null() { break } tokio::time::sleep(Duration::from_millis(20)).await; }
-    assert_eq!(late["output"], theirs);
+    assert_eq!(late["output"], { let mut t = theirs.clone(); t["exact"] = late["output"]["exact"].clone(); t });
     let r = said(&one, json!({"do": "other"})).await.1; assert!(r.as_str().unwrap().contains("too_late"), "{r}");
+    // Scenes by studio family, checked with plain SQL: those this person sees, each once, and no names.
+    for (c, person) in [(&one, 1), (&two, 2)] {
+        let g = asks(c, "scene.groups", json!({})).await;
+        let mut got: Vec<(i64, Option<i64>)> = g["groups"].as_array().unwrap().iter().flat_map(|x| x["scenes"].as_array().unwrap().iter().map(|s| (s.as_i64().unwrap(), x["group"].as_i64()))).chain(g["without"].as_array().unwrap().iter().map(|s| (s.as_i64().unwrap(), None))).collect();
+        got.sort_unstable();
+        let who = a.db.read(|c| crate::auth::person(c, person, auth::Scope::Read, None)).unwrap().unwrap();
+        let mut want: Vec<(i64, Option<i64>)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,coalesce(p.id,t.id) FROM scenes s LEFT JOIN studios t ON t.id=s.studio_id LEFT JOIN studios p ON p.id=t.parent_id ORDER BY s.id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+        want.retain(|x| a.index.can_see(&who.viewer, x.0));
+        assert!(got == want && !g["groups"].as_array().unwrap().is_empty(), "{g}");
+    }
+    assert_eq!(asks(&one, "scene.groups", json!({"names": true})).await["code"], "invalid");
     // The tags as this person sees them: no more than on their own page, and with a mark that follows changes.
     let (tags, theirs) = (asks(&one, "tags.tree", json!({})).await, asks(&two, "tags.tree", json!({})).await);
     for (c, t) in [(&one, &tags), (&two, &theirs)] {
@@ -278,6 +330,15 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     a.db.write(|c| Ok(c.execute("DELETE FROM tag_parents", []).and_then(|_| c.execute("INSERT INTO tag_parents(parent_id,child_id) VALUES(?1,?2)", [x, y]))?)).unwrap();
     let after = asks(&one, "tags.tree", json!({})).await;
     assert!(after["tags"][1]["parents"] == json!([x]) && after["mark"] != tags["mark"], "{after}");
+    // What was merged into a tag is said with it, also through another one, until that is undone. Its id is nobody else's meanwhile.
+    let last = one.ask("POST", "/tags", Some(json!({"name": "Made last"}))).await.json()["id"].as_i64().unwrap();
+    one.ask("POST", "/tags/merge", Some(json!({"into": x, "tags": [last]}))).await;
+    let run = one.ask("POST", "/tags/merge", Some(json!({"into": y, "tags": [x]}))).await.json()["run"].clone();
+    let was = async |id: i64| { let t = asks(&one, "tags.tree", json!({})).await; t["tags"].as_array().unwrap().iter().find(|t| t["id"] == id).map(|t| t["was"].clone()) };
+    assert_eq!((was(y).await, was(x).await), (Some(json!([x, last])), None));
+    assert!(one.ask("POST", "/tags", Some(json!({"name": "Made after"}))).await.json()["id"].as_i64().unwrap() > last);
+    one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await;
+    assert_eq!((was(y).await, was(x).await), (Some(Value::Null), Some(json!([last]))));
     // Without the permission it is off until someone allows it again.
     a.db.write(|c| Ok(c.execute("UPDATE plugins SET granted=json_set(granted,'$.reads',json('[]')) WHERE id='played'", [])?)).unwrap();
     assert_eq!(said(&one, json!({"do": "ask", "of": "visual.now", "with": {}})).await.0, 404);
