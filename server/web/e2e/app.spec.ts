@@ -1189,6 +1189,18 @@ test('scene autoplay is remembered and a denied attempt leaves Play usable', asy
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.5)
 })
 
+test('a favourite shows at once, a slow server is waited for, and one that says no is told', async ({ page }) => {
+  await open(page); await page.locator('#main .card a.cover, #main .card .cover').first().click()
+  const heart = page.getByRole('button', { name: 'Favourite' }), note = page.locator('.saving'); await expect(heart).toBeVisible()
+  const was = await heart.getAttribute('aria-pressed'), other = String(was !== 'true'); let let_go = () => {}
+  await page.route('**/api/v1/me/favorites/**', async r => { await new Promise<void>(done => (let_go = done)); await r.fulfill({ status: 204 }) })
+  await heart.click(); await expect(heart).toHaveAttribute('aria-pressed', other); await expect(note).toHaveText('Saving…')
+  let_go(); await expect(note).toBeHidden(); await expect(heart).toHaveAttribute('aria-pressed', other)
+  await page.unroute('**/api/v1/me/favorites/**'); await page.route('**/api/v1/me/favorites/**', r => r.fulfill({ status: 409, json: { error: { code: 'no', message: 'Made-up reason', field: null } } }))
+  await heart.click(); await expect(note).toContainText('Your favourite couldn’t be saved. Made-up reason'); await expect(heart).toHaveAttribute('aria-pressed', other)
+  await note.getByRole('button', { name: 'Close' }).click(); await expect(note).toBeHidden()
+})
+
 test('ratings and favourites are kept', async ({ page }, info) => {
   const id = 40 + info.parallelIndex
   await open(page, '/'); await page.goto(`/#/scene/${id}`)

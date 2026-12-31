@@ -12,6 +12,7 @@
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
   import { api, only, poster, type Schemas } from './lib/api'
+  import { keep } from './lib/saving.svelte'
   import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
   import { ask } from './lib/pages'
@@ -156,8 +157,8 @@
   const can = $derived(app.offers('player')), alike = $derived(can.length > 1 ? 'More to do' : can[0]?.name)
   const frame = (t: number) => { const i = Math.min(80, Math.floor((81 * t) / (s?.duration || 1))); return `background:url(${s?.sprites}) ${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%/900% 900%` }
 
-  async function rate(r: number | null) { if (!s) return; const old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
-  async function like() { if (!s) return; const on = (s.my.favorite = !s.my.favorite); try { await (on ? api.put(`/me/favorites/scene/${s.id}`) : api.delete(`/me/favorites/scene/${s.id}`)) } catch { s.my.favorite = !on } }
+  function rate(r: number | null) { if (!s) return; const it = s, was = it.my.rating, at = `/me/ratings/scene/${it.id}`; it.my.rating = r; keep({ key: at, name: 'Your rating', was, now: r, send: v => (v ? api.put(at, { rating: v }) : api.delete(at)), back: v => (it.my.rating = v) }) }
+  function like() { if (!s) return; const it = s, was = it.my.favorite, at = `/me/favorites/scene/${it.id}`; it.my.favorite = !was; keep({ key: at, name: 'Your favourite', was, now: !was, send: v => (v ? api.put(at) : api.delete(at)), back: v => (it.my.favorite = v) }) }
   // Groups of one or two would each take a line, so they share the last one.
   const KINDS: Record<string, string> = { PEOPLE: 'People', SCENE: 'Scene', ACTION: 'Action' }, ORDER = ['People', 'Scene', 'Action', 'Other']
   const groups = $derived.by(() => {

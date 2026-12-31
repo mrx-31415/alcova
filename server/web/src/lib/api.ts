@@ -5,7 +5,7 @@ export class Problem extends Error {
   constructor(public status: number, public code: string, message: string, public field: string | null) { super(message) }
 }
 /** Called when the server no longer knows who this is. */
-export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {}, /** Called as a change is sent, with its answer to come. */ changing: (_answer: Promise<unknown>) => {} }
+export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {}, /** Called as a change is sent, with its answer to come. */ changing: (_answer: Promise<unknown>, _path: string) => {} }
 // Questions with a body, such as a search, a lookup or only counting, change nothing.
 const changes = (method: string, path: string, body?: unknown) => method !== 'GET' && !(body as { count?: unknown } | undefined)?.count && !/\/(query|facets|filter-lists|names|search|look-up|pairs\/(from|show)|(scenes|moments)\/folders)$/.test(path)
 /** While help shows an example on a page, nothing is sent that changes anything, whatever is pressed. */
@@ -14,7 +14,7 @@ const looks = (method: string, path: string) => method === 'GET' || method === '
 function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   if (only.looking && !looks(method, path)) return Promise.reject(new Problem(0, 'example', 'This is only an example', null))
   const answer = send<T>(method, path, body, keepalive)
-  if (changes(method, path, body)) on.changing(answer)
+  if (changes(method, path, body)) on.changing(answer, path)
   return answer
 }
 /** How many questions wait for their answer. */

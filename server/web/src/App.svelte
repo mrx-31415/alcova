@@ -42,6 +42,7 @@
   import Logo from './Logo.svelte'
   import Panel from './Panel.svelte'
   import Scene from './Scene.svelte'
+  import Saving from './Saving.svelte'
   import Scenes from './Scenes.svelte'
   import Setup from './Setup.svelte'
   import ReviewTour from './ReviewTour.svelte'
@@ -172,6 +173,7 @@
   </nav>
   {#if app.finding}<Find />{/if}
   <OfferMenu />
+  <Saving />
   <div id="menu" popover onbeforetoggle={place}>
     <section class="browse" class:narrow2={!!lister} aria-label="Browse"><h2>Browse</h2><div>
       {#if !lister}<a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>{/if}

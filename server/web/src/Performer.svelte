@@ -7,6 +7,7 @@
   import PerformerEditor from './PerformerEditor.svelte'
   import Rating from './Rating.svelte'
   import { api, type Schemas } from './lib/api'
+  import { keep } from './lib/saving.svelte'
   import { day, num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { steady } from './lib/steady'
@@ -50,17 +51,17 @@
     o.observe(end); return () => o.disconnect()
   })
   const again = async () => { p = await api.get<Schemas['Performer']>('/performers/' + id) }
-  async function rate(r: number | null) {
+  function rate(r: number | null) {
     if (!p) return
-    const old = p.my.rating
-    p.my.rating = r
-    try { await (r ? api.put(`/me/ratings/performer/${p.id}`, { rating: r }) : api.delete(`/me/ratings/performer/${p.id}`)) } catch { p.my.rating = old }
+    const it = p, was = it.my.rating, at = `/me/ratings/performer/${it.id}`
+    it.my.rating = r
+    keep({ key: at, name: 'Your rating', was, now: r, send: v => (v ? api.put(at, { rating: v }) : api.delete(at)), back: v => (it.my.rating = v) })
   }
-  async function like() {
+  function like() {
     if (!p) return
-    const on = !p.my.favorite
-    p.my.favorite = on
-    try { await (on ? api.put(`/me/favorites/performer/${p.id}`, {}) : api.delete(`/me/favorites/performer/${p.id}`)) } catch { p.my.favorite = !on }
+    const it = p, was = it.my.favorite, at = `/me/favorites/performer/${it.id}`
+    it.my.favorite = !was
+    keep({ key: at, name: 'Your favourite', was, now: !was, send: v => (v ? api.put(at, {}) : api.delete(at)), back: v => (it.my.favorite = v) })
   }
   /** Natural or Fake, as the databases say it; they also say NA for men. */
   const kind = (t: string | null | undefined) => (t && t.toUpperCase() !== 'NA' ? t[0].toUpperCase() + t.slice(1).toLowerCase() : null)
