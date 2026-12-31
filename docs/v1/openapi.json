@@ -4200,6 +4200,170 @@
         }
       }
     },
+    "/api/v1/pairings": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Ask for a code to sign in with",
+        "description": "For a TV, where typing a password is no fun. Show the code, and ask `/pairings/claim` every few seconds whether someone confirmed it.",
+        "operationId": "pair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paired"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/pairings/claim": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Was the code confirmed?",
+        "description": "Answers `not_found` once the code is too old: ask for a new one.",
+        "operationId": "claim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Claimed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/pairings/{code}": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Which device shows this code?",
+        "operationId": "pairing",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "As shown on the device",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingDevice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pairings/{code}/confirm": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Sign in the device that shows this code, as me",
+        "operationId": "confirm",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "As shown on the device",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The device is signed in as soon as it asks"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/performers": {
       "get": {
         "tags": [
@@ -7754,6 +7918,50 @@
         "responses": {
           "204": {
             "description": "Signed in. The session is a cookie"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/sessions/app": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Sign in an app",
+        "description": "For apps, which have no use for a cookie. `DELETE /sessions/current` signs it out.",
+        "operationId": "sign_in_app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInApp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -12538,6 +12746,31 @@
         "example": {
           "every_minutes": 60,
           "then": "follow"
+        }
+      },
+      "Claim": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "From `POST /pairings`"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Claimed": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` while nobody has confirmed the code. Once it is here it isn't given again. Use it as the one from `/sessions/app`"
+          }
         }
       },
       "Clip": {
@@ -18599,6 +18832,63 @@
           "date"
         ]
       },
+      "PairDevice": {
+        "type": "object",
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "What the device is called, for whoever confirms it",
+            "example": "Living room TV"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Paired": {
+        "type": "object",
+        "required": [
+          "code",
+          "link",
+          "secret",
+          "expires_in"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Show this, and where to type it: Settings, Account, Sign in a device",
+            "example": "CDF347"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the code stops working",
+            "minimum": 0
+          },
+          "link": {
+            "type": "string",
+            "description": "The same as a link, to draw as a QR code. It goes after the server's address",
+            "example": "/#/settings/account/pair/CDF347"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Keep this to yourself: it gets the token"
+          }
+        }
+      },
+      "PairingDevice": {
+        "type": "object",
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "example": "Living room TV"
+          }
+        }
+      },
       "Part": {
         "type": "object",
         "required": [
@@ -23646,6 +23936,29 @@
         },
         "additionalProperties": false
       },
+      "SignInApp": {
+        "type": "object",
+        "required": [
+          "name",
+          "password",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "What the device is called in the list of signed-in devices",
+            "example": "Alcova on Pixel 8"
+          },
+          "name": {
+            "type": "string",
+            "example": "Alex"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Slow": {
         "type": "object",
         "required": [
@@ -25677,6 +25990,18 @@
           }
         }
       },
+      "Token": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Send it as `Authorization: Bearer als_…`. It works until the device is signed out, or isn't used for 90 days"
+          }
+        }
+      },
       "Took": {
         "type": "object",
         "description": "Times in milliseconds. The median and `p95_ms` are of the last 1,000.",
@@ -27085,7 +27410,7 @@
       "key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An API key"
+        "description": "An API key, or the token of an app that signed in"
       },
       "session": {
         "type": "apiKey",

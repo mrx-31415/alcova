@@ -10,10 +10,10 @@ request can be tried on your own library. What is below and not in there is stil
 See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic query and saved-filter parity.
 
 ## Rules for every request
-- **Who:** a session cookie, or `Authorization: Bearer` with an API key or a plugin's key. When sign-in is
+- **Who:** a session cookie, or `Authorization: Bearer` with an API key, an app's token or a plugin's key. When sign-in is
   off, a request without either is the one person there is. Keys are never accepted in an address.
 - **Other websites are refused:** a change needs a matching `Origin`, or none together with a key, and the
-  `Host` must be one the server knows.
+  `Host` must be one the server knows. An app has no `Origin`, so it may leave it out when it signs in.
 - **What they can't see doesn't exist:** it gives 404, never 403, and no count includes it.
 - **Errors** look the same everywhere: `{"error": {"code": "not_found", "message": "…", "field": null}}`.
   Codes are stable. Messages are for people.
@@ -27,7 +27,9 @@ See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic qu
 | `GET /me` | Who am I, what may I do, my settings. The first request of every client |
 | `PATCH /me` | Own name, password, settings |
 | `POST /sessions`, `DELETE /sessions/{id}` | Sign in, sign out; `GET` lists my devices |
-| `POST /pairings`, `POST /pairings/{code}/confirm` | A TV asks for a code, a phone confirms it |
+| `POST /sessions/app` | Sign in an app: name, password and what the device is called. The answer has a token instead of a cookie |
+| `POST /pairings`, `POST /pairings/{code}/confirm` | A TV asks for a code, a phone confirms it. `GET /pairings/{code}` says which device it is |
+| `POST /pairings/claim` | The TV asks every few seconds whether it was confirmed, and gets its token once. A code works for ten minutes |
 | `/me/keys` | My API keys. The key itself is in the answer once |
 | `/people`, `/libraries` | Administrators only: people, folders, and who sees what |
 

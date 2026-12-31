@@ -17,6 +17,7 @@
   import Storage from './Storage.svelte'
   import Work from './Work.svelte'
   import SharedThemes from './SharedThemes.svelte'
+  import SignInDevice from './SignInDevice.svelte'
   import ThemeEditor from './ThemeEditor.svelte'
   import Plugins from './Plugins.svelte'
   import Tabs from './Tabs.svelte'
@@ -128,7 +129,7 @@
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { password: fresh, old_password: old || null }); old = fresh = ''; if (app.me) app.me.has_password = true }, 'Password saved. Your other devices have to sign in again') }}><div class="set1 tall" id="s-password"><div><h3>{app.me?.has_password ? 'Change password' : 'Choose a password'}</h3></div>
         {#if app.me?.has_password}<label class="fld"><input type="password" placeholder="Old password" aria-label="Old password" autocomplete="current-password" bind:value={old} required /></label>{/if}
         <label class="fld"><input type="password" placeholder="New password" aria-label="New password" autocomplete="new-password" bind:value={fresh} required minlength="8" /></label><button class="do add">Save password</button></div></form>
-      <br /><div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div></div>
+      <br /><div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div><SignInDevice done={read} /></div>
       {#if app.status?.sign_in}<br /><button class="do danger" id="s-sign-out" onclick={leave}>Sign out</button>{/if}
     {:else if here === 'help'}<h2>Help</h2>
       <div class="sets"><div class="set1" id="s-tour"><div><h3>Quick tour</h3><p>Shows where things are, in less than a minute.</p></div><button class="do" onclick={() => startLook()}>Start the tour</button></div></div>

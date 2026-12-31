@@ -1331,6 +1331,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a code to sign in with
+         * @description For a TV, where typing a password is no fun. Show the code, and ask `/pairings/claim` every few seconds whether someone confirmed it.
+         */
+        post: operations["pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pairings/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Was the code confirmed?
+         * @description Answers `not_found` once the code is too old: ask for a new one.
+         */
+        post: operations["claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pairings/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which device shows this code? */
+        get: operations["pairing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pairings/{code}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in the device that shows this code, as me */
+        post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/performers": {
         parameters: {
             query?: never;
@@ -2487,6 +2561,26 @@ export interface paths {
         put?: never;
         /** Sign in */
         post: operations["sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in an app
+         * @description For apps, which have no use for a cookie. `DELETE /sessions/current` signs it out.
+         */
+        post: operations["sign_in_app"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4187,6 +4281,14 @@ export interface components {
              */
             every_minutes?: number | null;
             then: components["schemas"]["Then"];
+        };
+        Claim: {
+            /** @description From `POST /pairings` */
+            secret: string;
+        };
+        Claimed: {
+            /** @description `null` while nobody has confirmed the code. Once it is here it isn't given again. Use it as the one from `/sessions/app` */
+            token?: string | null;
         };
         /** @description A clip to play where the photo is. */
         Clip: {
@@ -6427,6 +6529,36 @@ export interface components {
          * @enum {string}
          */
         PageUnit: "count" | "share" | "date";
+        PairDevice: {
+            /**
+             * @description What the device is called, for whoever confirms it
+             * @example Living room TV
+             */
+            device: string;
+        };
+        Paired: {
+            /**
+             * @description Show this, and where to type it: Settings, Account, Sign in a device
+             * @example CDF347
+             */
+            code: string;
+            /**
+             * Format: int64
+             * @description Seconds until the code stops working
+             */
+            expires_in: number;
+            /**
+             * @description The same as a link, to draw as a QR code. It goes after the server's address
+             * @example /#/settings/account/pair/CDF347
+             */
+            link: string;
+            /** @description Keep this to yourself: it gets the token */
+            secret: string;
+        };
+        PairingDevice: {
+            /** @example Living room TV */
+            device: string;
+        };
         Part: {
             name: string;
             note?: string | null;
@@ -8254,6 +8386,16 @@ export interface components {
             name: string;
             password: string;
         };
+        SignInApp: {
+            /**
+             * @description What the device is called in the list of signed-in devices
+             * @example Alcova on Pixel 8
+             */
+            device: string;
+            /** @example Alex */
+            name: string;
+            password: string;
+        };
         Slow: {
             /**
              * Format: int64
@@ -8952,6 +9094,10 @@ export interface components {
             /** Format: int64 */
             until: number;
             version: string;
+        };
+        Token: {
+            /** @description Send it as `Authorization: Bearer als_…`. It works until the device is signed out, or isn't used for 90 days */
+            token: string;
         };
         /** @description Times in milliseconds. The median and `p95_ms` are of the last 1,000. */
         Took: {
@@ -12593,6 +12739,131 @@ export interface operations {
             };
         };
     };
+    pair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairDevice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paired"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Claim"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claimed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description As shown on the device */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingDevice"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description As shown on the device */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device is signed in as soon as it asks */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: {
@@ -15241,6 +15512,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    sign_in_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInApp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
