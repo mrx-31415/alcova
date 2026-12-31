@@ -55,6 +55,7 @@ import androidx.tv.material3.Text
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Moment
 import io.github.mrx31415.alcova.core.Scene
+import io.github.mrx31415.alcova.core.SceneTime
 import io.github.mrx31415.alcova.core.Track
 import io.github.mrx31415.alcova.core.Tracks
 import io.github.mrx31415.alcova.core.step
@@ -83,7 +84,9 @@ import kotlinx.coroutines.flow.first
     /** What a plugin saw, and which row and stretch of it is chosen while it is shown. */
     val tracks = rememberTracks(a, api, v.id, false); val rows = remember(tracks) { tracks?.seen.orEmpty() }
     var lane by remember { mutableStateOf<Int?>(null) }; var block by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { me.requestFocus() }
+    LaunchedEffect(page.returning) { me.requestFocus() }
+    val menus = LocalMenus.current
+    fun more() { offered(a, "player", "${scene?.title ?: ""}  ·  ${time(v.at)}") { SceneTime.of(v.id, v.at) }?.let { v.player.pause(); menus.open = it } }
     LaunchedEffect(touched, playing) { shown = true; if (playing) { delay(3500); shown = false } }
 
     fun row(i: Int) { lane = i; block = rows[i].at(position) }
@@ -108,7 +111,7 @@ import kotlinx.coroutines.flow.first
                 else -> if (first) { v.go(moments[p].seconds); pick = null }
             }
         }) else when (e.key) {
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.MediaPlayPause -> ({ if (first) v.toggle() })
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.MediaPlayPause -> ({ if (first) v.toggle() else if (e.nativeKeyEvent.repeatCount == 1 && e.key in OK) more() })
             Key.MediaPlay -> ({ v.player.play() }); Key.MediaPause -> ({ v.player.pause() }); Key.MediaStop -> leave
             Key.DirectionLeft -> ({ v.move(-far) }); Key.DirectionRight -> ({ v.move(far) })
             Key.MediaRewind -> ({ v.move(-30.0) }); Key.MediaFastForward -> ({ v.move(30.0) })
@@ -121,11 +124,11 @@ import kotlinx.coroutines.flow.first
         act != null
     }.focusable().testTag("player")) {
         AndroidView({ SurfaceView(it).also(v.player::setVideoSurfaceView) }, Modifier.align(Alignment.Center).aspectRatio(v.ratio, v.ratio < 16f / 9))
-        if (shown || v.aim != null || v.problem != null || pick != null || lane != null) Controls(api, scene, moments, pick, tracks, rows, lane, block, v.at, length, playing, v.busy, v.problem, sheet.takeIf { v.jumping })
+        if (shown || v.aim != null || v.problem != null || pick != null || lane != null) Controls(api, scene, moments, pick, tracks, rows, lane, block, v.at, length, playing, v.busy, v.problem, sheet.takeIf { v.jumping }, holding(a.me, "player"))
     }
 }
 
-@Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, tracks: Tracks?, rows: List<Track>, lane: Int?, block: Int, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
+@Composable private fun Controls(api: Api, s: Scene?, moments: List<Moment>, pick: Int?, tracks: Tracks?, rows: List<Track>, lane: Int?, block: Int, at: Double, length: Double, playing: Boolean, busy: Boolean, problem: String?, sheet: ImageBitmap?, hold: String?) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x99000000), .3f to Color.Transparent, .6f to Color.Transparent, 1f to Color(0xcc000000)))) {
     Text(s?.title ?: "", Modifier.padding(Edge), color = Color.White, style = Tight, fontSize = 30.sp, maxLines = 1)
     val word = problem?.let { "$it. Press OK to try again" } ?: if (busy) "Loading…" else if (!playing && lane == null) "Paused" else null
     if (word != null) Text(word, Modifier.align(Alignment.Center).clip(Round).background(Color(0xb3000000)).padding(horizontal = 22.dp, vertical = 12.dp), color = if (problem != null) Ink.playBad else Color.White, fontSize = 18.sp)
@@ -170,7 +173,7 @@ import kotlinx.coroutines.flow.first
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("${time(at)} / ${time(length)}", Modifier.testTag("time"), color = Color.White, fontSize = 16.sp)
             s?.moments?.filter { it.seconds <= at + .5 }?.maxByOrNull { it.seconds }?.let { Text(it.title, color = Ink.playMoment, fontSize = 16.sp) }
-            val hint = if (pick != null || lane != null) "OK goes there" else listOfNotNull("↑ Moments".takeIf { moments.isNotEmpty() }, "↓ What happens".takeIf { rows.isNotEmpty() }).joinToString("   ")
+            val hint = if (pick != null || lane != null) "OK goes there" else listOfNotNull("↑ Moments".takeIf { moments.isNotEmpty() }, "↓ What happens".takeIf { rows.isNotEmpty() }, hold).joinToString("   ")
             if (hint.isNotEmpty()) Text(hint, color = Color(0xffc8d3ea), fontSize = 14.sp)
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
 import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.MyPage
+import io.github.mrx31415.alcova.core.MyScreen
 import io.github.mrx31415.alcova.core.Problem
 import io.github.mrx31415.alcova.core.Row as Rowed
 import io.github.mrx31415.alcova.core.Scene
@@ -51,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -89,6 +92,8 @@ sealed class Page {
     var focus: String? = null
     /** What had it when the page was left, until that has it again. Meanwhile the focus lands on whatever is there first. */
     var wanted by mutableStateOf<String?>(null)
+    /** Goes up when what was over the page is gone, and what had the focus takes it again. */
+    var returning by mutableIntStateOf(0)
     /** Something on it has the focus. */
     var held = false
     class Main : Page()
@@ -100,6 +105,8 @@ sealed class Page {
     class Seen(val scene: Full) : Page()
     /** A page a plugin made. */
     class Made(val of: MyPage) : Page()
+    /** A page of a plugin where someone chooses. */
+    class Screen(val now: Screening) : Page()
     /** Where it is changes while it plays, so it goes on there after the lock. */
     class Play(val id: Long, var at: Double) : Page()
 }
@@ -121,7 +128,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     /** The plugin that looks for moments, if one is on. */
     val seeker: Maker? get() = me?.madeBy?.firstOrNull { it.kind == "moments" }
     val canEdit get() = me?.canEdit == true
-    val tabs get() = Tab.entries.filter { it != Tab.Plugins || me?.pages?.isNotEmpty() == true }
+    val tabs get() = Tab.entries.filter { it != Tab.Plugins || me?.let { m -> m.pages.isNotEmpty() || m.screens.isNotEmpty() } == true }
     var typed by mutableStateOf("")
     var wrongSearch by mutableStateOf<String?>(null); private set
     private var opening: Job? = null
@@ -179,7 +186,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try { val on: List<Card> = api.get("/me/continue?limit=20"); unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
-        newest?.again(); for (p in pages) if (p is Page.Some) p.list.again()
+        newest?.again(); for (p in pages) { if (p is Page.Some) p.list.again(); if (p is Page.Screen) p.now.again() }
         update.look()
         // Asked again each time, as plugins come and go.
         viewModelScope.launch { try { val now: Me = api.get("/me"); me = now; if (tab !in tabs) tab = Tab.Home; later { keep.remember("me", now) } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
@@ -234,6 +241,11 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     fun person(id: Long, name: String) {
         val api = (door as? Door.In)?.api ?: return
         go(Page.Some(name, Listing(viewModelScope, SceneQuery.with("performers", id)) { api.post("/scenes/query", it) }.also { it.need(0) }, id))
+    }
+    /** A plugin's page, with what was chosen for it already. */
+    fun screen(of: MyScreen, values: JsonObject = JsonObject(emptyMap())) {
+        val api = (door as? Door.In)?.api ?: return
+        go(Page.Screen(Screening(viewModelScope, api, of, values)))
     }
     /** The scenes with something a plugin named, or the scene itself. */
     fun open(t: Thing) { t.field?.let { if (it == "performers") person(t.id, t.name) else some(t.name, SceneQuery.with(it, t.id)) } ?: if (t.kind == "scene") go(Page.Scene(Full(t.id, t.name))) else Unit }

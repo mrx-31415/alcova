@@ -82,7 +82,7 @@ A plugin that also does other work has its `command` and the rest as before. The
     "lately": {"ask": "scenes", "sort": "my.last_played", "desc": true, "where": {"field": "my.last_played", "op": "gt", "value": {"days_ago": 3650}}}
   },
   "start": [
-    {"block": "text", "text": "Open a scene and press “More like this” near its title, where the video shows what you look for. These are the ones you watched last."},
+    {"block": "text", "text": "Choose “More like this” in a scene, where the video shows what you look for. These are the ones you watched last."},
     {"block": "scenes", "of": "@lately"}
   ],
   "controls": [

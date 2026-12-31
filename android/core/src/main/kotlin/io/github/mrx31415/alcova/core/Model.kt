@@ -17,7 +17,10 @@ import kotlinx.serialization.json.putJsonArray
 @Serializable data class Claimed(val token: String? = null)
 /** A plugin that is on, and what it makes: moments, recommendations and so on. */
 @Serializable data class Maker(val kind: String, val plugin: String, val name: String)
-@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList(), val pages: List<MyPage> = emptyList())
+@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList(), val pages: List<MyPage> = emptyList(), val screens: List<MyScreen> = emptyList()) {
+    /** What plugins offer to do with something in this place: player or moment. */
+    fun offers(place: String) = screens.flatMap { s -> s.offers.filter { place in it.places }.map { s to it } }
+}
 
 @Serializable data class Ref(val id: Long, val name: String)
 @Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0)
@@ -48,10 +51,10 @@ import kotlinx.serialization.json.putJsonArray
 @Serializable data class Hit(val id: Long, val name: String, val scenes: Int = 0, val picture: String? = null)
 @Serializable data class Hits(val performers: List<Hit> = emptyList(), val tags: List<Hit> = emptyList(), val studios: List<Hit> = emptyList(), val scenes: Page)
 @Serializable data class MomentQuery(val q: String, val limit: Int)
-@Serializable data class MomentCard(val id: Long, val seconds: Double, val title: String, val scene: Card)
+@Serializable data class MomentCard(val id: Long, val seconds: Double, val title: String, val scene: Card, @SerialName("end_seconds") val end: Double? = null)
 @Serializable data class MomentPage(val items: List<MomentCard>, val total: Int)
 
-@Serializable data class Moment(val id: Long, val seconds: Double, val title: String)
+@Serializable data class Moment(val id: Long, val seconds: Double, val title: String, @SerialName("end_seconds") val end: Double? = null)
 @Serializable data class Cast(val id: Long, val name: String, val picture: String? = null, /** When it was made */ val age: Int? = null)
 @Serializable data class Rated(val rating: Int)
 private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

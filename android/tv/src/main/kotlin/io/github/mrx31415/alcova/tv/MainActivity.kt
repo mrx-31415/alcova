@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,7 +39,8 @@ class MainActivity : ComponentActivity() {
         val alcova = alcova
         setContent {
             Look(alcova) {
-                Box(Modifier.fillMaxSize()) { App(alcova); alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } } }
+                val menus = remember { Menus() }
+                CompositionLocalProvider(LocalMenus provides menus) { Box(Modifier.fillMaxSize()) { App(alcova); MenuOver(menus, alcova.pages.last()); alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } } } }
             }
             // The list of apps used last shows a picture of each.
             LaunchedEffect(alcova.locked) { getSystemService(ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(alcova.locked) } }
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
                         is Page.Main -> MainPage(a, d.api, p)
                         is Page.Scene -> ScenePage(a, d.api, p)
                         is Page.Some -> SomePage(a, d.api, p)
+                        is Page.Screen -> ScreenPage(a, d.api, p)
                         is Page.Made -> MadePage(a, d.api, p)
                         is Page.Seen -> SeenPage(a, d.api, p)
                         is Page.Play -> PlayPage(a, d.api, p, { a.asking == null }) { a.back() }

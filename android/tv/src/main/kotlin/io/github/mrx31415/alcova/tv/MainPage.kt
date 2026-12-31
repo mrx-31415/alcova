@@ -64,8 +64,8 @@ import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
 import io.github.mrx31415.alcova.core.Listing
 import io.github.mrx31415.alcova.core.Lock
-import io.github.mrx31415.alcova.core.MyPage
 import io.github.mrx31415.alcova.core.SceneQuery
+import io.github.mrx31415.alcova.core.SceneTime
 import io.github.mrx31415.alcova.core.Theme
 import io.github.mrx31415.alcova.core.asScene
 import io.github.mrx31415.alcova.core.can
@@ -120,10 +120,11 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
                     a.wrongSearch?.let { Text("$it.", Modifier.padding(horizontal = Edge, vertical = 8.dp), color = Ink.bad) }
                     a.found?.let { Found(a, api, page, it, open) }
                 }
-                // Each plugin's pages. Those one works with, not only reads, are still for the browser.
+                // Each plugin's pages: those to read, and those where one chooses.
                 Tab.Plugins -> LazyColumn(Modifier.testTag("plugins"), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val name = { p: MyPage -> a.me?.madeBy?.firstOrNull { it.plugin == p.plugin }?.name ?: p.plugin }
-                    itemsIndexed(a.me?.pages.orEmpty(), { _, p -> "${p.plugin}/${p.id}" }) { _, p -> Wide({ a.go(Page.Made(p)) }, Modifier.remembered(page, "page-${p.plugin}-${p.id}")) { Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(p.name); Dim(name(p)) } } }
+                    val name = { plugin: String -> a.me?.madeBy?.firstOrNull { it.plugin == plugin }?.name ?: plugin }
+                    itemsIndexed(a.me?.pages.orEmpty(), { _, p -> "${p.plugin}/${p.id}" }) { _, p -> Wide({ a.go(Page.Made(p)) }, Modifier.remembered(page, "page-${p.plugin}-${p.id}")) { Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(p.name); Dim(name(p.plugin)) } } }
+                    itemsIndexed(a.me?.screens.orEmpty(), { _, p -> "screen-${p.plugin}/${p.id}" }) { _, p -> Wide({ a.screen(p) }, Modifier.remembered(page, "screen-${p.plugin}-${p.id}")) { Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading(p.name); name(p.plugin).takeIf { it != p.name }?.let { Dim(it) } } } }
                 }
                 Tab.Settings -> Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
                     Looks(a, page)
@@ -172,6 +173,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
 
 /** By kind, as in the web app. Whatever there is none of is left out. */
 @Composable private fun Found(a: Alcova, api: Api, page: Page, r: Results, open: (Card) -> Unit) = key(r) {
+    val menus = LocalMenus.current
     val h = r.hits; val scenes: (Int) -> String = { if (it == 1) "1 scene" else "%,d scenes".format(it) }
     if (h.performers.isEmpty() && h.tags.isEmpty() && h.studios.isEmpty() && h.scenes.total == 0 && (r.moments?.total ?: 0) == 0) Dim("Nothing found for “${r.asked}”.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
     LazyColumn(Modifier.testTag("found"), contentPadding = PaddingValues(top = 10.dp, bottom = Edge), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -188,7 +190,7 @@ private val ORDERS = listOf(Triple("Newest date", "date", true), Triple("Added l
         val m = r.moments?.items.orEmpty()
         if (m.isNotEmpty()) item("moments") { Shelf("Moments") { itemsIndexed(m, { _, x -> x.id }) { _, x ->
             // Back goes to its scene, as that is where it is from.
-            PictureCard(x.title, "${time(x.seconds)}  ·  ${x.scene.title}", Modifier.width(210.dp).remembered(page, "m-${x.id}"), 16f / 9, { open(x.scene); a.go(Page.Play(x.scene.id, x.seconds)) }) { MomentPicture(api, x.id, null, 0f, cover = x.scene.cover) }
+            PictureCard(x.title, "${time(x.seconds)}  ·  ${x.scene.title}", Modifier.width(210.dp).remembered(page, "m-${x.id}"), 16f / 9, { open(x.scene); a.go(Page.Play(x.scene.id, x.seconds)) }, offered(a, "moment", x.title) { SceneTime.of(x.scene.id, x.seconds, x.end) }?.let { m -> { menus.open = m } }) { MomentPicture(api, x.id, null, 0f, cover = x.scene.cover) }
         } } }
     }
 }

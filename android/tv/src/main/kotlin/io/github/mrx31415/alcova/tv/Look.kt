@@ -85,7 +85,11 @@ val Edge = 48.dp
 /** Takes the focus when its page opens, if it had it when the page was left. */
 @Composable fun Modifier.remembered(page: Page?, key: String, first: Boolean = false): Modifier {
     val me = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (page != null && (page.wanted == key || page.wanted == null && page.focus == null && first)) { runCatching { me.requestFocus() }; page.wanted = null } }
+    val was = remember { page?.returning }
+    LaunchedEffect(page?.returning) { if (page == null) return@LaunchedEffect
+        // Something was over the page and is gone.
+        if (page.returning != was) { if (page.focus == key) runCatching { me.requestFocus() } }
+        else if (page.wanted == key || page.wanted == null && page.focus == null && first) { runCatching { me.requestFocus() }; page.wanted = null } }
     return focusRequester(me).onFocusChanged { if (it.isFocused) { if (page?.wanted == null) page?.focus = key; page?.held = true } }
 }
 
@@ -99,8 +103,8 @@ val Edge = 48.dp
 @Composable private fun around() = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Ink.accent), inset = 0.dp, shape = Round))
 
 /** A picture that can be pressed, for anything but scenes, with its name on the same card. */
-@Composable fun PictureCard(name: String, sub: String, modifier: Modifier, ratio: Float, onClick: () -> Unit, picture: @Composable () -> Unit) = Surface(
-    onClick, modifier.semantics { contentDescription = "$name, $sub" }, shape = ClickableSurfaceDefaults.shape(Round), scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+@Composable fun PictureCard(name: String, sub: String, modifier: Modifier, ratio: Float, onClick: () -> Unit, /** OK held down */ onHold: (() -> Unit)? = null, picture: @Composable () -> Unit) = Surface(
+    onClick, modifier.semantics { contentDescription = "$name, $sub" }, onLongClick = onHold, shape = ClickableSurfaceDefaults.shape(Round), scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     colors = ClickableSurfaceDefaults.colors(containerColor = Ink.panel, focusedContainerColor = Ink.up, contentColor = Ink.text, focusedContentColor = Ink.text), border = around(),
 ) { Column {
     Box(Modifier.fillMaxWidth().aspectRatio(ratio)) { picture() }

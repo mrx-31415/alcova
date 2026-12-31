@@ -203,6 +203,26 @@ class CoreTest {
         assertEquals(1.0, Block.Bars(rows = emptyList()).most, 0.0)
     }
 
+    @Test fun aPageWhereSomeoneChooses() {
+        val s = json.decodeFromString<ShownScreen>("""{"id":"alike","name":"Alike","about":"","by":"P","shape":"explore","values":{"like":[{"scene":7,"at":1.5}],"age":"A year"},"controls":[
+            {"block":"chosen","id":"controls.0","title":"More like","times":[{"scene":7,"at":1.5,"title":"A","picture":"/p","problem":null}]},
+            {"block":"from-next-year","id":"controls.1","what":[1]},
+            {"block":"choice","id":"controls.2","title":"Age","value":"age","of":["A month","A year"],"now":"A year"}],
+            "main":[{"block":"moments","id":"main.0","things":[{"scene":{"id":8,"title":"B"},"at":2.0,"picture":"/q"}],"actions":[{"name":"More","icon":"plus"}],"next":24,"problem":null}]}""")
+        assertTrue(s.controls[1] is ScreenBlock.Unknown); assertEquals(SceneTime(7, 1.5), (s.controls[0] as ScreenBlock.Chosen).times[0].time)
+        // The rest of a list comes under what is there, and a scene only once.
+        val on = s.with(json.decodeFromString("""{"name":"Alike","main":[{"block":"moments","id":"main.0","things":[{"scene":{"id":8,"title":"B"},"at":9.0},{"scene":{"id":9,"title":"C"},"at":1.0}]}]}"""), "main.0").main[0] as ScreenBlock.Many
+        assertEquals(listOf(8L, 9L), on.things.map { it.scene.id }); assertEquals(null, on.next); assertEquals("More", on.actions[0].name)
+        // The server refuses what it doesn't know, so nothing empty goes along but what it can leave out.
+        assertEquals("""{"values":{"like":[{"scene":7,"at":1.5}]},"press":{"block":"main.0","action":0,"thing":{"scene":8,"at":2.0}},"draws":["text","chosen","filter","choice","moments","scenes"]}""", json.encodeToString(AskScreen(s.values.with("age", null), Pressed("main.0", 0, SceneTime(8, 2.0)))))
+        assertEquals("""{"like":[{"scene":7,"at":1.235,"to":2.0}]}""", Offer("More", listOf("player"), "like").opens(SceneTime.of(7, 1.23456, 2.0)).toString())
+        assertEquals(SceneTime(7, 5.0), SceneTime.of(7, 5.0, 5.0))
+        val f = json.decodeFromString<List<SavedFilter>>("""[{"id":1,"page":"scenes","name":"F","query":{"filter":{"field":"my.plays","op":"eq","value":0}}},{"id":2,"page":"scenes","name":"G","query":{"sort":"date"}},{"id":3,"page":"performers","name":"H","query":{"filter":{}}}]""").mapNotNull { it.named }
+        assertEquals(listOf("F"), f.map { it.name }); assertEquals("""{"name":"F","filter":{"field":"my.plays","op":"eq","value":0}}""", f[0].value().toString())
+        val me = json.decodeFromString<Me>("""{"id":1,"name":"A","screens":[{"plugin":"p","id":"alike","name":"Alike","icon":"alike","offers":[{"name":"More","places":["player","from-next-year"],"set":"like"}]}]}""")
+        assertEquals("More", me.offers("player").single().second.name); assertTrue(me.offers("moment").isEmpty())
+    }
+
     @Test fun numbersAndReasonsInWords() {
         assertEquals(listOf("50%", "2.5%", "0%"), listOf(.5, .025, 0.0).map(Measure.Share::say))
         assertEquals("12,345", Measure.Count.say(12345.0)); assertEquals("1 Jan 1970", Measure.Date.say(0.0))

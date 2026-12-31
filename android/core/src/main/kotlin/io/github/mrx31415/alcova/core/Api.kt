@@ -25,7 +25,7 @@ import kotlin.coroutines.resumeWithException
 class Problem(val status: Int, val code: String, message: String) : IOException(message)
 
 @PublishedApi internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false
-    serializersModule = SerializersModule { polymorphicDefaultDeserializer(Block::class) { Block.Unknown.serializer() } } }
+    serializersModule = SerializersModule { polymorphicDefaultDeserializer(Block::class) { Block.Unknown.serializer() }; polymorphicDefaultDeserializer(ScreenBlock::class) { ScreenBlock.Unknown.serializer() } } }
 
 /** One server, as one person. Requests name nobody: the token says who asks. */
 class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpClient(), /** The server no longer knows this device */ private val stranger: () -> Unit = {}) {

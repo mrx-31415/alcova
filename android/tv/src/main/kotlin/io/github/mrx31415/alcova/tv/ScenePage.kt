@@ -51,6 +51,7 @@ import coil3.request.ImageRequest
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Cast
 import io.github.mrx31415.alcova.core.SceneQuery
+import io.github.mrx31415.alcova.core.SceneTime
 import io.github.mrx31415.alcova.core.day
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.time
@@ -110,10 +111,11 @@ import kotlinx.coroutines.CancellationException
                 problem?.let { Text("$it.", color = Ink.bad); Press("Try again", { tries++ }, Modifier.remembered(page, "again", true)) }
             }
             if (!x.missing && x.moments.isNotEmpty()) {
-                Heading("Moments", Modifier.padding(start = Edge, top = 14.dp))
+                val menus = LocalMenus.current
+                Row(Modifier.padding(start = Edge, top = 14.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading("Moments"); holding(a.me, "moment")?.let { Dim(it) } }
                 LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     itemsIndexed(x.moments, { _, m -> m.id }) { _, m ->
-                        PictureCard(m.title, time(m.seconds), Modifier.width(180.dp).remembered(page, "moment-${m.id}"), 16f / 9, { a.go(Page.Play(x.id, m.seconds)) }) { MomentPicture(api, m.id, x.sprites, (m.seconds / (x.duration ?: 1.0)).toFloat()) }
+                        PictureCard(m.title, time(m.seconds), Modifier.width(180.dp).remembered(page, "moment-${m.id}"), 16f / 9, { a.go(Page.Play(x.id, m.seconds)) }, offered(a, "moment", m.title) { SceneTime.of(x.id, m.seconds, m.end) }?.let { o -> { menus.open = o } }) { MomentPicture(api, m.id, x.sprites, (m.seconds / (x.duration ?: 1.0)).toFloat()) }
                     }
                 }
             }
