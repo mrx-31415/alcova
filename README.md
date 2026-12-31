@@ -41,6 +41,7 @@ Alcova is a separate project with its own code and its own taste.
 
 One app that adapts to what you hold. On a phone the menu sits by your thumb, and holding a cover plays its preview. On a TV, open Alcova in
 the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back.
+On an iPhone or iPad, [add it to the Home Screen](docs/guide.md#put-it-on-a-home-screen) and it opens like an app.
 
 Android TV has an app of its own from 0.5.0 on. Download `alcova-tv-….apk` from the [releases](https://github.com/mrx-31415/alcova/releases) and
 install it on the TV. It finds Alcova at home by itself, and you sign in with a code on your phone. Once a day it asks GitHub whether there is a newer

@@ -7,7 +7,7 @@ On a phone the pages are at the bottom of the screen, and the rest is behind **M
 You can also type what you're after in **Search everything**, also the name of a setting.
 
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
-- For everyone: [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
+- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [make one of a performer who is there twice](#make-one-of-a-performer-who-is-there-twice), [undo a change](#undo-a-change)
 - For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
@@ -23,6 +23,17 @@ administrator has added a key for one. With a key, **Tidy up** also reads that d
 gets the small icons of sites your scenes link to, once each; Settings → **Metadata** has a switch for it.
 
 **Your video files** are only ever read. Nothing in this guide changes, moves or deletes one.
+
+## Put it on a Home Screen
+
+Alcova then has its own icon and opens without the browser's bars, like an app. Open it in the phone's browser first.
+
+- **iPhone and iPad:** in Safari press “Share”, then “Add to Home Screen”.
+- **Android:** in the browser's menu press “Add to Home screen”. Chrome only leaves its bars out when Alcova is opened with `https`.
+
+You may have to sign in once more, as the phone can keep the app apart from its browser.
+
+**Undo:** hold the icon and remove it. Nothing on the server changes.
 
 ## Browse
 
