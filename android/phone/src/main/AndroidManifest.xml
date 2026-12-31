@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The wheel in the player ticks. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- For its own new versions, which Android asks about each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Servers at home are often reached without https, so that is allowed. The token stays out of backups. -->
@@ -9,12 +11,12 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/keep"
         android:icon="@mipmap/icon"
-        android:label="@string/app"
-        android:theme="@style/Alcova"
+        android:label="Alcova web trial"
+        android:theme="@style/AlcovaWeb"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">

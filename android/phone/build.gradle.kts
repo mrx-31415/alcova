@@ -6,7 +6,7 @@ android {
     namespace = "io.github.mrx31415.alcova.phone"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
-        applicationId = "io.github.mrx31415.alcova"
+        applicationId = "io.github.mrx31415.alcova.web"
         minSdk = 26
         targetSdk = 36
         versionName = rootProject.file("../version.txt").readText().trim()
