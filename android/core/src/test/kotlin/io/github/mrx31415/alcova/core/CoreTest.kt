@@ -114,6 +114,20 @@ class CoreTest {
         assertFalse("filter" in json.encodeToString(SceneQuery()))
     }
 
+    @Test fun themesComeFromTheWebApp() {
+        assertEquals("aurora", Theme.of(null).id); assertEquals("aurora", Theme.of("gone").id)
+        assertEquals(Theme.all.size, Theme.all.map { it.id }.toSet().size)
+        assertEquals(0xff0b1222, Theme.of("aurora").dark.bg); assertEquals(10, Theme.of("aurora").corner)
+        assertEquals("written short there", 0xff000000, Theme.of("midnight").dark.bg); assertEquals(0xffffffff, Theme.of("aurora").light.panel)
+        fun light(c: Long) = (c shr 16 and 255) + (c shr 8 and 255) + (c and 255)
+        for (t in Theme.all) { assertTrue(t.id, light(t.dark.bg) < light(t.dark.text)); assertTrue(t.id, light(t.light.bg) > light(t.light.text)) }
+    }
+
+    @Test fun suggestionsBecomeAPage() {
+        val s = json.decodeFromString<Suggestions>("""{"total":3,"offset":1,"revision":7,"lane":"a","lanes":[{"id":"a","name":"Best bets","about":"","total":3}],"by":null,"items":[{"scene":{"id":4,"title":"x"},"reasons":[{"why":"new"}]}]}""")
+        assertEquals(3, s.page().total); assertEquals(1, s.page().offset); assertEquals(listOf(4L), s.page().items.map { it.id }); assertEquals("Best bets", s.lanes.single().name)
+    }
+
     @Test fun timesAndSteps() {
         assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
         assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)

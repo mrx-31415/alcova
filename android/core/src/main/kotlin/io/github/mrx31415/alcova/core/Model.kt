@@ -33,6 +33,15 @@ import kotlinx.serialization.Serializable
 }
 @Serializable data class Page(val items: List<Card>, val total: Int, val offset: Int)
 
+/** Scenes the person may like. A plugin can make several lists of them; without one there is a single simple order. */
+@Serializable data class Suggestion(val scene: Card)
+@Serializable data class Lane(val id: String, val name: String, val total: Int = 0)
+@Serializable data class Suggestions(val items: List<Suggestion> = emptyList(), val total: Int = 0, val offset: Int = 0, val lane: String? = null, val lanes: List<Lane> = emptyList()) {
+    fun page() = Page(items.map { it.scene }, total, offset)
+}
+/** One row of them. The id is null for the simple order. */
+@Serializable data class Row(val id: String?, val name: String, val total: Int, val scenes: List<Card>)
+
 /** What was found of one kind besides scenes and moments: a performer, a studio or a tag. */
 @Serializable data class Hit(val id: Long, val name: String, val scenes: Int = 0, val picture: String? = null)
 @Serializable data class Hits(val performers: List<Hit> = emptyList(), val tags: List<Hit> = emptyList(), val studios: List<Hit> = emptyList(), val scenes: Page)

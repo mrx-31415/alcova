@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,15 +53,23 @@ import coil3.size.Size
 import coil3.toBitmap
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
+import io.github.mrx31415.alcova.core.Theme
 import io.github.mrx31415.alcova.core.time
 import kotlinx.coroutines.delay
 
 /** Aurora, Alcova's own look, as in server/web/src/themes.css. */
 object Ink {
-    val bg = Color(0xff0b1222); val panel = Color(0xff131d33); val up = Color(0xff1e2c4a); val text = Color(0xffe2ebfc); val dim = Color(0xff97a9cb)
-    val accent = Color(0xff82b1ff); val moment = Color(0xff5fe6b0); val on = Color(0xff081123); val bad = Color(0xffff7d92)
+    /** Read while drawing, so everything follows when another is chosen. */
+    var now by mutableStateOf(Theme.of(null).dark)
+    var corner by mutableIntStateOf(Theme.of(null).corner)
+    val bg get() = Color(now.bg); val panel get() = Color(now.panel); val up get() = Color(now.up); val text get() = Color(now.text); val dim get() = Color(now.dim)
+    val accent get() = Color(now.accent); val moment get() = Color(now.second); val on get() = Color(now.on); val bad get() = Color(now.bad)
+    /** On a video, which is dark behind the controls in a light theme too. */
+    private var night by mutableStateOf(Theme.of(null).dark)
+    val playAccent get() = Color(night.accent); val playMoment get() = Color(night.second); val playPanel get() = Color(night.panel); val playBad get() = Color(night.bad)
+    fun wear(t: Theme, light: Boolean) { now = if (light) t.light else t.dark; night = t.dark; corner = t.corner }
 }
-val Round = RoundedCornerShape(10.dp)
+val Round get() = RoundedCornerShape(Ink.corner.dp)
 /** The edge of a television may be cut off, so nothing that matters is there. */
 val Edge = 48.dp
 

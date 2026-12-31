@@ -10,7 +10,7 @@ See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths be
 | `server/migrations/` | The database. Released steps never change: add a new one |
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn. `videos` is in the library, `more` isn't, for tests that add a folder. `box.py` is a made-up StashDB and `stash_fake.py` a made-up Stash that answers from a Stash database file: **never ask a real one in a test** |
-| `android/` | The apps for Android, in Kotlin. `core/` is what they share: requests, lists, playing. `tv/` is the TV app, with a screen per `…Page.kt`. They use only what `docs/v1/openapi.json` describes |
+| `android/` | The apps for Android, in Kotlin. `core/` is what they share: requests, lists, playing. `tv/` is the TV app, with a screen per `…Page.kt`. They use only what `docs/v1/openapi.json` describes, and take their themes from the web app's files when they are built |
 | `docs/` | `decisions.md` what was decided and why, `v1/` database and API, `findings.md` measurements |
 | `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished [prototype](prototype.md). A source of parts; not maintained, not tested on pull requests |
 | `experiments/10-look/` | The agreed design, as a working mockup. New screens follow it |

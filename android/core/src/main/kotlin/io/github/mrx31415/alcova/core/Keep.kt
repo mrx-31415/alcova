@@ -13,8 +13,12 @@ class Keep(context: Context) {
     val token: String? get() = p.getString("token", null)
     /** It was in before, so the next start needn't wait for the server's answer. */
     var entered: Boolean get() = p.getBoolean("entered", false); set(v) { p.edit().putBoolean("entered", v).apply() }
-    fun server(u: HttpUrl?) { folder.deleteRecursively(); p.edit().clear().apply { if (u != null) putString("server", u.toString()) }.apply() }
+    fun server(u: HttpUrl?) { val (t, l) = theme to light; folder.deleteRecursively(); p.edit().clear().putString("theme", t).putBoolean("light", l).apply { if (u != null) putString("server", u.toString()) }.apply() }
     fun token(t: String?) { if (t == null) { folder.deleteRecursively(); entered = false }; p.edit().apply { if (t == null) remove("token") else putString("token", t) }.apply() }
+
+    /** How this device looks. It stays when the server changes. */
+    var theme: String? get() = p.getString("theme", null); set(v) { p.edit().putString("theme", v).apply() }
+    var light: Boolean get() = p.getBoolean("light", false); set(v) { p.edit().putBoolean("light", v).apply() }
 
     /** The code that opens the app, not as it is but so that it can be recognised. */
     var lock: String? get() = p.getString("lock", null); set(v) { p.edit().apply { if (v == null) remove("lock") else putString("lock", v) }.apply() }

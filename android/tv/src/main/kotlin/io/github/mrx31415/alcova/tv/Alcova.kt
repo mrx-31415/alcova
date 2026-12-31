@@ -24,15 +24,20 @@ import io.github.mrx31415.alcova.core.Listing
 import io.github.mrx31415.alcova.core.Lock
 import io.github.mrx31415.alcova.core.MomentPage
 import io.github.mrx31415.alcova.core.MomentQuery
+import io.github.mrx31415.alcova.core.Problem
+import io.github.mrx31415.alcova.core.Row as Rowed
 import io.github.mrx31415.alcova.core.Scene as Full
 import io.github.mrx31415.alcova.core.SceneQuery
 import io.github.mrx31415.alcova.core.Status
+import io.github.mrx31415.alcova.core.Suggestions
+import io.github.mrx31415.alcova.core.Theme
 import io.github.mrx31415.alcova.core.say
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -56,6 +61,9 @@ sealed interface Door {
     data class SignIn(val api: Api) : Door
     data class In(val api: Api) : Door
 }
+
+/** How many scenes of a list Home shows. */
+private const val ROW = 20
 
 /** What a search found, by kind. */
 class Results(val asked: String, val hits: Hits, val moments: MomentPage?)
@@ -90,6 +98,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     /** Null until they came once. */
     var unfinished by mutableStateOf<List<Card>?>(null); private set
     var newest by mutableStateOf<Listing?>(null); private set
+    var rows by mutableStateOf<List<Rowed>>(emptyList()); private set
     var scenes by mutableStateOf<Listing?>(null); private set
     var found by mutableStateOf<Results?>(null); private set
     var problem by mutableStateOf<String?>(null); private set
@@ -137,13 +146,13 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     private fun enter(api: Api) {
         forget()
         door = Door.In(api); keep.entered = true
-        unfinished = keep.last("on")
+        unfinished = keep.last("on"); rows = keep.last("rows") ?: emptyList()
         newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), keep.last("new"), { later { keep.remember("new", it) } }) { api.post("/scenes/query", it) }
         sorted("date", true)
         refresh()
         viewModelScope.launch { runCatching { person = api.get<io.github.mrx31415.alcova.core.Me>("/me").name } }
     }
-    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; scenes = null; found = null; person = null; typed = ""; problem = null }
+    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; person = null; typed = ""; problem = null }
 
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return
@@ -151,6 +160,19 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             try { val on: List<Card> = api.get("/me/continue?limit=20"); unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
         newest?.need(0)
+        viewModelScope.launch {
+            // What was there stays if this fails. Continue watching says that there is no connection.
+            try {
+                val first = suggested(api, null, 0, ROW)
+                // A list can be gone by the time it is asked for, and then only that one is left out.
+                val all = if (first.lanes.isEmpty()) listOf(Rowed(null, "For you", first.total, first.page().items)) else first.lanes.map { l -> async {
+                    try { (if (l.id == first.lane) first else suggested(api, l.id, 0, ROW)).let { Rowed(l.id, l.name, it.total, it.page().items) } }
+                    catch (e: CancellationException) { throw e } catch (_: Problem) { null } catch (_: Exception) { rows.find { it.id == l.id } }
+                } }.awaitAll().filterNotNull()
+                val full = all.filter { it.scenes.isNotEmpty() }
+                if (full != rows) { rows = full; later { keep.remember("rows", full) } }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        }
         // While someone looks at Home, the first screens of Scenes get ready.
         viewModelScope.launch { delay(400); scenes?.let { it.need(0); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
     }
@@ -175,6 +197,12 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun suggested(api: Api, lane: String?, offset: Int, limit: Int): Suggestions = api.get("/me/for-you?offset=$offset&limit=$limit" + (lane?.let { "&lane=" + URLEncoder.encode(it, "UTF-8") } ?: ""))
+    /** All of a row, on a page. */
+    fun all(r: Rowed) {
+        val api = (door as? Door.In)?.api ?: return
+        go(Page.Some(r.name, Listing(viewModelScope, SceneQuery()) { suggested(api, r.id, it.offset, it.limit).page() }.also { it.need(0) }))
+    }
     fun some(title: String, query: SceneQuery) {
         val api = (door as? Door.In)?.api ?: return
         go(Page.Some(title, Listing(viewModelScope, query) { api.post("/scenes/query", it) }.also { it.need(0) }))
@@ -183,10 +211,11 @@ class Alcova(app: Application) : AndroidViewModel(app) {
 
     private val asked = HashSet<String>()
     /** Gets covers before their cards are on the screen. Fetching and unpacking them takes a moment, which would show as empty cards. */
-    fun ahead(l: Listing, places: IntRange) {
+    fun ahead(l: Listing, places: IntRange) = ahead(places) { l[it] }
+    fun ahead(places: IntRange, card: (Int) -> Card?) {
         val api = (door as? Door.In)?.api ?: return
         val app = getApplication<Application>()
-        for (i in places) l[i]?.cover?.let { if (asked.add(it)) SingletonImageLoader.get(app).enqueue(ImageRequest.Builder(app).data(api.picture(it, 480)).size(Size.ORIGINAL).build()) }
+        for (i in places) card(i)?.cover?.let { if (asked.add(it)) SingletonImageLoader.get(app).enqueue(ImageRequest.Builder(app).data(api.picture(it, 480)).size(Size.ORIGINAL).build()) }
         // By then the first ones have left the memory, and are asked for again if someone comes back.
         if (asked.size > 400) asked.clear()
     }
@@ -208,6 +237,10 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         }
     }
     fun otherServer() { keep.server(null); locked = false; forget(); door = Door.Address() }
+
+    var theme by mutableStateOf(Theme.of(keep.theme)); private set
+    var light by mutableStateOf(keep.light); private set
+    fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
 
     // The lock. While it asks, every button goes here and none to the pages: see MainActivity.
     var locked by mutableStateOf(keep.lock != null); private set
@@ -251,5 +284,5 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     }
 
     // Last, as it uses all of the above.
-    init { if (keep.entered) enter(api(keep.server!!, keep.token)); open() }
+    init { Ink.wear(theme, light); if (keep.entered) enter(api(keep.server!!, keep.token)); open() }
 }

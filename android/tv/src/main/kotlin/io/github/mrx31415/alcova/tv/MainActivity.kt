@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
     private val alcova: Alcova by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Made here, as it puts on the chosen theme: while drawing would be too late for what is drawn already.
+        val alcova = alcova
         setContent {
             Look {
                 Box(Modifier.fillMaxSize()) { App(alcova); alcova.asking?.let { LockPage(alcova, it) { moveTaskToBack(true) } } }
