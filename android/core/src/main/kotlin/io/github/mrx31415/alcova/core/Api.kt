@@ -53,6 +53,7 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
             }
         }
     }
+    suspend fun delete(path: String) { ask("DELETE", path, null) }
     suspend fun signOut() { ask("DELETE", "/sessions/current", null) }
 
     companion object {

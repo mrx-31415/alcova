@@ -15,7 +15,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class Paired(val code: String, val link: String, val secret: String, @SerialName("expires_in") val expiresIn: Int)
 @Serializable data class Claim(val secret: String)
 @Serializable data class Claimed(val token: String? = null)
-@Serializable data class Me(val id: Long, val name: String)
+/** A plugin that is on, and what it makes: moments, recommendations and so on. */
+@Serializable data class Maker(val kind: String, val plugin: String, val name: String)
+@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList())
 
 @Serializable data class Ref(val id: Long, val name: String)
 @Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0)

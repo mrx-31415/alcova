@@ -148,6 +148,32 @@ class CoreTest {
         s.close()
     }
 
+    @Test fun theStripShowsWhatThereIsMostOf() {
+        fun row(label: String, from: Double, to: Double, score: Int, detail: Boolean = false) = Track(label, blocks = listOf(listOf(from, to)), first = from + 2, scores = List(60) { if (it * 10 >= from && it * 10 < to) score else 0 }, detail = detail)
+        val t = Tracks("p", 10.0, listOf(row("b", 200.0, 400.0, 80), row("a", 0.0, 300.0, 60), row("hat", 0.0, 600.0, 99, true)))
+        assertEquals(listOf("a", "b", "hat"), t.seen.map { it.label })
+        // The second is surer from 200 on, and gets the line from there once that lasted.
+        assertEquals(listOf("a 0-200", "b 200-400"), t.mostly(600.0).map { "${it.track.label} ${it.from.toInt()}-${it.to.toInt()}" })
+        assertTrue(Tracks().mostly(600.0).isEmpty())
+        // For ten seconds only, it doesn't.
+        val short = Tracks("p", 10.0, listOf(row("a", 0.0, 600.0, 60), row("b", 200.0, 210.0, 90)))
+        assertEquals(listOf("a 0-600"), short.mostly(600.0).map { "${it.track.label} ${it.from.toInt()}-${it.to.toInt()}" })
+    }
+
+    @Test fun stretchesOfATrack() {
+        val t = Track("a", first = 12.0, blocks = listOf(listOf(10.0, 20.0), listOf(50.0, 60.0)))
+        assertEquals(listOf(12.0, 50.0), t.starts); assertEquals(listOf(0, 0, 1, 1), listOf(0.0, 15.0, 30.0, 99.0).map(t::at)); assertTrue(t.on(10.0)); assertFalse(t.on(20.0))
+        assertEquals(listOf(7.0), Track("b", first = 7.0).starts); assertEquals(0, Track("b", first = 7.0).at(99.0))
+    }
+
+    @Test fun whatALookingPluginSays() {
+        fun f(s: String) = json.decodeFromString<Finds>(s).says()
+        assertEquals("P is looking, 41%", f("""{"plugin":"P","looking":"working","done":0.419}"""))
+        assertEquals("Waiting for 3 other scenes", f("""{"plugin":"P","looking":"waiting","ahead":3}"""))
+        assertEquals("The machine that runs P is asleep or off, so this waits", f("""{"plugin":"P","looking":"waiting","held":"asleep"}"""))
+        assertEquals("1 moment to add, in a browser", f("""{"plugin":"P","looking":"done","moments":[{"id":1,"seconds":2,"label":"x"}]}"""))
+    }
+
     @Test fun timesAndSteps() {
         assertEquals(listOf("0:00", "2:03", "1:02:03"), listOf(-1.0, 123.9, 3723.0).map(::time))
         assertTrue(step(0) == 10 && step(10) == 30 && step(100) == 90)

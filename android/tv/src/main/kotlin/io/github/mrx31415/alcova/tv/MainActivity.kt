@@ -74,7 +74,8 @@ class MainActivity : ComponentActivity() {
                         is Page.Main -> MainPage(a, d.api, p)
                         is Page.Scene -> ScenePage(a, d.api, p)
                         is Page.Some -> SomePage(a, d.api, p)
-                        is Page.Play -> PlayPage(d.api, p, { a.asking == null }) { a.back() }
+                        is Page.Seen -> SeenPage(a, d.api, p)
+                        is Page.Play -> PlayPage(a, d.api, p, { a.asking == null }) { a.back() }
                     }
                 }
             }

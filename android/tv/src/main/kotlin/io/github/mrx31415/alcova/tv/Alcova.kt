@@ -22,6 +22,8 @@ import io.github.mrx31415.alcova.core.Hits
 import io.github.mrx31415.alcova.core.Keep
 import io.github.mrx31415.alcova.core.Listing
 import io.github.mrx31415.alcova.core.Lock
+import io.github.mrx31415.alcova.core.Maker
+import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
 import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.Problem
@@ -85,6 +87,8 @@ sealed class Page {
     class Scene(var scene: Full) : Page()
     /** Scenes with something in common, such as a performer. */
     class Some(val title: String, val list: Listing) : Page()
+    /** What a plugin saw in a scene, and asking it to look. */
+    class Seen(val scene: Full) : Page()
     /** Where it is changes while it plays, so it goes on there after the lock. */
     class Play(val id: Long, var at: Double) : Page()
 }
@@ -103,6 +107,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var found by mutableStateOf<Results?>(null); private set
     var problem by mutableStateOf<String?>(null); private set
     var person by mutableStateOf<String?>(null); private set
+    /** The plugin that looks for moments, if one is on. */
+    var seeker by mutableStateOf<Maker?>(null); private set
+    var canEdit by mutableStateOf(false); private set
     var typed by mutableStateOf("")
     var wrongSearch by mutableStateOf<String?>(null); private set
     private var opening: Job? = null
@@ -150,9 +157,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), keep.last("new"), { later { keep.remember("new", it) } }) { api.post("/scenes/query", it) }
         sorted("date", true)
         refresh()
-        viewModelScope.launch { runCatching { person = api.get<io.github.mrx31415.alcova.core.Me>("/me").name } }
+        viewModelScope.launch { runCatching { val me: Me = api.get("/me"); person = me.name; seeker = me.madeBy.firstOrNull { it.kind == "moments" }; canEdit = me.canEdit } }
     }
-    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; person = null; typed = ""; problem = null }
+    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; person = null; seeker = null; canEdit = false; typed = ""; problem = null }
 
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return
