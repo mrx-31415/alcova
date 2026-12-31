@@ -132,8 +132,13 @@ class Shown {
   #counting = 0
   /** Counts them again soon. Work can report something many times a second. */
   count() { if (this.me?.can_edit) this.#counting ||= window.setTimeout(async () => { try { this.fresh = (await api.get<Schemas['NewCount']>('/new-scenes/count')).scenes } catch { /* the next one counts again */ } finally { this.#counting = 0 } }, this.work ? 800 : 0) }
+  /** Asks again which plugins are on, and which stand still. */
+  async plugins() { if (!this.me) return; try { const m = await api.get<Schemas['Me']>('/me'); if (this.me?.id === m.id) Object.assign(this.me, { made_by: m.made_by, screens: m.screens, pages: m.pages, stuck: m.stuck }) } catch { /* what is known stays */ } }
+  /** The plugin that would make this if it didn't stand still. */
+  stuck(kind: string) { return this.me?.made_by.some(m => m.kind === kind) ? undefined : this.me?.stuck.find(s => s.adds.includes(kind)) }
   jobs = $state.raw<Schemas['Jobs'] | null>(null)
   jobsError = $state('')
+  #heard = false
   #jobsTimer = 0
   #jobsBusy = false
   #jobsAgain = false
@@ -264,7 +269,7 @@ class Shown {
     if (this.#events && this.#events.readyState !== EventSource.CLOSED) return
     const e = (this.#events = new EventSource('/api/v1/events'))
     let wait = 0, newest = 0
-    e.onopen = () => { if (this.#events === e) { this.#jobsConnection++; this.refreshJobs() } }
+    e.onopen = () => { if (this.#events === e) { this.#jobsConnection++; this.refreshJobs(); if (this.#heard && this.me?.administrator) this.plugins(); this.#heard = true } }
     e.onerror = () => { if (this.#events === e) this.#jobsConnection++ }
     e.onmessage = m => {
       const d = JSON.parse(m.data) as { library?: number; work?: boolean }

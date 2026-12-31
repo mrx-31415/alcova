@@ -399,7 +399,7 @@ fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)], at: Opti
 #[serde(rename_all = "lowercase")]
 pub enum BetterState { /** It has no picture, or no plugin is on */ None, /** It is small, and can be made sharper */ Small, /** It is large enough, and can be made sharper all the same */ Fine, Making, /** Making it went wrong */ Failed, /** Made, and the original is in use */ Ready, /** Nothing better came of it, or it was thrown away */ Left, /** The sharper one is in use */ Kept }
 #[derive(Serialize, ToSchema)]
-pub struct BetterOne { pub state: BetterState, /** What it waits for, if more than its turn */ #[schema(example = "The computer that makes it is setting up the plugin. That takes a while the first time")] pub waits: Option<String>, /** What the plugin says it is doing */ #[schema(example = "Waiting for room on the graphics card")] pub note: Option<String>, /** The sharper one, if there is one */ pub src: Option<String>, /** The original it was made from, for `/pictures/{hash}` */ pub original: Option<String>, /** The plugin or its settings changed since: made again, it could come out different */ pub changed: bool }
+pub struct BetterOne { pub state: BetterState, /** What it waits for, if more than its turn */ #[schema(example = "The computer that makes it is setting up the plugin. That takes a while the first time")] pub waits: Option<String>, /** What the plugin says it is doing */ #[schema(example = "Waiting for room on the graphics card")] pub note: Option<String>, /** The last try went wrong. What was made before is still there */ pub failed: bool, /** The sharper one, if there is one */ pub src: Option<String>, /** The original it was made from, for `/pictures/{hash}` */ pub original: Option<String>, /** The plugin or its settings changed since: made again, it could come out different */ pub changed: bool }
 /// Where one performer's photo or scene's cover stands
 #[utoipa::path(get, path = "/better-pictures/{of}/{id}", tag = "Better pictures", params(("of" = inline(Of), Path), ("id" = i64, Path)), responses((status = 200, body = BetterOne)))]
 async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<BetterOne>> {
@@ -408,7 +408,7 @@ async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<B
         let maker = maker(&a)?;
         let (table, column, _) = of.table();
         let now: Option<String> = a.db.read(|c| { of.sees(&a, c, &who.viewer, id)?; Ok(c.query_row(&format!("SELECT {column} FROM {table} WHERE id=?1"), [id], |r| r.get(0))?) })?;
-        let Some(now) = now else { return Ok(Json(BetterOne { state: BetterState::None, waits: None, note: None, src: None, original: None, changed: false })) };
+        let Some(now) = now else { return Ok(Json(BetterOne { state: BetterState::None, waits: None, note: None, failed: false, src: None, original: None, changed: false })) };
         let size: Option<i64> = a.db.read(|c| Ok(c.query_row("SELECT max(width,height) FROM pictures WHERE hash=?1", [&now], |r| r.get(0)).optional()?.flatten()))?;
         let size = size.or_else(|| pictures::original(&a, &now).and_then(|p| pictures::measure(&p).ok()).map(|s| s.0.max(s.1) as i64)).unwrap_or(0);
         a.db.read(|c| {
@@ -427,7 +427,7 @@ async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<B
             let (original, src) = row.filter(|r| !r.1.is_empty()).map(|r| (r.0, format!("/api/v1/better-pictures/{}/{id}/{}", of.name(), r.1))).unzip();
             let waits = match &maker { Some(m) if job.as_deref() == Some("waiting") && state == BetterState::Making => waits(c, &m.plugin)?, _ => None };
             let note = at.filter(|_| state == BetterState::Making).and_then(|j| a.work.now.lock().unwrap().get(&j).and_then(|n| n.note.clone()));
-            Ok(Json(BetterOne { state, waits, note, src, original, changed }))
+            Ok(Json(BetterOne { state, waits, note, failed: job.as_deref() == Some("failed"), src, original, changed }))
         })
     }).await
 }

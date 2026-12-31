@@ -4559,8 +4559,8 @@ test('a small photo is made sharper, wipes in, and goes back and forth', async (
   const real = await page.request.get('/api/v1/performers/1').then(r => r.json()), other = people.find(p => p.picture && p.picture !== real.picture)!.picture!, src = `/api/v1/pictures/${other}`
   let state = 'small', done = false, changed = false, wrongly = false; const sent: string[] = []
   await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }] } }) })
-  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && done) state = wrongly ? 'failed' : 'kept'; const both = state === 'kept' || state === 'ready'; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, note: null, src: both ? src : null, original: both ? real.picture : null, changed: both && changed } }) })
-  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; done = false; if (wrongly) setTimeout(() => (done = true), 2500); sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { queued: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && done) state = 'kept'; const both = state === 'kept' || state === 'ready' || changed; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, note: null, src: both ? src : null, original: both ? real.picture : null, changed: both && changed, failed: both && wrongly } }) })
+  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; done = false; if (changed) setTimeout(() => (done = true), 2500); sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { queued: 1 } }) })
   await page.route(/\/better-pictures\/performer\/answer$/, route => { state = 'kept'; sent.push(JSON.stringify(route.request().postDataJSON())); return route.fulfill({ json: { run: 1, kept: 1 } }) })
   await page.route(/\/better-pictures\/performer\/1\/original$/, route => { state = 'ready'; sent.push('original'); return route.fulfill({ json: { run: 2, kept: 0 } }) })
   await page.goto('/#/performer/1')
@@ -4590,7 +4590,10 @@ test('a small photo is made sharper, wipes in, and goes back and forth', async (
   // Other settings since: it can be made again. If that goes wrong it says so, on the page where one waited for it.
   changed = wrongly = true; await page.goto('/#/performers'); await page.goto('/#/performer/1'); await edit.click()
   await box.getByRole('button', { name: 'Make it again' }).click(); await expect(box).toHaveCount(0); await expect(page.getByText('It couldn’t be made sharper')).toBeVisible({ timeout: 15_000 })
-  expect(sent).toEqual(['{"ids":[1],"again":true}', 'original', '{"keep":[1]}', 'original', '{"keep":[1]}', '{"ids":[1],"again":true}'])
+  // The same again is no failure, and it says so.
+  wrongly = false; await page.goto('/#/performers'); await page.goto('/#/performer/1'); await edit.click()
+  await box.getByRole('button', { name: 'Make it again' }).click(); await expect(page.getByText('Made again. It came out the same as before')).toBeVisible({ timeout: 15_000 })
+  expect(sent).toEqual(['{"ids":[1],"again":true}', 'original', '{"keep":[1]}', 'original', '{"keep":[1]}', '{"ids":[1],"again":true}', '{"ids":[1],"again":true}'])
 })
 
 test('many small photos are made sharper, come in one by one, and each can go back', async ({ page, hasTouch }) => {
@@ -4676,4 +4679,21 @@ test('covers are made sharper on a scene and for a selection, whatever their siz
   await expect(box.getByRole('checkbox', { name: 'the plugin changed since' })).toBeChecked(); await noSideScroll(page)
   await box.getByRole('button', { name: 'Start' }).click(); await expect(box).toHaveCount(0); expect(asked.pop()).toMatchObject({ changed: true })
   old = false; await again(); await expect(box.getByText('They are sharper already')).toBeVisible(); await expect(box.getByRole('checkbox')).toHaveCount(0); await expect(box.getByRole('button', { name: 'Start' })).toBeDisabled()
+})
+
+test('a plugin whose new version asks for more is easy to notice, and Improve says what it waits for', async ({ page }) => {
+  let stuck: object[] = [{ plugin: 'sharper', name: 'Sharper', adds: ['better-picture'], problem: false }]
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(); await route.fulfill({ response: r, json: { ...await r.json(), stuck } }) })
+  await open(page)
+  const button = page.getByRole('button', { name: /^Menu/ }), menu = page.locator('#menu')
+  await expect(button.getByLabel('A plugin needs you')).toBeVisible(); await noSideScroll(page)
+  await button.click(); await expect(menu.getByRole('region', { name: 'Needs you' }).getByRole('link')).toHaveText('Sharper needs your OK')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stuck-${test.info().project.name}.png` })
+  await menu.getByRole('link', { name: 'Sharper needs your OK' }).click(); await expect(page).toHaveURL(/#\/settings\/plugins\/sharper$/); await expect(menu).toBeHidden()
+  // Where someone wants to use it, it says the same.
+  await page.goto('/#/scene/4'); await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+  await expect(page.locator('#edit .needs')).toContainText('The new version of Sharper needs your OK first.'); await expect(page.locator('#edit .needs a')).toHaveAttribute('href', '#/settings/plugins/sharper'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stuck-edit-${test.info().project.name}.png` })
+  // Nothing stands still any more: the menu notices when it opens.
+  stuck = []; await page.goto('/#/tags'); await page.locator('#edit').waitFor({ state: 'detached' }); await button.click(); await expect(menu.getByRole('region', { name: 'Needs you' })).toHaveCount(0); await expect(button.getByLabel('A plugin needs you')).toHaveCount(0)
 })

@@ -3824,6 +3824,8 @@ export interface components {
         BetterOne: {
             /** @description The plugin or its settings changed since: made again, it could come out different */
             changed: boolean;
+            /** @description The last try went wrong. What was made before is still there */
+            failed: boolean;
             /**
              * @description What the plugin says it is doing
              * @example Waiting for room on the graphics card
@@ -5886,6 +5888,8 @@ export interface components {
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
             setup?: components["schemas"]["SetupStep"] | null;
+            /** @description Plugins that stand still until something is done under Plugins. Empty for all but administrators */
+            stuck: components["schemas"]["NeedsYou"][];
             /** @description Say how long pages took to show, with `POST /server/timings/pages` */
             timings: boolean;
         };
@@ -6124,6 +6128,22 @@ export interface components {
             performers: components["schemas"]["Ref"][];
             studios: components["schemas"]["Ref"][];
             tags: components["schemas"]["Ref"][];
+        };
+        /** @description A plugin that was turned on and stands still until an administrator does something. */
+        NeedsYou: {
+            /**
+             * @description What it makes when it runs
+             * @example [
+             *       "better-picture"
+             *     ]
+             */
+            adds: string[];
+            /** @example Sharper pictures */
+            name: string;
+            /** @example sharper-pictures */
+            plugin: string;
+            /** @description It can't be used as it is. Otherwise a new version asks for more than was allowed */
+            problem: boolean;
         };
         /**
          * @example {

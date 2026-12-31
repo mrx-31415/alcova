@@ -829,19 +829,36 @@ pub fn adds(a: &App, id: &str, kind: &str) -> Result<bool> {
 pub fn may_read(a: &App, id: &str, what: &str) -> Result<bool> {
     a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugins WHERE id=?1 AND state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.reads') WHERE value=?2)")?.exists([id, what])?))
 }
-/// What plugins that are on make, and their interactive pages.
-pub fn makers(a: &App) -> Result<(Vec<Maker>, Vec<screens::MyScreen>)> {
-    let on: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state='on' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-    if on.is_empty() { return Ok((vec![], vec![])) }
+/// A plugin that was turned on and stands still until an administrator does something.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
+pub struct NeedsYou {
+    #[schema(example = "sharper-pictures")] pub plugin: String,
+    #[schema(example = "Sharper pictures")] pub name: String,
+    /// What it makes when it runs
+    #[schema(example = json!(["better-picture"]))] pub adds: Vec<String>,
+    /// It can't be used as it is. Otherwise a new version asks for more than was allowed
+    pub problem: bool,
+}
+/// What plugins that are on make, their interactive pages, and those that stand still.
+pub fn makers(a: &App) -> Result<(Vec<Maker>, Vec<screens::MyScreen>, Vec<NeedsYou>)> {
+    let with = |state: &str| a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state=?1 ORDER BY id")?.query_map([state], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?));
+    if with("on")?.is_empty() && with("waiting")?.is_empty() { return Ok((vec![], vec![], vec![])) }
     let mut all = vec![];
     let found = sync(a)?;
+    // Only now: a new version that asks for more has just stopped being on.
+    let (on, waiting) = (with("on")?, with("waiting")?);
+    let stuck = found.iter().filter_map(|(id, m)| match m {
+        Ok(m) if waiting.contains(id) => Some(NeedsYou { plugin: id.clone(), name: m.name.clone(), adds: m.permissions.adds.clone(), problem: false }),
+        Err(_) if on.contains(id) || waiting.contains(id) => Some(NeedsYou { plugin: id.clone(), name: id.clone(), adds: vec![], problem: true }),
+        _ => None,
+    }).collect();
     let screens = screens::mine(a, &found, &on);
     for (id, m) in found {
         let Ok(m) = m else { continue };
         if !on.contains(&id) { continue }
         all.extend(m.permissions.adds.iter().map(|k| Maker { kind: k.clone(), plugin: id.clone(), name: m.name.clone() }));
     }
-    Ok((all, screens))
+    Ok((all, screens, stuck))
 }
 
 fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, result: &Value) -> Result<()> {
