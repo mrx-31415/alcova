@@ -114,12 +114,12 @@ async fn read(State(a): S, who: Who, Path((kind, id)): Path<(Has, i64)>) -> R<Js
 pub struct CustomName { #[schema(example = "shelf")] pub field: String, /** How many have it, of those you can see */ pub count: u64, /** It holds nothing but numbers there, so more and less can be asked */ pub numbers: bool,
     /** What one of them has, shortened */ #[serde(skip_serializing_if = "Option::is_none")] pub example: Option<String>, #[serde(flatten)] pub is: CustomMeaning }
 /// The names in use as of a revision of the library, by who sees the same.
-pub(crate) type Names = std::sync::Mutex<(u64, HashMap<(Option<Vec<i64>>, Has), Arc<Vec<CustomName>>>)>;
+pub(crate) type Names = std::sync::Mutex<(u64, HashMap<(String, Has), Arc<Vec<CustomName>>>)>;
 /// The names in use on scenes or performers you can see, most used first
 #[utoipa::path(get, path = "/custom/{kind}", tag = "Custom fields", params(("kind" = inline(Has), Path)), responses((status = 200, body = Vec<CustomName>)))]
 async fn names(State(a): S, who: Who, Path(kind): Path<Has>) -> R<Response> {
     // Every value is looked at, and there can be several for each scene. So the answer is kept until the library changes.
-    let (now, key) = (a.revision.load(Relaxed), (who.viewer.libraries.clone(), kind));
+    let (now, key) = (a.revision.load(Relaxed), (format!("{:?}", who.viewer), kind));
     let kept = { let l = a.custom_names.lock().unwrap(); if l.0 == now { l.1.get(&key).cloned() } else { None } };
     if let Some(n) = kept { return Ok(axum::Json(&*n).into_response()); }
     let all = blocking(move || {

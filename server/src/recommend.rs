@@ -176,7 +176,7 @@ pub fn snapshot(a: &App, who: &Viewer, at: i64, file: &Path) -> Result<()> {
         copy(c, &to, "moments", "SELECT id,scene_id,seconds,end_seconds,tag_id FROM markers", &[], |r| { let k = seen.contains(&id(&r[1])); if k { moments.insert(id(&r[0])); tags.insert(id(&r[4])); } k })?;
         copy(c, &to, "moment_tags", "SELECT marker_id,tag_id FROM marker_tags", &[], |r| { let k = moments.contains(&id(&r[0])); if k { tags.insert(id(&r[1])); } k })?;
         // Someone who sees everything also has the tags and studios that only hold others.
-        let everything = who.libraries.is_none();
+        let everything = who.sees_all();
         copy(c, &to, "studios", "SELECT id,name,parent_id,(SELECT rating FROM ratings WHERE person_id=?1 AND kind='studio' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='studio' AND item=s.id) FROM studios s", me,
             |r| { if !everything && !studios.contains(&id(&r[2])) { r[2] = Cell::Null; } everything || studios.contains(&id(&r[0])) })?;
         copy(c, &to, "tags", "SELECT t.id,t.name,k.name,k.grp,k.service,k.external_id,(SELECT rating FROM ratings WHERE person_id=?1 AND kind='tag' AND item=t.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='tag' AND item=t.id) FROM tags t LEFT JOIN tag_categories k ON k.id=t.category_id", me, |r| everything || tags.contains(&id(&r[0])))?;
@@ -278,7 +278,7 @@ pub fn shown(a: &App, c: &Connection, plugin: &str, who: &Viewer, made_at: i64) 
     let mut fine: HashMap<i64, bool> = HashMap::new();
     // Names on scenes this person doesn't see are hidden from them too.
     let mut known: HashMap<&str, HashSet<i64>> = HashMap::new();
-    if who.libraries.is_some() {
+    if !who.sees_all() {
         for r in lanes.iter().flat_map(|l| &l.scenes).flat_map(|s| &s.reasons) { known.entry(r.why.kind()).or_default().insert(r.id); }
         for (kind, ids) in &mut known { *ids = if *kind == "scenes" { a.index.seen(who, ids.iter().copied().collect()).into_iter().collect() } else { a.index.known(c, who, kind, ids) }; }
     }
@@ -287,7 +287,7 @@ pub fn shown(a: &App, c: &Connection, plugin: &str, who: &Viewer, made_at: i64) 
         let mut kept = vec![];
         for mut s in std::mem::take(&mut l.scenes) {
             if !may.contains(&s.id) || !match fine.get(&s.id) { Some(f) => *f, None => { let f = good.exists(params![s.id, who.person, made_at])?; fine.insert(s.id, f); f } } { continue }
-            if who.libraries.is_some() { s.reasons.retain(|r| known.get(r.why.kind()).is_some_and(|k| k.contains(&r.id))); }
+            if !who.sees_all() { s.reasons.retain(|r| known.get(r.why.kind()).is_some_and(|k| k.contains(&r.id))); }
             kept.push(s);
         }
         l.scenes = kept;

@@ -935,7 +935,7 @@ pub fn link_all(a: &App, who: &Viewer, endpoint: &str) -> Result<()> {
 pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
     let o: Link = serde_json::from_value(options)?;
     let Some(client) = services::clients(a)?.into_iter().find(|c| c.endpoint == o.endpoint) else { return Ok(()) };
-    let who = Viewer { person: o.who, libraries: o.libraries, edits: false };
+    let who = Viewer { person: o.who, libraries: o.libraries, edits: false, within: None };
     let all = a.db.read(|c| unlinked(a, c, &who, &o.endpoint))?;
     let of = all.len() as i64;
     let progress = |done: i64| {

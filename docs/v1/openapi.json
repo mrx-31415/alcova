@@ -3060,6 +3060,193 @@
         }
       }
     },
+    "/api/v1/me/mood": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Put this device in a mood, or in none",
+        "description": "It belongs to the sign-in, so other devices stay as they are. While sign-in is off it is a cookie. A key belongs to no device.",
+        "operationId": "choose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseMood"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "From the next request on"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/moods": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "My moods, and the one this device is in",
+        "operationId": "moods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moods"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Make a mood",
+        "operationId": "make",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMood"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mood"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/moods/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Remove a mood. Devices that are in it are in none then",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Change a mood. Devices that are in it follow with their next request",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMood"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mood"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/pages/{plugin}/{page}": {
       "get": {
         "tags": [
@@ -13860,6 +14047,31 @@
         },
         "additionalProperties": false
       },
+      "ChangeMood": {
+        "type": "object",
+        "description": "What is left out stays as it is",
+        "properties": {
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "guesses": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "Check": {
         "type": "string",
         "enum": [
@@ -14076,6 +14288,20 @@
           "kind": "performer",
           "scenes": 3
         }
+      },
+      "ChooseMood": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "None for no mood"
+          }
+        },
+        "additionalProperties": false
       },
       "ChooseThen": {
         "type": "object",
@@ -19224,6 +19450,64 @@
           }
         }
       },
+      "Mood": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "filter",
+          "guesses"
+        ],
+        "properties": {
+          "filter": {
+            "type": "object",
+            "description": "As for `/scenes/query`"
+          },
+          "guesses": {
+            "type": "boolean",
+            "description": "What a plugin found and nobody answered yet also leaves a scene out"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "example": "Something light"
+          },
+          "scenes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many scenes fit. Nothing if the filter no longer works, such as after a field it uses went",
+            "minimum": 0
+          }
+        }
+      },
+      "Moods": {
+        "type": "object",
+        "required": [
+          "moods"
+        ],
+        "properties": {
+          "current": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The one this device is in"
+          },
+          "moods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mood"
+            }
+          }
+        }
+      },
       "More": {
         "type": "object",
         "description": "What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it.",
@@ -19692,6 +19976,48 @@
             "description": "Shown only this once",
             "example": "alc_…"
           }
+        }
+      },
+      "NewMood": {
+        "type": "object",
+        "required": [
+          "name",
+          "filter"
+        ],
+        "properties": {
+          "filter": {
+            "type": "object"
+          },
+          "guesses": {
+            "type": "boolean",
+            "default": true
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "filter": {
+            "all": [
+              {
+                "field": "duration",
+                "op": "lte",
+                "value": 1200
+              },
+              {
+                "not": {
+                  "children": true,
+                  "field": "tags",
+                  "op": "any",
+                  "value": [
+                    12
+                  ]
+                }
+              }
+            ]
+          },
+          "name": "Something light"
         }
       },
       "NewPeople": {

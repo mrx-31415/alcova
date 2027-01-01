@@ -955,6 +955,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/mood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put this device in a mood, or in none
+         * @description It belongs to the sign-in, so other devices stay as they are. While sign-in is off it is a cookie. A key belongs to no device.
+         */
+        put: operations["choose"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/moods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My moods, and the one this device is in */
+        get: operations["moods"];
+        put?: never;
+        /** Make a mood */
+        post: operations["make"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/moods/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a mood. Devices that are in it are in none then */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /** Change a mood. Devices that are in it follow with their next request */
+        patch: operations["change"];
+        trace?: never;
+    };
     "/api/v1/me/pages/{plugin}/{page}": {
         parameters: {
             query?: never;
@@ -4631,6 +4687,12 @@ export interface components {
             /** @description Only what changes; null removes a setting */
             settings?: Record<string, never> | null;
         };
+        /** @description What is left out stays as it is */
+        ChangeMood: {
+            filter?: Record<string, never> | null;
+            guesses?: boolean | null;
+            name?: string | null;
+        };
         /** @enum {string} */
         Check: "often" | "hourly" | "nightly" | "never";
         Choice: {
@@ -4712,6 +4774,13 @@ export interface components {
              * @description Only those with this many scenes I can see, or more
              */
             scenes?: number | null;
+        };
+        ChooseMood: {
+            /**
+             * Format: int64
+             * @description None for no mood
+             */
+            id?: number | null;
         };
         /**
          * @example {
@@ -6692,6 +6761,29 @@ export interface components {
             /** @description As it was saved, to change it */
             saved: components["schemas"]["MomentEdit"];
         };
+        Mood: {
+            /** @description As for `/scenes/query` */
+            filter: Record<string, never>;
+            /** @description What a plugin found and nobody answered yet also leaves a scene out */
+            guesses: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @example Something light */
+            name: string;
+            /**
+             * Format: int64
+             * @description How many scenes fit. Nothing if the filter no longer works, such as after a field it uses went
+             */
+            scenes?: number | null;
+        };
+        Moods: {
+            /**
+             * Format: int64
+             * @description The one this device is in
+             */
+            current?: number | null;
+            moods: components["schemas"]["Mood"][];
+        };
         /** @description What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it. */
         More: {
             code?: string | null;
@@ -6857,6 +6949,36 @@ export interface components {
              * @example alc_…
              */
             key: string;
+        };
+        /**
+         * @example {
+         *       "filter": {
+         *         "all": [
+         *           {
+         *             "field": "duration",
+         *             "op": "lte",
+         *             "value": 1200
+         *           },
+         *           {
+         *             "not": {
+         *               "children": true,
+         *               "field": "tags",
+         *               "op": "any",
+         *               "value": [
+         *                 12
+         *               ]
+         *             }
+         *           }
+         *         ]
+         *       },
+         *       "name": "Something light"
+         *     }
+         */
+        NewMood: {
+            filter: Record<string, never>;
+            /** @default true */
+            guesses: boolean;
+            name: string;
         };
         /** @enum {string} */
         NewPeople: "full" | "name" | "no";
@@ -12820,6 +12942,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Met"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseMood"];
+            };
+        };
+        responses: {
+            /** @description From the next request on */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    moods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Moods"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMood"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mood"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMood"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mood"];
                 };
             };
             /** @description It didn't work. `code` says why */

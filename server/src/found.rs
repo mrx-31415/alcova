@@ -176,6 +176,7 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) ->
     if let Some(n) = a.work.now.lock().unwrap().values_mut().find(|n| n.item == scene && n.only.as_ref() == Some(&part)) {
         n.result = Some(match (some(new.0, new.1), some(took.moments, took.tags)) { (None, _) => "nothing new".into(), (Some(f), None) => format!("found {f}"), (Some(f), Some(t)) => format!("found {f}, added {t}") });
     }
+    a.moods.found();
     if took.run.is_some() { a.work.changed(); a.library_changed(&[scene])?; }
     Ok(())
 }
@@ -580,6 +581,7 @@ async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer
             }
             Ok((took, gone))
         })?;
+        a.moods.found();
         if gone { a.library_changed(&[id])?; }
         if took.run.is_some() { a.work.changed(); if took.made { a.names_changed()?; } else { a.library_changed(&[id])?; } }
         Ok(Json(Answered { run: took.run, added: took.moments, tags: took.tags, found: state(&a, &who, id)? }))
@@ -634,6 +636,7 @@ async fn give_tags(State(a): S, who: Who, Json(b): Json<GiveTags>) -> R<Json<Gav
             }
             Ok((run, before, scenes))
         })?;
+        a.moods.found();
         if run.is_some() { a.names_changed()?; } else if !scenes.is_empty() { a.library_changed(&scenes)?; }
         Ok(Json(GaveTags { run, before }))
     }).await
@@ -667,6 +670,7 @@ async fn set_labels(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json
             }
             Ok(())
         })?;
+        a.moods.found();
         Ok(Json(label_list(&a, &who, &id)?))
     }).await
 }

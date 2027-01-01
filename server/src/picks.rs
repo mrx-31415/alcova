@@ -78,7 +78,7 @@ fn read(r: &Row) -> rusqlite::Result<MyPick> {
 }
 /// Those of which this person sees both sides.
 fn seen(a: &App, c: &Connection, who: &Viewer, mut all: Vec<MyPick>) -> Vec<MyPick> {
-    if who.libraries.is_none() { return all }
+    if who.sees_all() { return all }
     for k in PickKind::ALL {
         let ids: HashSet<i64> = all.iter().filter(|p| p.kind == k).flat_map(|p| [p.left, p.right]).collect();
         if ids.is_empty() { continue }
