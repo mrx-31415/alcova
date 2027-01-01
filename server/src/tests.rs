@@ -753,6 +753,26 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         assert_eq!(two.ask("POST", "/moments/query", Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{bad}");
     }
 }
+/// What search says of how many scenes something has is what the list of scenes finds, for someone who sees all and someone who doesn't.
+#[tokio::test]
+async fn search_counts_what_the_list_finds() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 300);
+    for who in ["One", "Two"] {
+        let c = Client::signed_in(&a, who).await;
+        for (q, kind, field) in [("person", "performers", "performers"), ("tag", "tags", "tags"), ("studio", "studios", "studio")] {
+            let hits = c.ask("GET", &format!("/search?q={q}&limit=50"), None).await.json();
+            let hits = hits[kind].as_array().unwrap().clone();
+            assert!(hits.len() >= 10, "{who} {kind}: {hits:?}");
+            for h in hits {
+                let mut f = json!({"field": field, "op": "any", "value": [h["id"]]});
+                if kind != "performers" { f["children"] = json!(true); }
+                let list = c.ask("POST", "/scenes/query", Some(json!({"filter": f, "limit": 1}))).await.json();
+                assert_eq!(h["scenes"], list["total"], "{who} {kind} {h}");
+            }
+        }
+    }
+}
 
 #[tokio::test]
 async fn every_endpoint_is_in_this_list() {
