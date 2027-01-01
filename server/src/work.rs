@@ -62,6 +62,8 @@ pub struct Settings {
     pub link_icons: bool,
     /// Files that can go may be moved to a trash folder. While it is off, no video file is ever touched
     pub trash: bool,
+    /// Keep how long requests and pages take, for finding what is slow
+    pub timings: bool,
 }
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -78,7 +80,7 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), skip_patterns: vec![], previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], new_tags: false, link_icons: true, trash: false } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), skip_patterns: vec![], previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], new_tags: false, link_icons: true, trash: false, timings: false } } }
 impl Settings {
     /// What a type alone can't say, for the file and for Alcova's own pages.
     pub fn check(&self) -> Result<()> {
@@ -668,6 +670,8 @@ pub fn change_settings(a: &App, change: &serde_json::Map<String, Value>) -> Resu
     crate::config::keep(a, &new)?;
     *now = new.clone();
     drop(now);
+    // Also when the setting stays as it was: the server can have been started with them on.
+    if change.contains_key("timings") { a.timings.switch(a, new.timings); }
     a.work.changed();
     Ok(new)
 }

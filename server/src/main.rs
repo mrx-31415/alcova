@@ -155,7 +155,7 @@ enum Command {
         /// Makes a new link for setting the administrator's name and password, if it was forgotten
         #[arg(long)]
         set_up_again: bool,
-        /// Keeps where the time of each request goes, for finding what is slow. Also timings = true in config.toml
+        /// Keeps where the time of each request goes from the start, for finding what is slow. Also a switch under Settings, System, Speed
         #[arg(long)]
         timings: bool,
         /// Tells apps on the network to come to this port, if something in front of Alcova is what they can reach

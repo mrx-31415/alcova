@@ -8237,7 +8237,7 @@
           "Server"
         ],
         "summary": "Where the time of requests goes",
-        "description": "Only there when the server was started with `--timings`, or `timings = true` is in `config.toml`. It says which kinds of\nrequests there were and how long they took, and nothing about what is in the library but how many scenes it has.",
+        "description": "Only there while the setting `timings` is on, or when the server was started with `--timings`. It says which kinds of\nrequests there were and how long they took, and nothing about what is in the library but how many scenes it has.",
         "operationId": "timings",
         "parameters": [
           {
@@ -8315,6 +8315,81 @@
         "responses": {
           "204": {
             "description": "Noted"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/timings/recordings": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Single requests: the last 300, and the last 200 that took 0.1 s or more. Newest first",
+        "operationId": "recordings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Slow"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/timings/recordings/{n}": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What one request was busy with, and when",
+        "operationId": "recording",
+        "parameters": [
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recording"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -12764,6 +12839,17 @@
             "type": "string"
           }
         }
+      },
+      "Busy": {
+        "type": "string",
+        "description": "What a part of a request was.",
+        "enum": [
+          "wait",
+          "work",
+          "database",
+          "plugin",
+          "frame"
+        ]
       },
       "By": {
         "type": "object",
@@ -22401,6 +22487,28 @@
           }
         }
       },
+      "Recording": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Slow"
+          },
+          {
+            "type": "object",
+            "required": [
+              "spans"
+            ],
+            "properties": {
+              "spans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Span"
+                },
+                "description": "In the order they began, at most 250. One can lie inside another, as a question does in the work it was asked for"
+              }
+            }
+          }
+        ]
+      },
       "Ref": {
         "type": "object",
         "required": [
@@ -22508,6 +22616,7 @@
               "request",
               "waited",
               "database",
+              "outside",
               "own",
               "sending",
               "bytes",
@@ -22522,6 +22631,10 @@
               },
               "database": {
                 "$ref": "#/components/schemas/Took"
+              },
+              "outside": {
+                "$ref": "#/components/schemas/Took",
+                "description": "For another program: a plugin's, or the helper that cuts frames"
               },
               "own": {
                 "$ref": "#/components/schemas/Took",
@@ -25144,6 +25257,11 @@
             "description": "Make the pictures for the timeline",
             "default": true
           },
+          "timings": {
+            "type": "boolean",
+            "description": "Keep how long requests and pages take, for finding what is slow",
+            "default": false
+          },
           "trash": {
             "type": "boolean",
             "description": "Files that can go may be moved to a trash folder. While it is off, no video file is ever touched",
@@ -25392,13 +25510,17 @@
       },
       "Slow": {
         "type": "object",
+        "description": "One request",
         "required": [
+          "n",
           "at",
           "request",
           "ms",
           "waited_ms",
           "database_ms",
+          "outside_ms",
           "own_ms",
+          "questions",
           "status"
         ],
         "properties": {
@@ -25415,9 +25537,25 @@
             "type": "number",
             "format": "double"
           },
+          "n": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its number since the timings began",
+            "minimum": 0
+          },
+          "outside_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "For another program: a plugin's, or the helper that cuts frames"
+          },
           "own_ms": {
             "type": "number",
             "format": "double"
+          },
+          "questions": {
+            "type": "integer",
+            "description": "How many the database was asked",
+            "minimum": 0
           },
           "request": {
             "type": "string"
@@ -25541,6 +25679,36 @@
           "working": {
             "type": "boolean",
             "description": "Getting them now"
+          }
+        }
+      },
+      "Span": {
+        "type": "object",
+        "description": "What one request was busy with at some time",
+        "required": [
+          "part",
+          "from_ms",
+          "ms"
+        ],
+        "properties": {
+          "from_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "Since the request came in"
+          },
+          "ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "part": {
+            "$ref": "#/components/schemas/Busy"
+          },
+          "sql": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The question, with `?` for what was put in it"
           }
         }
       },

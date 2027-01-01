@@ -11,6 +11,7 @@
   import Libraries from './Libraries.svelte'
   import ConfigFile from './ConfigFile.svelte'
   import Log from './Log.svelte'
+  import Speed from './Speed.svelte'
   import Metadata from './Metadata.svelte'
   import Fields from './Fields.svelte'
   import StashConnect from './StashConnect.svelte'
@@ -32,7 +33,7 @@
   const portraitMakers = $derived((app.me?.made_by ?? []).filter(m => m.kind === 'portrait-clip').slice(0, 1))
   const shown = $derived(PARTS.map(p => ({ name: p.name, sections: p.sections.filter(s => !s.unlisted && allowed(s, app.rights)) })).filter(p => p.sections.length)), here = $derived(app.path[1] || 'look')
   /** The tabs of System. Its other settings are under the first. */
-  const tab = $derived(['config', 'log'].includes(app.path[2]) ? app.path[2] : 'access')
+  const tab = $derived(['config', 'log', 'speed'].includes(app.path[2]) ? app.path[2] : 'access')
   const lister = $derived(app.me?.made_by.find(m => m.kind === 'recommendations'))
   const typed = $derived(app.setting)
   let menu = $state<HTMLElement>(), body = $state<HTMLElement>()
@@ -112,7 +113,7 @@
   <div class="head">{#if app.path[1]}<a class="sback" href="#/settings" aria-label="All settings"><Icon name="back" /></a>{/if}<h1>Settings</h1></div>
   <nav class="snav" aria-label="Settings" bind:this={menu}>
     {#if typed.trim()}{#if hits.length}<div class="hits">{#each hits as h (h.key)}<a href={h.href} aria-current={h.key === app.path.slice(1).join('/') ? 'page' : undefined} onclick={() => { if (location.hash === h.href && app.path[2]) again(app.path[2]) }}><span>{h.name}<small>{h.under}</small></span></a>{/each}</div>{:else}<p class="none" role="status">Nothing found for “{typed.trim()}”.</p>{/if}
-    {:else}{#each shown as p (p.name)}<div><h4>{p.name}</h4>{#each p.sections as s (s.id)}<a href="#/settings/{s.id}" aria-current={s.id === here ? 'page' : undefined}><Icon name={s.icon} /><span>{s.name}<small class="holds">{s.id === 'system' && phoneApp ? (app.me?.administrator ? 'Signing in, lock, config file, log' : 'Lock and server') : s.about}</small></span></a>{/each}</div>{/each}{/if}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a>{#if app.me?.administrator}<br /><a href="#/settings/review-tour">Review tour</a>{/if}</p></nav>
+    {:else}{#each shown as p (p.name)}<div><h4>{p.name}</h4>{#each p.sections as s (s.id)}<a href="#/settings/{s.id}" aria-current={s.id === here ? 'page' : undefined}><Icon name={s.icon} /><span>{s.name}<small class="holds">{s.id === 'system' && phoneApp ? (app.me?.administrator ? 'Signing in, lock, config file, log, speed' : 'Lock and server') : s.about}</small></span></a>{/each}</div>{/each}{/if}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a>{#if app.me?.administrator}<br /><a href="#/settings/review-tour">Review tour</a>{/if}</p></nav>
   <div class="sbody" bind:this={body}><section>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
     {#if here === 'look' && app.path[2] === 'themes'}<SharedThemes />
@@ -152,8 +153,8 @@
     {:else if here === 'storage' && app.me?.administrator}<Storage />
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />
     {:else if here === 'system' && app.me?.administrator}<h2>System</h2><p class="scope">For everyone on this server</p>
-      <Tabs tabs={[{ key: 'access', name: 'Signing in' }, { key: 'config', name: 'Config file' }, { key: 'log', name: 'Log' }]} at={tab} go={k => (location.hash = '#/settings/system' + (k === 'access' ? '' : '/' + k))} label="System" />
-      <div class="stab" id="part-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">{#if tab === 'config'}<ConfigFile />{:else if tab === 'log'}<Log />{:else}<div class="sets">{@render flip('ask', 'Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}{#if phoneApp}{@render ofApp()}{/if}</div>{/if}</div>
+      <Tabs tabs={[{ key: 'access', name: 'Signing in' }, { key: 'config', name: 'Config file' }, { key: 'log', name: 'Log' }, { key: 'speed', name: 'Speed' }]} at={tab} go={k => (location.hash = '#/settings/system' + (k === 'access' ? '' : '/' + k))} label="System" />
+      <div class="stab" id="part-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">{#if tab === 'config'}<ConfigFile />{:else if tab === 'log'}<Log />{:else if tab === 'speed'}<Speed />{:else}<div class="sets">{@render flip('ask', 'Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}{#if phoneApp}{@render ofApp()}{/if}</div>{/if}</div>
     {:else if here === 'system' && phoneApp}<h2>System</h2><p class="scope">Only on this device</p><div class="sets">{@render ofApp()}</div>{/if}
   </section></div>
 </div>

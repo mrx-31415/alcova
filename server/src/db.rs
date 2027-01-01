@@ -5,6 +5,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, Transactio
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use std::panic::Location;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -55,7 +56,17 @@ impl Drop for Turn<'_> {
 
 /// One connection that writes, so writes queue here instead of fighting over the file, and a few that only read and
 /// never wait for it.
-pub struct Db { path: PathBuf, line: Line, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>>, timed: bool }
+pub struct Db { path: PathBuf, line: Line, writer: Mutex<Timed>, readers: Mutex<Vec<Timed>>, timed: AtomicBool }
+
+/// A connection, and whether it tells `timing` how long every question takes. It finds out at its next use that this was
+/// switched, as it can be busy for long.
+struct Timed { c: Connection, tells: bool }
+impl Timed {
+    fn follow(&mut self, timed: bool) -> Result<&mut Connection> {
+        if self.tells != timed { crate::timing::listen(&mut self.c, timed)?; self.tells = timed; }
+        Ok(&mut self.c)
+    }
+}
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
@@ -64,25 +75,24 @@ impl Db {
         upgrade(&mut c, Some(path))?;
         // Going through many things field by field takes more than the usual 16 at once, and then none would ever be ready.
         c.set_prepared_statement_cache_capacity(128);
-        Ok(Self { path: path.into(), line: Line::default(), writer: Mutex::new(c), readers: Mutex::default(), timed: false })
+        Ok(Self { path: path.into(), line: Line::default(), writer: Mutex::new(Timed { c, tells: false }), readers: Mutex::default(), timed: AtomicBool::new(false) })
     }
     #[cfg(test)]
     pub fn people_in_line(&self) -> usize { self.line.lock().people }
-    /// Tells `timing` how long every question takes.
-    pub fn time(&mut self) -> Result<()> { self.timed = true; self.readers.get_mut().unwrap().clear(); Ok(crate::timing::listen(self.writer.get_mut().unwrap())?) }
+    /// Whether `timing` is told how long every question takes, from the next one on.
+    pub fn time(&self, on: bool) { self.timed.store(on, Relaxed); }
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let ready = self.readers.lock().unwrap().pop();
-        let c = match ready {
+        let mut c = match ready {
             Some(c) => c,
             None => {
-                let mut c = read_only(&self.path)?;
-                if self.timed { crate::timing::listen(&mut c)?; }
+                let c = read_only(&self.path)?;
                 c.execute_batch("PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000; PRAGMA mmap_size=268435456;")?;
                 c.set_prepared_statement_cache_capacity(64);
-                c
+                Timed { c, tells: false }
             }
         };
-        let out = f(&c);
+        let out = f(c.follow(self.timed.load(Relaxed))?);
         let mut pool = self.readers.lock().unwrap();
         if pool.len() < 8 { pool.push(c); }
         out
@@ -91,7 +101,8 @@ impl Db {
     #[track_caller]
     pub fn write_beside<T>(&self, other: &Path, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let _turn = self.line.turn(Location::caller());
-        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let mut w = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let c = w.follow(self.timed.load(Relaxed))?;
         let at = crate::system::in_address(other.to_str().context("a folder name that isn't readable text")?);
         c.execute("ATTACH ?1 AS n", [format!("file:{at}?mode=ro")])?;
         // It may write a whole library, which otherwise goes to disk and back again and again.
@@ -106,7 +117,8 @@ impl Db {
     pub fn write<T>(&self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         // After a panic in an earlier write its transaction was rolled back, so the connection is fine.
         let _turn = self.line.turn(Location::caller());
-        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let mut w = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let c = w.follow(self.timed.load(Relaxed))?;
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let out = f(&tx)?;
         tx.commit()?;

@@ -23,7 +23,7 @@ const TOP: &str = "# Alcova's settings. Edit them here or under Settings; a chan
 # Keys for StashDB and other databases are kept apart, in secrets.toml.
 ";
 /// What each setting is, written above it when the file gets it.
-const SAID: [(&str, &str); 16] = [
+const SAID: [(&str, &str); 17] = [
     ("check", "How often to look for new files: \"often\" (every five minutes), \"hourly\", \"nightly\" or \"never\""),
     ("skip", "Names of files and folders to leave out, separated by commas. * stands for anything"),
     ("skip_patterns", "Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips and `skip` can't say, and the path is then the one Stash knows"),
@@ -40,6 +40,7 @@ const SAID: [(&str, &str); 16] = [
     ("new_tags", "Add the tags of a scene that you don't have yet when its details are filled in"),
     ("link_icons", "Load the icons of sites that scenes link to. The server asks each site once"),
     ("trash", "Files that can go may be moved to a trash folder in the library. While it is off, no video file is ever touched"),
+    ("timings", "Keep how long requests and pages take, to find what is slow: see Settings, System, Speed"),
 ];
 const START: &str = "\n# Read at start: the address to listen on, other names this server is reached by, and Stash's generated folder (only read).\n";
 
@@ -123,11 +124,16 @@ pub fn check(a: &App) -> bool {
         Ok((_, s)) => {
             if let Err(e) = crate::folders::follow(a) { tracing::warn!("moving files to the folders in {NAME}: {e:#}"); }
             *f.problem.lock().unwrap() = None;
-            if *a.work.settings.lock().unwrap() != s { tracing::info!("{NAME} changed: using its settings"); *a.work.settings.lock().unwrap() = s; a.work.changed(); }
+            if *a.work.settings.lock().unwrap() != s { tracing::info!("{NAME} changed: using its settings"); use_these(a, s); a.work.changed(); }
         }
         Err(e) => { tracing::warn!("{NAME} has a mistake, so the settings stay as they were: {e}"); *f.problem.lock().unwrap() = Some(e.to_string()); }
     }
     true
+}
+fn use_these(a: &App, s: Settings) {
+    let timings = s.timings;
+    let was = std::mem::replace(&mut *a.work.settings.lock().unwrap(), s);
+    if was.timings != timings { a.timings.switch(a, timings); }
 }
 /// Looks at the file every two seconds.
 pub fn watch(a: Arc<App>) { std::thread::spawn(move || loop { std::thread::sleep(std::time::Duration::from_secs(2)); check(&a); }); }
@@ -198,7 +204,7 @@ async fn replace(State(a): S, who: Who, body: Bytes) -> R<Json<ConfigFile>> {
         write(&a.config_file.path, &text)?;
         *a.config_file.seen.lock().unwrap() = modified(&a.config_file.path);
         *a.config_file.problem.lock().unwrap() = None;
-        *a.work.settings.lock().unwrap() = s;
+        use_these(&a, s);
         crate::folders::follow(&a)?;
         a.work.changed();
         Ok(Json(shown(&a)?))

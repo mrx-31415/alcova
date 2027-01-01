@@ -496,7 +496,7 @@ pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Valu
         Ok((m, r, input, person))
     }).await?;
     let slot = a.serving.slot(&id);
-    let _turn = tokio::time::timeout(LONGEST, slot.turn.acquire()).await.map_err(|_| Problem::new(StatusCode::SERVICE_UNAVAILABLE, "busy", "The plugin is busy. Try again in a moment"))?.map_err(anyhow::Error::from)?;
+    let _turn = crate::timing::turn(tokio::time::timeout(LONGEST, slot.turn.acquire())).await.map_err(|_| Problem::new(StatusCode::SERVICE_UNAVAILABLE, "busy", "The plugin is busy. Try again in a moment"))?.map_err(anyhow::Error::from)?;
     let b = a.clone();
     let program = blocking(move || Ok(program(&b, &m))).await?.map_err(|e| failed(&id, &e))?;
     let n = a.serving.next.fetch_add(1, Relaxed);
@@ -507,7 +507,7 @@ pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Valu
     let began = Instant::now();
     *program.used.lock().unwrap() = began;
     if !program.say(json!({"type": "request", "id": format!("r-{n}"), "name": name, "person": person, "input": input})) { return Err(gone()) }
-    let said = tokio::time::timeout(LONGEST, rx).await;
+    let said = crate::timing::outside(crate::timing::Busy::Plugin, tokio::time::timeout(LONGEST, rx)).await;
     program.answered(n);
     *program.used.lock().unwrap() = Instant::now();
     let mut output = match said {

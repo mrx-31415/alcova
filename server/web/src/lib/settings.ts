@@ -103,12 +103,13 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'vectors', name: 'Visual index', words: 'folder location vectors embeddings search by picture' },
       { id: 'archive', name: 'Copies of Stash', words: 'folder location database archive backup' },
     ] },
-    { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log', words: 'server', needs: ['administrator', 'app'], settings: [
+    { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log, speed', words: 'server', needs: ['administrator', 'app'], settings: [
       { id: 'ask', name: 'Ask for a password', words: 'signing in require sign in login security everyone', needs: 'administrator' },
       { id: 'lock', name: 'Lock this app', words: 'code pin pattern private phone android', needs: 'app' },
       { id: 'which-server', name: 'Server', words: 'address another other change phone android app', needs: 'app' },
       { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port', needs: 'administrator' },
       { id: 'log', name: 'Log', words: 'logs errors problems messages debug', needs: 'administrator' },
+      { id: 'speed', name: 'Measure speed', words: 'slow fast performance timings profiling profiler bottleneck flame chart graph how long', needs: 'administrator' },
     ] },
     { id: 'review-tour', name: 'Review tour', icon: 'show', about: 'A walk through the main screens', words: 'guide walk through start', needs: 'administrator', unlisted: true, settings: [] },
   ] },

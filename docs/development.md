@@ -19,7 +19,7 @@ See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths be
 ```sh
 scripts/check.sh quick        # types, unit tests, server tests: a few seconds once built
 scripts/speed.py target/release/alcova DATA 20   # how fast, with a copy of a library of your own; about 20 minutes
-target/release/alcova --data DATA serve --timings # keeps where the time of each request goes: Settings, System, Log
+target/release/alcova --data DATA serve --timings # measures speed from the start: Settings, System, Speed
 node scripts/feel.mjs target/release/alcova       # how fast it feels in a browser, on the made-up library; about 3 minutes
 scripts/check.sh              # full CI suite, for reproducing failures locally
 scripts/check.sh server       # one part of it: web, others, program, server, browsers or reach. `program` builds what the last three use
@@ -43,11 +43,14 @@ in `.github/workflows/check.yml`.
 Ubuntu's packages for the checks, such as ffmpeg and what the browsers need, come from a copy that `main` keeps in GitHub's cache
 and makes anew each week (`scripts/ci-setup.sh packages`). A job downloads its own only when there is none or it doesn't fit.
 
-**What is slow in real use.** `scripts/dev.py` starts the server with `--timings`. Each answer then has a `Server-Timing` header,
-which the browser shows under Network: `wait` for its turn or a free thread, `db` the database, `own` the rest. What takes 0.1 s or
-more gets a line in the log that starts with `Slow`. Save timings, or `GET /api/v1/server/timings`, has all of it by kind of request,
+**What is slow in real use.** Switch on **Measure speed** under Settings, System, Speed, or start the server with `--timings` as
+`scripts/dev.py` does. That page shows where the time went, by kind of request, one by one and by page. Each answer then has a `Server-Timing` header,
+which the browser shows under Network: `wait` for its turn or a free thread, `db` the database, `out` a plugin or
+the helper that cuts frames, `own` the rest. What takes 0.1 s or
+more gets a line in the log that starts with `Slow`. **Save** there, or `GET /api/v1/server/timings`, has all of it by kind of request,
 with the slowest questions to the database, and each page as browsers saw it. A development build is several times slower than a
-release, so compare only like with like. Without the flag none of this runs. The code is `timing.rs` and `lib/timing.ts`.
+release, so compare only like with like. While it is off nothing is measured. The code is `timing.rs`,
+`lib/timing.ts`, `lib/flame.ts` and `Speed.svelte`.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).
 
