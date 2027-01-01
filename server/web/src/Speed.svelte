@@ -3,7 +3,9 @@
   import { everything, lay, short, sorted, timeline } from './lib/flame'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { fitting } from './lib/speed-tests'
   import Flame from './Flame.svelte'
+  import SpeedTests from './SpeedTests.svelte'
   import Icon from './Icon.svelte'
   /** Where the time goes: measured while this is on, by kind of request, one by one, and by page. */
   type Column<T> = { key: string; name: string; of: (row: T) => string | number; show?: (row: T) => string }
@@ -16,6 +18,7 @@
   let report = $state.raw<Schemas['TimingReport'] | null>(null), ones = $state.raw<One[]>([]), wrong = $state(''), busy = $state(false)
   let list = $state<'kinds' | 'ones' | 'pages'>('kinds'), q = $state(''), zoom = $state<string[]>([])
   let by = $state({ kinds: { key: 'total', down: true }, ones: { key: 'at', down: true }, pages: { key: 'done', down: true } })
+  let tests = $state(false), chosen = $state.raw<Schemas['SpeedRequest'] | null>(null)
   let open = $state.raw<Schemas['Recording'] | null>(null)
   const on = $derived(!!app.me?.timings)
   $effect(() => { if (on) read() })
@@ -34,11 +37,14 @@
 {#snippet table(rows: readonly unknown[], columns: Column<never>[], id: (r: never) => string | number, press?: (r: never) => void, says?: string)}<div class="wide"><table>
   <thead><tr>{#each columns as c (c.key)}{@const now = by[list].key === c.key}<th scope="col" aria-sort={now ? (by[list].down ? 'descending' : 'ascending') : 'none'}><button onclick={() => sort(c.key)}>{c.name}{#if now}<Icon name={by[list].down ? 'down' : 'up'} />{/if}</button></th>{/each}</tr></thead>
   <tbody>{#each rows as x (id(x as never))}{@const r = x as never}{@const isOpen = list === 'ones' && open?.n === id(r)}<tr class:open={isOpen}>{#each columns as c, i (c.key)}{@const text = c.show?.(r) ?? String(c.of(r))}{#if i}<td>{text}</td>{:else}<th scope="row">{#if press}<button title={says} aria-expanded={list === 'ones' ? isOpen : undefined} onclick={() => press(r)}>{text}</button>{:else}{text}{/if}</th>{/if}{/each}</tr>
-    {#if isOpen && open}<tr class="one"><td colspan={columns.length}><div class="stay"><Flame blocks={timeline(open)} of={open.ms} label="What this request was busy with" />{#if open.status == null}<p class="hint2">Nobody waited for the answer any more, such as after leaving the page.</p>{:else if open.status >= 400}<p class="hint2">It ended with error {open.status}.</p>{/if}</div></td></tr>{/if}{:else}<tr><td class="none" colspan={columns.length}>{q ? 'Nothing with these words' : 'Nothing yet'}</td></tr>{/each}</tbody>
+    {#if isOpen && open}<tr class="one"><td colspan={columns.length}><div class="stay"><Flame blocks={timeline(open)} of={open.ms} label="What this request was busy with" />{#if open.status == null}<p class="hint2">Nobody waited for the answer any more, such as after leaving the page.</p>{:else if open.status >= 400}<p class="hint2">It ended with error {open.status}.</p>{/if}{#if fitting(open.request)}<button class="do" onclick={() => { chosen = fitting(open!.request); tests = true }}>Add to a suite</button>{/if}</div></td></tr>{/if}{:else}<tr><td class="none" colspan={columns.length}>{q ? 'Nothing with these words' : 'Nothing yet'}</td></tr>{/each}</tbody>
 </table></div>{/snippet}
 <div class="sets"><div class="set1" id="s-speed"><div><h3>Measure speed</h3><p>Keeps how long requests and pages take, to find what is slow. It says nothing about what is in your library, stays on this server, and is forgotten when Alcova stops.</p></div><button class="flip" role="switch" aria-checked={on} aria-label="Measure speed" onclick={flip}><i></i></button></div></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
-{#if on && report}
+<div class="logbar"><div class="seg" role="group" aria-label="What to look at"><button aria-pressed={!tests} onclick={() => (tests = false)}>Measured</button><button aria-pressed={tests} onclick={() => (tests = true)}>Tests</button></div></div>
+{#if tests}<SpeedTests add={chosen} added={() => (chosen = null)} />
+{:else if !on}<p class="hint2">Switch it on to measure what you do. Tests work either way.</p>
+{:else if report}
   <div class="logbar" role="group" aria-label="Measurements"><button class="do" disabled={busy} onclick={read}>Refresh</button><a class="do" href="/api/v1/server/timings?download=true" download="alcova-timings.json">Save</a><button class="do" onclick={startOver}>Start over</button><span class="hint2">Since {clock(report.since)}</span></div>
   <h3>Where the time went</h3>
   <p class="hint2">Wider took longer, all together. What is below was part of what is above. Press one to look closer, and one above it to go back.</p>

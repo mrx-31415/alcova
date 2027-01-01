@@ -14,9 +14,9 @@ function within(all: number, parts: Flame[]): Flame[] {
 }
 const scaled = (f: Flame, by: number): Flame => ({ ...f, ms: f.ms * by, children: f.children.map(c => scaled(c, by)) })
 /** All requests: each kind, what its time was for, and the questions to the database. */
-export function everything(requests: readonly Schemas['RequestTook'][]): Flame {
+export function everything(requests: readonly (Schemas['RequestTook'] & { /** Its address, where it is called something else */ at?: string })[]): Flame {
   const children = requests.map((r): Flame => {
-    const other = r.request.includes(' /plugins/') ? 'plugin' : 'frame'
+    const other = (r.at ?? r.request.split(' ')[1] ?? '').startsWith('/plugins/') ? 'plugin' : 'frame'
     const leaf = (kind: Kind, ms: number, children: Flame[] = []): Flame => ({ name: KINDS[kind], ms, kind, children })
     const parts = within(r.total_ms, [
       leaf('wait', r.waited.total_ms), leaf(other, r.outside.total_ms), leaf('work', r.own.total_ms),

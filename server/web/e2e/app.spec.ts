@@ -1281,6 +1281,44 @@ test('while speed is measured, pages say how long they took', async ({ page }) =
   for (const t of told) { expect(t.page).toMatch(/^[a-z/ -]+$/); expect(t.done_ms).toBeGreaterThanOrEqual(t.first_ms); expect(t.done_ms).toBeLessThan(15000) }
 })
 
+test('a suite of requests is run again and again, and its report says what became faster', async ({ page }) => {
+  // With answers of its own: a real run has the server for itself, and the devices share one.
+  const took = (ms: number) => ({ count: 30, median_ms: ms, p95_ms: ms * 2, worst_ms: ms * 3, total_ms: ms * 30 }), none = took(0)
+  const tags = { name: 'List of tags', method: 'GET', path: '/tags', limit_ms: 50 }, list = { name: 'Plugin made-up, list', method: 'POST', path: '/plugins/made-up/api/list', body: {} }
+  const tested = (asked: object & { name: string }, ms: number, passed: boolean | null, change: object) => ({ asked, passed, error: null, each_ms: [ms], change, took: { request: asked.name, given_up: 0, ...took(ms), waited: none, database: none, outside: took(ms / 2), own: took(ms / 2), sending: none, bytes: 9, queries: [] } })
+  const run = (id: number) => ({ id, suite: 0, name: 'Standard', at: 1767225600 + id * 3600, took_s: 9, version: '1.0.0', optimized: true, system: 'linux', threads: 8, scenes: 3, times: 30, disturbed: false, others: 0.1, passed: true, typical_ms: 32 })
+  const suites: { id: number; name: string; requests: object[] }[] = [{ id: 0, name: 'Standard', requests: [tags, list] }], runs = [run(1)]; let left = 0; const sent: unknown[] = [], compared: string[] = []
+  await page.route('**/api/v1/speed/**', r => {
+    const u = new URL(r.request().url()), p = u.pathname.replace('/api/v1/speed', ''), m = r.request().method(), now = () => ({ run: 2, suite: 0, name: 'Standard', settling: false, done: 64 - left * 20, total: 64 })
+    if (p === '/suites' && m === 'POST') { const b = r.request().postDataJSON(); sent.push(b); suites.push({ id: 1, ...b }); return r.fulfill({ status: 201, json: suites[1] }) }
+    if (p === '/suites') return r.fulfill({ json: suites })
+    if (p === '/suites/0/run') { sent.push(r.request().postDataJSON()); left = 2; return r.fulfill({ status: 202, json: now() }) }
+    if (p === '/now') { if (left && !--left) runs.unshift(run(2)); return r.fulfill({ json: left ? now() : null }) }
+    if (p === '/runs') return r.fulfill({ json: runs })
+    compared.push(p + u.search)
+    return r.fulfill({ json: { ...run(Number(p.split('/').pop())), requests: [tested(tags, 12, true, { before_ms: 24, percent: -50, verdict: 'faster' }), tested(list, 20, null, { before_ms: 20.1, percent: -0.5, verdict: 'same' })] } })
+  })
+  await open(page); await page.goto('/#/settings/system/speed'); await page.getByRole('button', { name: 'Tests', exact: true }).click()
+  await page.getByText('2 requests in Standard').click(); await expect(page.locator('.asks')).toContainText('GET /tags, at most 50 ms')
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.getByRole('progressbar', { name: 'How far it is' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  // It opens by itself once it is done, next to the run before it.
+  const report = page.getByRole('region', { name: 'Report' }); await expect(report).toContainText('Passed')
+  expect([sent, compared]).toEqual([[{ times: 30 }], ['/runs/2?to=1']])
+  await expect(report.getByRole('row', { name: /List of tags/ })).toContainText('−50% faster'); await expect(report.getByRole('row', { name: /Plugin made-up/ })).toContainText('about the same')
+  await expect(report.getByRole('group', { name: 'Where the time of this run went' }).getByRole('button', { name: /^Plugin,/ })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tests-${test.info().project.name}.png`, fullPage: true })
+  await report.getByRole('button', { name: 'Close' }).click(); await expect(page.getByRole('table', { name: 'Runs' }).locator('tbody tr')).toHaveCount(2)
+  // A suite of one's own begins as a copy.
+  await page.getByRole('button', { name: 'Copy and edit' }).click(); const form = page.getByRole('form', { name: 'Suite' })
+  await form.getByLabel('Name').fill('Mine'); await form.getByRole('button', { name: 'Remove request 2' }).click()
+  await form.getByRole('button', { name: 'Add a request' }).click(); await form.getByLabel('Address').last().fill('/scenes/{scene}'); await form.getByLabel('Limit in milliseconds').last().fill('15'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/suite-${test.info().project.name}.png`, fullPage: true })
+  await form.getByRole('button', { name: 'Save', exact: true }).click(); await expect(form).toHaveCount(0)
+  expect(sent[1]).toEqual({ name: 'Mine', requests: [tags, { name: '', method: 'GET', path: '/scenes/{scene}', limit_ms: 15 }] })
+  await expect(page.getByRole('combobox', { name: 'Suite' })).toHaveValue('1'); await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+})
+
 test('speed is measured once it is switched on, and the page shows where the time went', async ({ page }) => {
   // The devices share a server, and would switch it under each other, so this has answers of its own.
   let on = false, over = 0; const asked: unknown[] = []

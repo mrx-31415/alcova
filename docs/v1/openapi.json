@@ -8925,6 +8925,395 @@
         }
       }
     },
+    "/api/v1/speed/now": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The speed test that runs now, or null",
+        "operationId": "now",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SpeedNow"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Stop the speed test that runs. The rounds it did are kept",
+        "operationId": "stop",
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speed/runs": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What came out of speed tests, newest first",
+        "operationId": "runs",
+        "parameters": [
+          {
+            "name": "suite",
+            "in": "query",
+            "description": "Only those of this suite",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeedRunAbout"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speed/runs/{id}": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What came out of one speed test, for each request, also next to another run",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The number of another run to compare it with",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeedRun"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Forget what came out of one speed test",
+        "operationId": "forget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speed/suites": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Suites of requests for speed tests. The first comes with Alcova",
+        "operationId": "suites",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeedSuite"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "A new suite. Only requests that change nothing can be in it",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSpeedSuite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeedSuite"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speed/suites/{id}": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Another name and other requests for a suite",
+        "operationId": "replace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSpeedSuite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeedSuite"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Remove a suite. What came out of its runs stays",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speed/suites/{id}/run": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "SpeedRun a suite",
+        "description": "It asks all its requests one after the other, and that as often as asked for. Work in the background waits meanwhile. One runs\nat a time; `GET /speed/now` says how far it is, and `GET /speed/runs/{id}` has what came out.",
+        "operationId": "run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeedTimes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeedNow"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash": {
       "get": {
         "tags": [
@@ -19423,6 +19812,35 @@
           }
         }
       },
+      "NewSpeedSuite": {
+        "type": "object",
+        "required": [
+          "name",
+          "requests"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedRequest"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "name": "Lists",
+          "requests": [
+            {
+              "limit_ms": 50,
+              "method": "GET",
+              "path": "/tags"
+            }
+          ]
+        }
+      },
       "NewTag": {
         "type": "object",
         "required": [
@@ -25809,6 +26227,326 @@
             "description": "The question, with `?` for what was put in it"
           }
         }
+      },
+      "SpeedChange": {
+        "type": "object",
+        "required": [
+          "before_ms",
+          "percent",
+          "verdict"
+        ],
+        "properties": {
+          "before_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "The typical time of the other run"
+          },
+          "percent": {
+            "type": "number",
+            "format": "double",
+            "description": "Below 0 is faster"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/SpeedVerdict"
+          }
+        }
+      },
+      "SpeedMethod": {
+        "type": "string",
+        "enum": [
+          "GET",
+          "POST"
+        ]
+      },
+      "SpeedNow": {
+        "type": "object",
+        "description": "The run that goes on",
+        "required": [
+          "run",
+          "suite",
+          "name",
+          "settling",
+          "done",
+          "total"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "settling": {
+            "type": "boolean",
+            "description": "Work in the background has to end first"
+          },
+          "suite": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SpeedRequest": {
+        "type": "object",
+        "description": "One request of a suite",
+        "required": [
+          "method",
+          "path"
+        ],
+        "properties": {
+          "body": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "limit_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The typical time has to be this or less, or the run fails"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SpeedMethod"
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called in reports. Its method and address if left out"
+          },
+          "path": {
+            "type": "string",
+            "description": "After `/api/v1`. `{scene}`, `{performer}`, `{studio}`, `{tag}`, `{moment}` and `{picture}` stand for the first one in the library",
+            "example": "/scenes/{scene}"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SpeedResult": {
+        "type": "object",
+        "description": "What came out for one request",
+        "required": [
+          "asked",
+          "each_ms"
+        ],
+        "properties": {
+          "asked": {
+            "$ref": "#/components/schemas/SpeedRequest"
+          },
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpeedChange",
+                "description": "Next to the run it is compared with"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "each_ms": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Each time, in the order they were asked"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it has no times"
+          },
+          "passed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Null without a limit"
+          },
+          "took": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RequestTook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SpeedRun": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SpeedRunAbout"
+          },
+          {
+            "type": "object",
+            "required": [
+              "requests"
+            ],
+            "properties": {
+              "requests": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SpeedResult"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SpeedRunAbout": {
+        "type": "object",
+        "description": "A run, without its requests",
+        "required": [
+          "id",
+          "suite",
+          "name",
+          "at",
+          "took_s",
+          "version",
+          "optimized",
+          "system",
+          "threads",
+          "scenes",
+          "times",
+          "disturbed",
+          "typical_ms"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "disturbed": {
+            "type": "boolean",
+            "description": "Other work on this computer went on meanwhile, in Alcova or in other programs, so the times can be too long"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "optimized": {
+            "type": "boolean",
+            "description": "False for a development build. Runs of the two can't be compared"
+          },
+          "others": {
+            "type": "number",
+            "format": "double",
+            "description": "How many processors other programs used"
+          },
+          "passed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether all limits were kept. Null without any"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the library"
+          },
+          "suite": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "system": {
+            "type": "string"
+          },
+          "threads": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "times": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rounds that count. Less than asked for if it was stopped or took too long",
+            "minimum": 0
+          },
+          "took_s": {
+            "type": "number",
+            "format": "double"
+          },
+          "typical_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "The typical times of all requests together"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "SpeedSuite": {
+        "type": "object",
+        "description": "Requests that are measured together",
+        "required": [
+          "id",
+          "name",
+          "requests"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 is the one that comes with Alcova, which can't be changed"
+          },
+          "name": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedRequest"
+            }
+          }
+        }
+      },
+      "SpeedTimes": {
+        "type": "object",
+        "required": [
+          "times"
+        ],
+        "properties": {
+          "times": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often each request is asked, from 10 to 200. Two rounds that don't count come before",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "times": 30
+        }
+      },
+      "SpeedVerdict": {
+        "type": "string",
+        "enum": [
+          "faster",
+          "slower",
+          "same",
+          "unsure"
+        ]
       },
       "StartCopy": {
         "type": "object",

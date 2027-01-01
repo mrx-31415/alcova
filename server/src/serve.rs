@@ -93,6 +93,8 @@ pub struct App {
     pub load: Mutex<Option<crate::load::MachineLoad>>,
     /// Where the time of requests went, if that is kept.
     pub timings: crate::timing::Timings,
+    /// The speed test that runs, if any.
+    pub speed: crate::speed::Going,
 }
 impl App {
     pub fn open(data: &Path, config: Config, set_up_again: bool) -> Result<Arc<Self>> {
@@ -115,7 +117,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), pairings: Default::default(), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
+            passwords: Semaphore::new(2), pairings: Default::default(), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), speed: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
         app.timings.switch(&app, timed);
         crate::stash_pictures::changed(&app)?;
         Ok(app)

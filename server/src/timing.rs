@@ -56,6 +56,12 @@ impl Spent {
         while let Some(l) = self.database.last().copied() && l.1 >= from { from = from.min(l.0); self.database.pop(); }
         self.database.push((from, to));
     }
+    /// How often each question was asked, how long all of them took, and the longest.
+    fn questions(&self) -> HashMap<String, (u64, Duration, Duration)> {
+        let mut asked: HashMap<String, (u64, Duration, Duration)> = HashMap::new();
+        for (q, f, t) in &self.queries { let d = *t - *f; let e = asked.entry(q.clone()).or_default(); *e = (e.0 + 1, e.1 + d, e.2.max(d)); }
+        asked
+    }
     fn database(&self) -> Duration { self.database.iter().map(|(a, b)| *b - *a).sum() }
 }
 tokio::task_local! { static REQUEST: Arc<Trace>; static PERSON: (); }
@@ -199,6 +205,40 @@ impl Times {
 }
 #[derive(Default)]
 struct Kind { given_up: u64, all: Times, waited: Times, database: Times, outside: Times, own: Times, sending: Times, bytes: u64, queries: HashMap<String, (u64, Duration, Duration)> }
+impl Kind {
+    fn add(&mut self, all: Duration, s: &Spent, asked: impl IntoIterator<Item = (String, (u64, Duration, Duration))>) {
+        let database = s.database();
+        self.all.add(all); self.waited.add(s.waited); self.database.add(database); self.outside.add(s.outside); self.own.add(s.worked.saturating_sub(database));
+        for (q, (n, d, w)) in asked {
+            if self.queries.len() >= 100 && !self.queries.contains_key(&q) { continue; }
+            let e = self.queries.entry(q).or_default();
+            *e = (e.0 + n, e.1 + d, e.2.max(w));
+        }
+    }
+    fn told(&self, name: &str) -> RequestTook {
+        let mut queries: Vec<QueryTook> = self.queries.iter().map(|(q, (n, d, w))| QueryTook { sql: q.clone(), count: *n, total_ms: ms(*d), worst_ms: ms(*w) }).collect();
+        queries.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms).then_with(|| a.sql.cmp(&b.sql)));
+        queries.truncate(10);
+        RequestTook { request: name.into(), given_up: self.given_up, all: self.all.told(), waited: self.waited.told(), database: self.database.told(), outside: self.outside.told(), own: self.own.told(), sending: self.sending.told(), bytes: self.bytes, queries }
+    }
+}
+/// The same for a request that is asked again and again in a speed test, apart from what is kept of others.
+#[derive(Default)]
+pub struct Tally(Kind);
+pub struct Once { all: Duration, spent: Spent }
+impl Once { pub fn ms(&self) -> f64 { fine(self.all) } }
+impl Tally {
+    pub fn add(&mut self, o: Once) { let asked: Vec<_> = o.spent.questions().into_iter().map(|(q, x)| (plain(&q), x)).collect(); self.0.add(o.all, &o.spent, asked); }
+    pub fn told(&self, name: &str) -> RequestTook { self.0.told(name) }
+}
+/// Follows one request of a speed test.
+pub async fn measure<T>(f: impl Future<Output = T>) -> (T, Once) {
+    let (trace, from) = (Arc::new(Trace::default()), Instant::now());
+    let out = REQUEST.scope(trace.clone(), f).await;
+    let all = from.elapsed();
+    let spent = std::mem::take(&mut *trace.0.lock().unwrap_or_else(|e| e.into_inner()));
+    (out, Once { all, spent })
+}
 #[derive(Default)]
 struct Shown { first: Times, done: Times }
 struct Kept { since: i64, /** Questions without what was put in them, by how they were asked */ plain: HashMap<String, Arc<str>>, recent: VecDeque<Arc<Recording>>, next: u64, kinds: BTreeMap<String, Kind>, pages: BTreeMap<String, Shown>, slowest: VecDeque<Arc<Recording>> }
@@ -221,15 +261,18 @@ impl Timings {
     pub fn switch(&self, a: &App, on: bool) {
         if self.on.swap(on, Relaxed) == on { return }
         if on { *self.kept.lock().unwrap() = Kept::default(); }
-        a.db.time(on);
+        a.db.time(on || a.speed.running());
     }
+    /// The database also says how long questions take while speed is tested.
+    pub fn told(&self, a: &App, testing: bool) { a.db.time(testing || self.on()); }
 }
 
 fn ms(d: Duration) -> f64 { (d.as_secs_f64() * 10_000.0).round() / 10.0 }
 
 /// Follows each request. What stays open on purpose, such as news for a page or a worker asking for its next job, isn't slow.
 pub async fn follow(State(a): S, req: Request, next: Next) -> Response {
-    if !a.timings.on() { return next.run(req).await; }
+    // One of a speed test is followed there.
+    if !a.timings.on() || REQUEST.try_with(|_| ()).is_ok() { return next.run(req).await; }
     // Only the pattern of the address is kept: `/scenes/{id}`.
     let Some(path) = req.extensions().get::<MatchedPath>().map(|p| p.as_str().trim_start_matches("/api/v1").to_string()) else { return next.run(req).await };
     if path == "/events" || path.starts_with("/work/") || path.starts_with("/server/timings") { return next.run(req).await; }
@@ -260,9 +303,7 @@ impl Underway {
         let database = s.database();
         let own = s.worked.saturating_sub(database);
         let header = format!("wait;dur={}, db;dur={}, out;dur={}, own;dur={}, total;dur={}", ms(s.waited), ms(database), ms(s.outside), ms(own), ms(all));
-        let mut asked: HashMap<String, (u64, Duration, Duration)> = HashMap::new();
-        let many = s.queries.len();
-        for (q, f, t) in &s.queries { let (q, d) = (q.clone(), *t - *f); let e = asked.entry(q).or_default(); *e = (e.0 + 1, e.1 + d, e.2.max(d)); }
+        let (asked, many) = (s.questions(), s.queries.len());
         if all >= SLOW {
             let most = asked.iter().max_by_key(|x| x.1.1).map(|(q, x)| (plain(q), *x));
             let of = most.as_ref().map(|(q, (n, d, _))| format!(", most in {n} × {}: {q}", secs(*d))).unwrap_or_default();
@@ -272,8 +313,8 @@ impl Underway {
         }
         {
             let mut k = self.a.timings.kept.lock().unwrap_or_else(|e| e.into_inner());
-            let mut spans: Vec<Span> = s.spans.into_iter().map(|(part, f, t)| Span { part, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: None }).collect();
-            for (q, f, t) in s.queries {
+            let mut spans: Vec<Span> = std::mem::take(&mut s.spans).into_iter().map(|(part, f, t)| Span { part, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: None }).collect();
+            for (q, f, t) in std::mem::take(&mut s.queries) {
                 if spans.len() >= SPANS { break; }
                 if t - f >= SEEN { spans.push(Span { part: Busy::Database, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: Some(k.plain(q)) }); }
             }
@@ -291,12 +332,7 @@ impl Underway {
             let k = k.kinds.entry(kind.clone()).or_default();
             // How long it would have taken isn't known, so it isn't among the times of its kind.
             if status.is_none() { k.given_up += 1; return header; }
-            k.all.add(all); k.waited.add(s.waited); k.database.add(database); k.outside.add(s.outside); k.own.add(own);
-            for (q, (n, d, w)) in asked {
-                if k.queries.len() >= 100 && !k.queries.contains_key(&q) { continue; }
-                let e = k.queries.entry(q).or_default();
-                *e = (e.0 + n, e.1 + d, e.2.max(w));
-            }
+            k.add(all, &s, asked);
         }
         header
     }
@@ -327,10 +363,10 @@ impl Drop for Sending {
 // Asking for them -------------------------------------------------------------------------------
 
 /// Times in milliseconds. The median and `p95_ms` are of the last 1,000.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
 struct Took { count: u64, median_ms: f64, /** 95 of 100 were quicker */ p95_ms: f64, worst_ms: f64, /** All together */ total_ms: f64 }
-#[derive(Serialize, ToSchema)]
-struct RequestTook {
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
+pub struct RequestTook {
     /// Its kind, never which scene or what was searched
     #[schema(example = "GET /scenes/{id}")] request: String, #[serde(flatten)] all: Took,
     /// Nobody waited for the answer any more, such as after leaving the page. They aren't in the times or in `count`
@@ -340,7 +376,8 @@ struct RequestTook {
     /// Making the answer smaller and reading files, while it was sent. Not the network
     sending: Took, /** Sent, all together */ bytes: u64, /** What took longest in the database, at most ten */ queries: Vec<QueryTook>,
 }
-#[derive(Serialize, ToSchema)]
+impl RequestTook { pub fn typical(&self) -> f64 { self.all.median_ms } }
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
 struct QueryTook { /** The question, with `?` for what was put in it */ sql: String, count: u64, total_ms: f64, worst_ms: f64 }
 #[derive(Serialize, ToSchema)]
 struct PageTook { #[schema(example = "scenes")] page: String, /** Until something of it was there */ first: Took, /** Until it and its pictures were complete */ done: Took }
@@ -377,12 +414,7 @@ async fn timings(State(a): S, who: Who, Query(q): Query<How>) -> R<Response> {
     let scenes = crate::api::blocking(move || b.db.read(|c| Ok(c.query_row("SELECT count(*) FROM scenes", [], |r| r.get(0))?))).await?;
     let r = {
         let k = a.timings.kept.lock().unwrap();
-        let mut requests: Vec<RequestTook> = k.kinds.iter().map(|(name, k)| {
-            let mut queries: Vec<QueryTook> = k.queries.iter().map(|(q, (n, d, w))| QueryTook { sql: q.clone(), count: *n, total_ms: ms(*d), worst_ms: ms(*w) }).collect();
-            queries.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms).then_with(|| a.sql.cmp(&b.sql)));
-            queries.truncate(10);
-            RequestTook { request: name.clone(), given_up: k.given_up, all: k.all.told(), waited: k.waited.told(), database: k.database.told(), outside: k.outside.told(), own: k.own.told(), sending: k.sending.told(), bytes: k.bytes, queries }
-        }).collect();
+        let mut requests: Vec<RequestTook> = k.kinds.iter().map(|(name, k)| k.told(name)).collect();
         requests.sort_by(|a, b| b.all.total_ms.total_cmp(&a.all.total_ms));
         let mut pages: Vec<PageTook> = k.pages.iter().map(|(p, s)| PageTook { page: p.clone(), first: s.first.told(), done: s.done.told() }).collect();
         pages.sort_by(|a, b| b.done.median_ms.total_cmp(&a.done.median_ms));

@@ -537,6 +537,22 @@ fn sees(a: &App, who: &Who, kind: &str, id: i64) -> Result<bool> {
 
 // The description ---------------------------------------------------------------------------------------
 
+/// Whether this request of a plugin that is on says that it changes nothing.
+pub fn reads(a: &App, id: &str, name: &str) -> Result<bool> {
+    let Some(m) = on(a, id)? else { return Ok(false) };
+    Ok(read(&plugins::folder(a, id), &m).unwrap_or_default().get(name).is_some_and(|r| r.reads))
+}
+/// Those that can be asked without saying anything, by plugin and name.
+pub fn reading(a: &App) -> Result<Vec<(String, String)>> {
+    let mut out = vec![];
+    for (id, m) in plugins::sync(a)? {
+        let Ok(m) = m else { continue };
+        if m.api.is_none() || !plugins::adds(a, &id, KIND)? { continue }
+        let all = read(&plugins::folder(a, &id), &m).unwrap_or_default();
+        out.extend(all.iter().filter(|(_, r)| r.reads && r.r#in["required"].as_array().is_none_or(|l| l.is_empty())).map(|(n, _)| (id.to_string(), n.clone())));
+    }
+    Ok(out)
+}
 /// Adds the requests of the plugins that are on, as far as this person may ask them. Only for someone who is signed in:
 /// which plugins there are is nobody else's business.
 pub fn describe(a: &App, who: &Who, all: &mut Value) -> Result<()> {
