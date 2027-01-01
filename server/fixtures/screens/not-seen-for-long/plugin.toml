@@ -3,5 +3,7 @@ id = "not-seen-for-long"
 name = "Not seen for long"
 version = "0.1.0"
 protocol = 1
+about = "Scenes you watched once, and not lately"
+icon = "history"
 adds = ["screens"]
 screens = ["old.json"]

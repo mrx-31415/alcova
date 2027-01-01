@@ -25,7 +25,7 @@ import kotlin.coroutines.resumeWithException
 class Problem(val status: Int, val code: String, message: String) : IOException(message)
 
 @PublishedApi internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false
-    serializersModule = SerializersModule { polymorphicDefaultDeserializer(Block::class) { Block.Unknown.serializer() } } }
+    serializersModule = SerializersModule { polymorphicDefaultDeserializer(Block::class) { Block.Unknown.serializer() }; polymorphicDefaultDeserializer(ScreenBlock::class) { ScreenBlock.Unknown.serializer() } } }
 
 /** One server, as one person. Requests name nobody: the token says who asks. */
 class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpClient(), /** The server no longer knows this device */ private val stranger: () -> Unit = {}) {
@@ -42,6 +42,9 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
 
     suspend inline fun <reified T> get(path: String): T = json.decodeFromString(ask("GET", path, null))
     suspend inline fun <reified B, reified T> post(path: String, body: B): T = json.decodeFromString(ask("POST", path, json.encodeToString(body)))
+
+    /** Where the answer says nothing. */
+    suspend inline fun <reified B> nothing(path: String, body: B) { ask("POST", path, json.encodeToString(body)) }
 
     @PublishedApi internal suspend fun ask(method: String, path: String, body: String?): String {
         val call = http.newCall(Request.Builder().url(at("/api/v1$path")).method(method, body?.toRequestBody("application/json".toMediaType()) ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null).build())
@@ -60,6 +63,7 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
         val call = http.newCall(Request.Builder().url(at("/api/v1$path")).build())
         return withContext(Dispatchers.IO) { call.wait().use { r -> if (r.isSuccessful) r.body.bytes() else throw Problem(r.code, "unknown", "The server answered ${r.code}") } }
     }
+    suspend inline fun <reified B, reified T> put(path: String, body: B): T = json.decodeFromString(ask("PUT", path, json.encodeToString(body)))
     suspend fun delete(path: String) { ask("DELETE", path, null) }
     /** Stars and hearts. `kind` is scene or performer. Null takes the rating away. */
     suspend fun rate(kind: String, id: Long, rating: Int?) { val at = "/me/ratings/$kind/$id"; if (rating == null) delete(at) else ask("PUT", at, json.encodeToString(Rated(rating))) }

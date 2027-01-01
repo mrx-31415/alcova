@@ -50,8 +50,9 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Cast
-import io.github.mrx31415.alcova.core.SceneQuery
+import io.github.mrx31415.alcova.core.SceneTime
 import io.github.mrx31415.alcova.core.day
+import io.github.mrx31415.alcova.core.outOfTen
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.time
 import io.github.mrx31415.alcova.shared.Alcova
@@ -93,8 +94,8 @@ import kotlinx.coroutines.CancellationException
                     Text(heading(x.title), style = Tight, fontSize = 40.sp, lineHeight = 42.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 run {
-                    Row { Dim(listOfNotNull(x.duration?.let(::time), x.height?.let { if (it >= 2000) "4K" else "${it}p" }, x.my.plays.takeIf { it > 0 }?.let { if (it == 1) "watched once" else "watched $it times" }).joinToString("  ·  ")); x.my.rating?.let { Text("   ★ $it/10", color = Ink.third, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) } }
-                    if (x.cast.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) { itemsIndexed(x.cast, { _, c -> c.id }) { _, c -> Who(api, c, { a.some(c.name, SceneQuery.with("performers", c.id)) }, Modifier.remembered(page, "who-${c.id}")) } }
+                    Row { Dim(listOfNotNull(x.duration?.let(::time), x.height?.let { if (it >= 2000) "4K" else "${it}p" }, x.my.plays.takeIf { it > 0 }?.let { if (it == 1) "watched once" else "watched $it times" }).joinToString("  ·  ")); x.my.rating?.let { Text("   ★ ${outOfTen(it)}", color = Ink.third, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) } }
+                    if (x.cast.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) { itemsIndexed(x.cast, { _, c -> c.id }) { _, c -> Who(api, c, { a.person(c.id, c.name, c.picture) }, Modifier.remembered(page, "who-${c.id}")) } }
                     x.details?.let { Dim(it, lines = if (x.moments.isEmpty()) 4 else 2) }
                     if (x.tags.isNotEmpty()) Dim(x.tags.joinToString("  ·  ") { it.name }, lines = 1)
                     x.duration?.let { d -> tracks?.let { t -> Strip(t, d, Modifier.padding(top = 4.dp)) } }
@@ -110,10 +111,11 @@ import kotlinx.coroutines.CancellationException
                 problem?.let { Text("$it.", color = Ink.bad); Press("Try again", { tries++ }, Modifier.remembered(page, "again", true)) }
             }
             if (!x.missing && x.moments.isNotEmpty()) {
-                Heading("Moments", Modifier.padding(start = Edge, top = 14.dp))
+                val menus = LocalMenus.current
+                Row(Modifier.padding(start = Edge, top = 14.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading("Moments"); holding(a.me, "moment")?.let { Dim(it) } }
                 LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     itemsIndexed(x.moments, { _, m -> m.id }) { _, m ->
-                        PictureCard(m.title, time(m.seconds), Modifier.width(180.dp).remembered(page, "moment-${m.id}"), 16f / 9, { a.go(Page.Play(x.id, m.seconds)) }) { MomentPicture(api, m.id, x.sprites, (m.seconds / (x.duration ?: 1.0)).toFloat()) }
+                        PictureCard(m.title, time(m.seconds), Modifier.width(180.dp).remembered(page, "moment-${m.id}"), 16f / 9, { a.go(Page.Play(x.id, m.seconds)) }, offered(a, "moment", m.title) { SceneTime.of(x.id, m.seconds, m.end) }?.let { o -> { menus.open = o } }) { MomentPicture(api, m.id, x.sprites, (m.seconds / (x.duration ?: 1.0)).toFloat()) }
                     }
                 }
             }

@@ -35,6 +35,10 @@ fun source(api: Api, p: Playback): MediaSource {
     return ProgressiveMediaSource.Factory({ FromSecond(http.createDataSource()) }, ExtractorsFactory { arrayOf<Extractor>(Pieces(length)) }).createMediaSource(item)
 }
 
+/** Short clips, by their addresses on the server. */
+@OptIn(UnstableApi::class)
+fun films(api: Api, paths: List<String>): List<MediaSource> { val f = ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(api.http)); return paths.map { f.createMediaSource(MediaItem.fromUri(api.at(it).toString())) } }
+
 /** ExoPlayer asks for places in a file by byte. The bytes of a stream that is made on the way aren't known, so the upper half of
  *  that number is the time instead, in milliseconds, and the lower half what was read from there. */
 internal object Place {

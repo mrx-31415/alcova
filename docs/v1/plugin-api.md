@@ -245,7 +245,7 @@ the step that replaces a part of it is there.
 |---|---|---|---|
 | 1, built | Requests, the description, the store and its copies | Save, undo and list ratings by script | A plugin that keeps notes on scenes |
 | 2 | `review` | Rate made-up pictures on every kind of client | Checking chapter boundaries |
-| 3 | Actions on tags, a search from the closest frame to a time | Rate the library, one tag at a time, in an order that learns | More like this |
+| 3 | Actions on tags, a search from the closest frame to a time | Rate the library, one tag at a time, in an order that learns | Example search |
 | 4 | `manage` | Keep classes, their parents, descriptions and groups | Presets |
 | 5 | Vectors of one exact time on request | Take over old ratings at their own time, train as a job | |
 | 6 | Picking many in a grid, a box on a picture | Rate many at once, draw boxes | Choosing covers |

@@ -10,7 +10,7 @@ describe('interactive pages', () => {
     for (const bad of [undefined, '', '%', 'x', '3', '[1]', 'null']) expect(chosenIn(bad)).toEqual({})
   })
   it('are opened with what an action was pressed on', () => {
-    const all = [{ plugin: 'p', id: 's', name: 'S', icon: 'alike' as const, offers: [{ name: 'Go', places: ['player' as const], set: 'like' }] }, { plugin: 'q', id: 't', name: 'T', icon: null, offers: [] }]
+    const all = [{ plugin: 'p', id: 's', name: 'S', icon: 'alike' as const, shape: 'explore' as const, offers: [{ name: 'Go', places: ['player' as const], set: 'like' }] }, { plugin: 'q', id: 't', name: 'T', icon: null, shape: 'explore' as const, offers: [] }]
     expect(offers(all, 'moment')).toEqual([]); expect(offers(undefined, 'player')).toEqual([])
     // An icon this app doesn't know yet is a plug, as is none.
     expect([icon('alike'), icon(null), icon('later' as never)]).toEqual(['alike', 'plug', 'plug'])

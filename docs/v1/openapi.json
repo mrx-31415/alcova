@@ -18297,6 +18297,7 @@
           "made_by",
           "pages",
           "screens",
+          "plugins",
           "timings"
         ],
         "properties": {
@@ -18329,6 +18330,13 @@
               "$ref": "#/components/schemas/MyPage"
             },
             "description": "Pages plugins made for you"
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyPlugin"
+            },
+            "description": "All plugins that are on"
           },
           "scope": {
             "$ref": "#/components/schemas/Scope"
@@ -18986,6 +18994,48 @@
           }
         }
       },
+      "MyPlugin": {
+        "type": "object",
+        "description": "A plugin that is on, for a list of them",
+        "required": [
+          "id",
+          "name",
+          "tv"
+        ],
+        "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in a few words, if it says so",
+            "example": "Find moments that look like the ones you choose"
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenIcon",
+                "description": "None if it named none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "example-search"
+          },
+          "name": {
+            "type": "string",
+            "example": "Example search"
+          },
+          "tv": {
+            "type": "boolean",
+            "description": "Whether the TV app shows it"
+          }
+        }
+      },
       "MyScreen": {
         "type": "object",
         "description": "An interactive page of a plugin that is on",
@@ -18993,6 +19043,7 @@
           "plugin",
           "id",
           "name",
+          "shape",
           "offers"
         ],
         "properties": {
@@ -19013,7 +19064,7 @@
           },
           "name": {
             "type": "string",
-            "example": "More like this"
+            "example": "Example search"
           },
           "offers": {
             "type": "array",
@@ -19024,7 +19075,11 @@
           },
           "plugin": {
             "type": "string",
-            "example": "more-like-this"
+            "example": "example-search"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ScreenShape",
+            "description": "So a client can leave out pages that don't suit it"
           }
         }
       },
@@ -24691,7 +24746,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "example": "More like this"
+            "example": "Example search"
           },
           "places": {
             "type": "array",

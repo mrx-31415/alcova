@@ -6372,6 +6372,8 @@ export interface components {
             name: string;
             /** @description Pages plugins made for you */
             pages: components["schemas"]["MyPage"][];
+            /** @description All plugins that are on */
+            plugins: components["schemas"]["MyPlugin"][];
             scope: components["schemas"]["Scope"];
             /** @description Interactive pages of plugins */
             screens: components["schemas"]["MyScreen"][];
@@ -6635,17 +6637,34 @@ export interface components {
             picks: components["schemas"]["MyPick"][];
             total: number;
         };
+        /** @description A plugin that is on, for a list of them */
+        MyPlugin: {
+            /**
+             * @description What it is for, in a few words, if it says so
+             * @example Find moments that look like the ones you choose
+             */
+            about?: string | null;
+            icon?: components["schemas"]["ScreenIcon"] | null;
+            /** @example example-search */
+            id: string;
+            /** @example Example search */
+            name: string;
+            /** @description Whether the TV app shows it */
+            tv: boolean;
+        };
         /** @description An interactive page of a plugin that is on */
         MyScreen: {
             icon?: components["schemas"]["ScreenIcon"] | null;
             /** @example alike */
             id: string;
-            /** @example More like this */
+            /** @example Example search */
             name: string;
             /** @description What the plugin offers elsewhere, that opens this page */
             offers: components["schemas"]["ScreenOffer"][];
-            /** @example more-like-this */
+            /** @example example-search */
             plugin: string;
+            /** @description So a client can leave out pages that don't suit it */
+            shape: components["schemas"]["ScreenShape"];
         };
         Named: {
             /** Format: int64 */
@@ -8588,7 +8607,7 @@ export interface components {
         };
         /** @description An action of a plugin in a place of Alcova's. It opens the page with one value set to what it was pressed on */
         ScreenOffer: {
-            /** @example More like this */
+            /** @example Example search */
             name: string;
             places: components["schemas"]["OfferPlace"][];
             /**

@@ -17,7 +17,7 @@ same field, nothing is overwritten: the person chooses. Nothing writes to Stash 
 |---|---|---|
 | Done | Browse, filter, play and repair a library, copy it from Stash and keep both in sync, and add plugins such as Auto Seek | In 0.3.0 |
 | Now | Find details from the page itself, see which files can't be read, leave Stash for good, and run plugins on a Windows or Mac computer | The first two have issues. Leaving is being tried. Workers for Windows and Mac are in beta |
-| Next | Use Alcova from an app of its own on Android TV and on an Android phone | Both come with 0.5.0. The phone app shows the web pages, plugins included. On the TV, plugins' interactive pages are next |
+| Next | Use Alcova from an app of its own on Android TV and on an Android phone | Both come with 0.5.0. The phone app shows the web pages, plugins included. The TV app has a page for each plugin, also where one chooses or compares two. Answering about pictures stays in the web app |
 | Next | Get recommendations as in Curator, with matchups and Expand | The places for plugins are there. A new server now walks you through setting it up |
 | Later | Find scenes by a picture, and install plugins by others | Search by picture works for programs, without a page. Others' plugins wait for confinement |
 

@@ -3969,7 +3969,7 @@ test('a page a plugin describes follows what is chosen, from the player and with
   const cards = (await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'title', limit: 40 } })).json()).items as { id: number; title: string; missing: boolean }[]
   type T = { scene: number; at: number }
   const asked: { values: Record<string, unknown>; more?: { offset: number }; draws: string[] }[] = [], same = (a: T) => (b: T) => a.scene === b.scene && a.at === b.at
-  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), made_by: [{ kind: 'screens', plugin: 'alike', name: 'Alike' }], screens: [{ plugin: 'alike', id: 'like', name: 'More like this', icon: 'alike', offers: [{ name: 'More like this', places: ['player', 'moment'], set: 'like' }] }] } }) })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), made_by: [{ kind: 'screens', plugin: 'alike', name: 'Alike' }], screens: [{ plugin: 'alike', id: 'like', name: 'Example search', icon: 'alike', offers: [{ name: 'Example search', places: ['player', 'moment'], set: 'like' }] }] } }) })
   await page.route('**/api/v1/screens/alike/like/query', route => {
     const b = route.request().postDataJSON(); asked.push(b)
     const v = { like: [] as T[], unlike: [] as T[], ...b.values }
@@ -3977,16 +3977,16 @@ test('a page a plugin describes follows what is chosen, from the player and with
     const values = Object.fromEntries(Object.entries(v).filter(([, x]) => x && (!Array.isArray(x) || x.length))), times = (l: T[]) => l.map(t => ({ ...t, title: cards.find(c => c.id === t.scene)!.title, picture: `/api/v1/scenes/${t.scene}/frame?at=${t.at}`, problem: null }))
     const all = cards.filter(c => ![...v.like, ...v.unlike].some((t: T) => t.scene === c.id)), from = b.more?.offset ?? 0
     const main = v.like.length ? [{ block: 'moments', id: 'main.0', things: all.slice(from, from + 12).map(scene => ({ scene, at: 65, picture: null })), actions: [{ name: 'More', icon: 'plus' }, { name: 'Less', icon: 'minus' }], next: from + 12 < all.length ? from + 12 : null, problem: null }] : [{ block: 'text', id: 'start.0', text: 'Choose something to begin.' }]
-    return route.fulfill({ json: { id: 'like', name: 'More like this', about: 'What looks alike', by: 'Alike', shape: 'explore', values, main, controls: b.more ? [] : [{ block: 'chosen', id: 'controls.0', title: 'More like', times: times(v.like) }, { block: 'chosen', id: 'controls.1', title: 'Less like', times: times(v.unlike) }, { block: 'filter', id: 'controls.2', title: 'Only in', value: 'filter', now: v.filter ?? null }] } })
+    return route.fulfill({ json: { id: 'like', name: 'Example search', about: 'What looks alike', by: 'Alike', shape: 'explore', values, main, controls: b.more ? [] : [{ block: 'chosen', id: 'controls.0', title: 'More like', times: times(v.like) }, { block: 'chosen', id: 'controls.1', title: 'Less like', times: times(v.unlike) }, { block: 'filter', id: 'controls.2', title: 'Only in', value: 'filter', now: v.filter ?? null }] } })
   })
   // It is in the menu, and says how to begin.
   await page.goto('/#/screen/alike/like'); await page.reload()
-  await expect(page.getByRole('heading', { name: 'More like this', level: 1 })).toBeVisible(); await expect(page.getByText('Choose something to begin.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Example search', level: 1 })).toBeVisible(); await expect(page.getByText('Choose something to begin.')).toBeVisible()
   // It is offered near the title, with the time the video is at. The player's own bar stays as it is.
   const of = cards.find(c => !c.missing)!
   await page.goto(`/#/scene/${of.id}`)
-  const offer = page.locator('.facts2').getByRole('button', { name: 'More like this' }); await expect(offer.locator('use')).toHaveAttribute('href', /#i-alike$/); await noSideScroll(page)
-  await expect(page.locator('.player').getByRole('button', { name: 'More like this' })).toHaveCount(0)
+  const offer = page.locator('.facts2').getByRole('button', { name: 'Example search' }); await expect(offer.locator('use')).toHaveAttribute('href', /#i-alike$/); await noSideScroll(page)
+  await expect(page.locator('.player').getByRole('button', { name: 'Example search' })).toHaveCount(0)
   if (process.env.SHOT) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOT}/alike0-${info.project.name}.png` }) }
   await offer.click()
   await expect(page).toHaveURL(/#\/screen\/alike\/like\/.+/)

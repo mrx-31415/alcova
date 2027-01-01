@@ -1,7 +1,0 @@
-manifest = 1
-id = "more-like-this"
-name = "More like this"
-version = "0.1.0"
-protocol = 1
-adds = ["screens"]
-screens = ["alike.json"]

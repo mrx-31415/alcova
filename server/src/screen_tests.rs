@@ -13,7 +13,7 @@ fn sql(a: &App, q: &str) { a.db.write(|c| Ok(c.execute_batch(q)?)).unwrap() }
 async fn turn(c: &Client<'_>, id: &str, on: bool) { let r = c.ask("PUT", &format!("/plugins/{id}"), Some(json!({"on": on}))).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); }
 async fn page(c: &Client<'_>, at: &str, body: Value) -> Value { let r = c.ask("POST", &format!("/screens/{at}/query"), Some(body)).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); r.json() }
 fn ids(b: &Value) -> Vec<i64> { b["things"].as_array().unwrap().iter().map(|t| t["scene"]["id"].as_i64().unwrap()).collect() }
-const ALIKE: &str = "more-like-this/alike";
+const ALIKE: &str = "example-search/alike";
 const OLD: &str = "not-seen-for-long/old";
 
 /// Twenty scenes with vectors, of which every fifth is in a library only One sees.
@@ -23,7 +23,7 @@ async fn seen(t: &std::path::Path) -> Arc<App> {
     a.index.load(&a.db).unwrap();
     sql(&a, "DELETE FROM history; INSERT INTO history(person_id,scene_id,what,at) SELECT 2,id,'play',unixepoch()-3600*(10-id) FROM scenes WHERE id<4");
     install(&a, "eyes", &crate::visual_tests::manifest("eyes", 'a'));
-    put(&a, "more-like-this"); put(&a, "not-seen-for-long");
+    put(&a, "example-search"); put(&a, "not-seen-for-long");
     a
 }
 async fn index(a: &Arc<App>, one: &Client<'_>) {
@@ -41,12 +41,13 @@ async fn a_page_follows_what_is_pressed() {
     // Off, it isn't there, for anyone.
     assert_eq!(one.ask("POST", &format!("/screens/{ALIKE}/query"), Some(json!({}))).await.status, StatusCode::NOT_FOUND);
     assert_eq!(one.ask("GET", "/me", None).await.json()["screens"], json!([]));
-    turn(&one, "more-like-this", true).await;
+    turn(&one, "example-search", true).await;
     let mine = two.ask("GET", "/me", None).await.json()["screens"].clone();
-    assert_eq!(mine, json!([{"plugin": "more-like-this", "id": "alike", "name": "More like this", "icon": "alike", "offers": [{"name": "More like this", "places": ["player", "moment"], "set": "like"}]}]));
+    assert_eq!(mine, json!([{"plugin": "example-search", "id": "alike", "name": "Example search", "icon": "alike", "shape": "explore", "offers": [{"name": "Example search", "places": ["player", "moment"], "set": "like"}]}]));
+    assert_eq!(two.ask("GET", "/me", None).await.json()["plugins"], json!([{"id": "example-search", "name": "Example search", "about": "Find moments that look like the ones you choose", "icon": "alike", "tv": true}]));
     // Before anything is chosen it says how to begin.
     let r = page(&two, ALIKE, json!({})).await;
-    assert_eq!((&r["main"][0]["block"], &r["shape"], &r["by"], &r["values"]), (&json!("text"), &json!("explore"), &json!("More like this"), &json!({})));
+    assert_eq!((&r["main"][0]["block"], &r["shape"], &r["by"], &r["values"]), (&json!("text"), &json!("explore"), &json!("Example search"), &json!({})));
     // And with what this person watched lately, the last first.
     assert_eq!((&r["main"][1]["block"], ids(&r["main"][1])), (&json!("scenes"), vec![3, 2, 1]));
     // Before anything is indexed it says so in the block, and the rest of the page is there.
@@ -105,7 +106,7 @@ async fn a_page_follows_what_is_pressed() {
         json!({"press": {"block": "main.7", "action": 0, "thing": {"scene": 1, "at": 1}}}), json!({"press": {"block": "main.0", "action": 9, "thing": {"scene": 1, "at": 1}}}), json!({"press": {"block": "main", "thing": {"scene": 1, "at": 1}}}), json!({"press": {"block": "controls.2", "thing": {"scene": 1, "at": 1}}})] {
         assert_eq!(bad(b.clone()).await, StatusCode::BAD_REQUEST, "{b}");
     }
-    turn(&one, "more-like-this", false).await;
+    turn(&one, "example-search", false).await;
     assert_eq!(bad(json!({})).await, StatusCode::NOT_FOUND);
 }
 
@@ -138,8 +139,8 @@ async fn a_page_that_has_nothing_to_do_with_pictures() {
 fn mistakes_in_a_page_are_found_when_the_plugin_is() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 5);
-    put(&a, "more-like-this");
-    let dir = a.data.join("plugins/more-like-this");
+    put(&a, "example-search");
+    let dir = a.data.join("plugins/example-search");
     let (toml, ok) = (std::fs::read_to_string(dir.join("plugin.toml")).unwrap(), std::fs::read_to_string(dir.join("alike.json")).unwrap());
     let found = || plugins::sync(&a).unwrap().remove(0).1.map(|m| m.screens);
     assert_eq!(found(), Ok(vec!["alike.json".into()]));
