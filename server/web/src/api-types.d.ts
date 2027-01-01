@@ -7865,6 +7865,11 @@ export interface components {
              */
             bytes: number;
             database: components["schemas"]["Took"];
+            /**
+             * Format: int64
+             * @description Nobody waited for the answer any more, such as after leaving the page. They aren't in the times or in `count`
+             */
+            given_up: number;
             /** @description For another program: a plugin's, or the helper that cuts frames */
             outside: components["schemas"]["Took"];
             /** @description Everything else the server did for it */
@@ -9006,8 +9011,11 @@ export interface components {
             /** @description How many the database was asked */
             questions: number;
             request: string;
-            /** Format: int32 */
-            status: number;
+            /**
+             * Format: int32
+             * @description Of the answer. Null when nobody waited for it any more, so `ms` is how long someone did
+             */
+            status?: number | null;
             /** Format: double */
             waited_ms: number;
         };

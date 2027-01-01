@@ -3,7 +3,7 @@ import type { Schemas } from './api'
 import { everything, lay, short, sorted, timeline } from './flame'
 const took = (total_ms: number) => ({ count: 1, median_ms: 1, p95_ms: 1, worst_ms: 1, total_ms })
 const request = (request: string, all: number, parts: Partial<Record<'waited' | 'database' | 'outside' | 'own', number>>, queries: [string, number][] = []): Schemas['RequestTook'] => ({
-  request, ...took(all), waited: took(parts.waited ?? 0), database: took(parts.database ?? 0), outside: took(parts.outside ?? 0), own: took(parts.own ?? 0), sending: took(0), bytes: 0,
+  request, given_up: 0, ...took(all), waited: took(parts.waited ?? 0), database: took(parts.database ?? 0), outside: took(parts.outside ?? 0), own: took(parts.own ?? 0), sending: took(0), bytes: 0,
   queries: queries.map(([sql, total_ms]) => ({ sql, count: 2, total_ms, worst_ms: 1 })) })
 test('times are short', () => { expect([0.04, 9.94, 10, 999, 1000, 59_000, 552_000].map(short)).toEqual(['0.0 ms', '9.9 ms', '10 ms', '999 ms', '1.0 s', '59.0 s', '9.2 min']) })
 test('everything is its kinds of requests, what each was busy with, and the questions', () => {
