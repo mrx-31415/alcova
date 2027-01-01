@@ -1042,9 +1042,22 @@ test('searching everything finds settings too, last, and also when the library c
   await every.click(); await expect(page).toHaveURL(/#\/settings$/); await expect(page.getByLabel('Find a setting')).toHaveValue('scenes'); await expect(page.locator('.snav .hits a')).toHaveCount(n); await noSideScroll(page)
   await page.goBack(); await expect(page).toHaveURL(/#\/scenes$/); await expect(page.getByLabel('Search scenes')).toHaveValue('')
   await page.route('**/api/v1/search*', r => r.abort()); await find()
-  await page.locator('#fq').fill('dark'); await expect(page.locator('#found .hint')).toContainText("Couldn't search"); await expect(sets.first()).toContainText('Colours')
+  await page.locator('#fq').fill('dark'); await expect(page.locator('#found .hint')).toContainText('Alcova doesn’t answer right now'); await expect(sets.first()).toContainText('Colours')
   // SFW mode covers what is in the library, not the settings.
   await page.evaluate(() => { document.documentElement.dataset.sfw = 'blur'; document.documentElement.dataset.words = '' }); await expect(page.locator('#found .fsets')).toHaveCSS('filter', 'none')
+})
+
+test('searching goes on by itself once the server is back', async ({ page }) => {
+  await open(page); let missed = 0, back = false
+  await page.route('**/api/v1/search*', r => back ? r.continue() : (missed++, r.fulfill({ status: 502, body: '' })))
+  await (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
+  await page.locator('#fq').fill('birch'); const found = page.locator('#found')
+  await expect(found.getByRole('status')).toHaveText('Alcova doesn’t answer right now. Trying again…'); expect(missed).toBeGreaterThan(1); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/away-${test.info().project.name}.png` })
+  back = true; await expect(found.locator('.fp').getByText('Ada Birch')).toBeVisible(); await expect(found.getByRole('status')).toHaveCount(0)
+  // What the server itself refuses is said at once, and not asked again.
+  await page.unroute('**/api/v1/search*'); let asked = 0; await page.route('**/api/v1/search*', r => (asked++, r.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Not like that' } } })))
+  await page.locator('#fq').fill('ada'); await expect(found).toContainText("Couldn't search: Not like that"); await page.waitForTimeout(1200); expect(asked).toBe(1)
 })
 
 test('a scene plays, or says why not; Back returns to the same place', async ({ page }) => {
