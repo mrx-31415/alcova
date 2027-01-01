@@ -73,6 +73,7 @@ mod tags;
 mod examples;
 mod groups;
 mod themes;
+mod speed;
 mod timing;
 mod trash;
 mod unreadable;

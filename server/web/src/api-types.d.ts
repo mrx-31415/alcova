@@ -2922,6 +2922,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/speed/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The speed test that runs now, or null */
+        get: operations["now"];
+        put?: never;
+        post?: never;
+        /** Stop the speed test that runs. The rounds it did are kept */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What came out of speed tests, newest first */
+        get: operations["runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What came out of one speed test, for each request, also next to another run */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        /** Forget what came out of one speed test */
+        delete: operations["forget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed/suites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suites of requests for speed tests. The first comes with Alcova */
+        get: operations["suites"];
+        put?: never;
+        /** A new suite. Only requests that change nothing can be in it */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed/suites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Another name and other requests for a suite */
+        put: operations["replace"];
+        post?: never;
+        /** Remove a suite. What came out of its runs stays */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed/suites/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SpeedRun a suite
+         * @description It asks all its requests one after the other, and that as often as asked for. Work in the background waits meanwhile. One runs
+         *     at a time; `GET /speed/now` says how far it is, and `GET /speed/runs/{id}` has what came out.
+         */
+        post: operations["run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash": {
         parameters: {
             query?: never;
@@ -6780,6 +6890,22 @@ export interface components {
         };
         /**
          * @example {
+         *       "name": "Lists",
+         *       "requests": [
+         *         {
+         *           "limit_ms": 50,
+         *           "method": "GET",
+         *           "path": "/tags"
+         *         }
+         *       ]
+         *     }
+         */
+        NewSpeedSuite: {
+            name: string;
+            requests: components["schemas"]["SpeedRequest"][];
+        };
+        /**
+         * @example {
          *       "name": "Beach"
          *     }
          */
@@ -9069,6 +9195,128 @@ export interface components {
             /** @description The question, with `?` for what was put in it */
             sql?: string | null;
         };
+        SpeedChange: {
+            /**
+             * Format: double
+             * @description The typical time of the other run
+             */
+            before_ms: number;
+            /**
+             * Format: double
+             * @description Below 0 is faster
+             */
+            percent: number;
+            verdict: components["schemas"]["SpeedVerdict"];
+        };
+        /** @enum {string} */
+        SpeedMethod: "GET" | "POST";
+        /** @description The run that goes on */
+        SpeedNow: {
+            done: number;
+            name: string;
+            /** Format: int64 */
+            run: number;
+            /** @description Work in the background has to end first */
+            settling: boolean;
+            /** Format: int64 */
+            suite: number;
+            total: number;
+        };
+        /** @description One request of a suite */
+        SpeedRequest: {
+            body?: Record<string, never> | null;
+            /**
+             * Format: double
+             * @description The typical time has to be this or less, or the run fails
+             */
+            limit_ms?: number | null;
+            method: components["schemas"]["SpeedMethod"];
+            /** @description What it is called in reports. Its method and address if left out */
+            name?: string;
+            /**
+             * @description After `/api/v1`. `{scene}`, `{performer}`, `{studio}`, `{tag}`, `{moment}` and `{picture}` stand for the first one in the library
+             * @example /scenes/{scene}
+             */
+            path: string;
+        };
+        /** @description What came out for one request */
+        SpeedResult: {
+            asked: components["schemas"]["SpeedRequest"];
+            change?: components["schemas"]["SpeedChange"] | null;
+            /** @description Each time, in the order they were asked */
+            each_ms: number[];
+            /** @description Why it has no times */
+            error?: string | null;
+            /** @description Null without a limit */
+            passed?: boolean | null;
+            took?: components["schemas"]["RequestTook"] | null;
+        };
+        SpeedRun: components["schemas"]["SpeedRunAbout"] & {
+            requests: components["schemas"]["SpeedResult"][];
+        };
+        /** @description A run, without its requests */
+        SpeedRunAbout: {
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            at: number;
+            /** @description Work in the background went on meanwhile, so the times can be too long */
+            disturbed: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description False for a development build. Runs of the two can't be compared */
+            optimized: boolean;
+            /** @description Whether all limits were kept. Null without any */
+            passed?: boolean | null;
+            /**
+             * Format: int64
+             * @description In the library
+             */
+            scenes: number;
+            /** Format: int64 */
+            suite: number;
+            system: string;
+            threads: number;
+            /**
+             * Format: int32
+             * @description Rounds that count. Less than asked for if it was stopped or took too long
+             */
+            times: number;
+            /** Format: double */
+            took_s: number;
+            /**
+             * Format: double
+             * @description The typical times of all requests together
+             */
+            typical_ms: number;
+            version: string;
+        };
+        /** @description Requests that are measured together */
+        SpeedSuite: {
+            /**
+             * Format: int64
+             * @description 0 is the one that comes with Alcova, which can't be changed
+             */
+            id: number;
+            name: string;
+            requests: components["schemas"]["SpeedRequest"][];
+        };
+        /**
+         * @example {
+         *       "times": 30
+         *     }
+         */
+        SpeedTimes: {
+            /**
+             * Format: int32
+             * @description How often each request is asked, from 5 to 200. Two rounds that don't count come before
+             */
+            times: number;
+        };
+        /** @enum {string} */
+        SpeedVerdict: "faster" | "slower" | "same";
         /**
          * @example {
          *       "folders": [
@@ -16874,6 +17122,308 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SharedTheme"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedNow"] | null;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    runs: {
+        parameters: {
+            query?: {
+                /** @description Only those of this suite */
+                suite?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedRunAbout"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: {
+                /** @description The number of another run to compare it with */
+                to?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedRun"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    suites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedSuite"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSpeedSuite"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedSuite"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSpeedSuite"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedSuite"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeedTimes"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedNow"];
                 };
             };
             /** @description It didn't work. `code` says why */
