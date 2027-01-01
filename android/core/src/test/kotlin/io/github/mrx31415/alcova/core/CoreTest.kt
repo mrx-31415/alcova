@@ -167,6 +167,21 @@ class CoreTest {
         s.close()
     }
 
+    @Test fun anUpdateBringsWhatAndroidMakesReady() = runBlocking {
+        val sum = { x: String -> java.security.MessageDigest.getInstance("SHA-256").digest(x.toByteArray()).joinToString("") { "%02x".format(it) } }
+        val s = MockWebServer(); s.start()
+        fun asset(name: String, body: String) = """{"name":"$name","browser_download_url":"${s.url("/$name")}","size":${body.length},"digest":"sha256:${sum(body)}"}"""
+        val all = listOf(asset("alcova-tv-0.6.0.apk", "the app"), asset("alcova-tv-0.6.0-android9.dm", "nine"), asset("alcova-tv-0.6.0-android12.dm", "twelve"))
+        fun release(of: List<String>) = MockResponse(body = """{"tag_name":"v0.6.0","assets":[${of.joinToString()}]}""")
+        val u = Updates(okhttp3.OkHttpClient(), s.url("/latest").toString())
+        suspend fun look(android: Int, of: List<String> = all): NewVersion { s.enqueue(release(of)); return u.look("alcova-tv", "0.5.0", android)!! }
+        for ((android, body) in listOf(28 to "nine", 30 to "nine", 31 to "twelve", 36 to "twelve")) { val n = look(android); s.enqueue(MockResponse(body = body)); assertEquals(body, u.list(n)?.decodeToString()) }
+        assertEquals("too old for it", null, look(27).list); assertEquals("a release without it", null, u.list(look(30, all.take(1))))
+        // It is left out, and the app is installed all the same.
+        val n = look(30); s.enqueue(MockResponse(body = "damaged")); assertEquals(null, u.list(n)); s.enqueue(MockResponse(code = 404)); assertEquals(null, u.list(n))
+        s.close()
+    }
+
     @Test fun theStripShowsWhatThereIsMostOf() {
         fun row(label: String, from: Double, to: Double, score: Int, detail: Boolean = false) = Track(label, blocks = listOf(listOf(from, to)), first = from + 2, scores = List(60) { if (it * 10 >= from && it * 10 < to) score else 0 }, detail = detail)
         val t = Tracks("p", 10.0, listOf(row("b", 200.0, 400.0, 80), row("a", 0.0, 300.0, 60), row("hat", 0.0, 600.0, 99, true)))

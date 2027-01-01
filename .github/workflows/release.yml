@@ -62,8 +62,12 @@ jobs:
           mv made/windows/alcova.exe "$w/"; mv made/mac/alcova "$m/"; chmod +x "$m/alcova"
           for d in "$w" "$m"; do cp LICENSE THIRD-PARTY.md "$d/"; done
           zip -qr "$w.zip" "$w"; tar -czf "$m.tar.gz" "$m"
-          t="alcova-tv-${{ needs.release.outputs.version }}.apk" p="alcova-phone-${{ needs.release.outputs.version }}.apk"; mv made/android/tv-release.apk "$t"; mv made/android/phone-release.apk "$p"
-          for f in "$w.zip" "$m.tar.gz" "$t" "$p"; do sha256sum "$f" > "$f.sha256"; gh release upload "$TAG" "$f" "$f.sha256" --clobber; done
+          # The apps look for these names. Each app comes last, as it is what says that there is a new version.
+          apps=(); for app in tv phone; do
+            a="alcova-$app-${{ needs.release.outputs.version }}"; for v in android9 android12; do mv "made/android/$app-$v.dm" "$a-$v.dm"; apps+=("$a-$v.dm"); done
+            mv "made/android/$app-release.apk" "$a.apk"; apps+=("$a.apk")
+          done
+          for f in "$w.zip" "$m.tar.gz" "${apps[@]}"; do sha256sum "$f" > "$f.sha256"; gh release upload "$TAG" "$f" "$f.sha256" --clobber; done
   # One name for both images; Docker takes the one that fits.
   image:
     needs: [release, linux]

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.os.Build
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +43,7 @@ class Update(private val app: AlcovaApp, private val keep: Keep, private val sco
         if (updates == null || !on || part != null || !asked && looked != 0L && now - looked < 24 * 60 * 60 * 1000) return
         looked = now
         scope.launch {
-            try { found = updates.look(app.file, version); note = if (asked && found == null) "This is the newest version" else null }
+            try { found = updates.look(app.file, version, Build.VERSION.SDK_INT); note = if (asked && found == null) "This is the newest version" else null }
             catch (e: CancellationException) { throw e } catch (_: Exception) { looked = 0; if (asked) note = "Couldn't ask for new versions" }
         }
     }
@@ -58,7 +59,9 @@ class Update(private val app: AlcovaApp, private val keep: Keep, private val sco
                 id = installer.createSession(p)
                 installer.openSession(id).use { s ->
                     // Closed only once it is all there and is what was announced. Otherwise nothing is handed over.
-                    s.openWrite("app", 0, n.size).use { updates.fetch(n, it) { x -> part = x }; s.fsync(it) }
+                    s.openWrite("app.apk", 0, n.size).use { updates.fetch(n, it) { x -> part = x }; s.fsync(it) }
+                    // Android finds it by its name, which has to be the app's.
+                    updates.list(n)?.let { l -> s.openWrite("app.dm", 0, l.size.toLong()).use { it.write(l); s.fsync(it) } }
                     listen()
                     s.commit(PendingIntent.getBroadcast(app, id, Intent(done).setPackage(app.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
                 }
