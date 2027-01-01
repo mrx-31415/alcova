@@ -19,7 +19,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(edit_scene)) }
 
 /// Left out: unchanged. `null`: emptied.
-fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> { Option::<T>::deserialize(d).map(Some) }
+pub(crate) fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> { Option::<T>::deserialize(d).map(Some) }
 
 /// Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used.
 #[derive(Deserialize, ToSchema, Clone, Debug)]

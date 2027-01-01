@@ -4897,14 +4897,14 @@ test('a mood is made, used everywhere on this device, and left again', async ({ 
   await button.click(); await expect(menu).toBeVisible(); await expect(menu).toBeInViewport({ ratio: 1 }); await noSideScroll(page); await page.keyboard.press('Escape'); await expect(menu).toBeHidden()
   await page.goto('/#/moods/new'); await expect(page.getByRole('heading', { name: 'New mood' })).toBeVisible()
   const save = page.getByRole('button', { name: 'Save and use' }); await expect(save).toBeDisabled()
-  await page.getByLabel('Name of the mood').fill(name)
+  await page.getByLabel('Name of the mood').fill(name); const icons = page.getByRole('group', { name: 'Icon' }); await icons.getByRole('button', { name: 'Leaf' }).click(); await expect(icons.locator('[aria-pressed=true]')).toHaveAccessibleName('Leaf')
   const list = (l: string) => page.getByLabel(`${l}: find a tag, performer or studio`)
   await list('Never').fill(never.name); await page.locator('.mlist .sug button').filter({ hasText: 'Tag' }).filter({ hasText: never.name }).first().click()
   await expect(page.getByRole('list', { name: 'Never' })).toContainText(never.name)
   const left = page.locator('.left'); await expect(left).toHaveText(/^Leaves \d+ scenes$/); const n = (await left.textContent())!.match(/\d+/)![0]; expect(+n).toBeLessThan(+everything)
   await noSideScroll(page); await save.click()
   // Every list follows, and the button says which mood it is.
-  await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName(`Mood: ${name}`)
+  await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName(`Mood: ${name}`); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-leaf')
   expect(await count({})).toBe(+n); expect(await count({}, { 'alcova-mood': 'none' })).toBe(+everything)
   expect(await count({ filter: { field: 'tags', op: 'any', value: [never.id] } })).toBe(0)
   // A scene outside it, by its address.
@@ -4924,7 +4924,7 @@ test('a mood is made, used everywhere on this device, and left again', async ({ 
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page).toHaveURL(/#\/moods$/); await expect(row).toContainText('in use')
   await page.goto('/#/scenes'); await expect(total(page)).not.toHaveText(n); await expect(total(page)).not.toHaveText(everything)
   // Left again with two presses.
-  await button.click(); await menu.getByRole('button', { name: 'No mood' }).click(); await expect(menu).toBeHidden(); await expect(total(page)).toHaveText(everything); await expect(button).toHaveAccessibleName('Mood')
+  await button.click(); await menu.getByRole('button', { name: 'No mood' }).click(); await expect(menu).toBeHidden(); await expect(total(page)).toHaveText(everything); await expect(button).toHaveAccessibleName('Mood'); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood')
   await page.goto('/#/moods'); await row.getByRole('button', { name: 'Remove ' + name }).click(); await row.getByRole('button', { name: 'Remove this mood' }).click(); await expect(row).toHaveCount(0)
 })
 

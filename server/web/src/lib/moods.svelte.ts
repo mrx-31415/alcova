@@ -6,7 +6,7 @@ import { app } from './state.svelte'
 import { store } from './tags.svelte'
 /** The mood this device is in, and the one that is being made or changed. */
 export type Mood = Schemas['Mood']
-export type Draft = { id: number | null; name: string; guesses: boolean; view: View }
+export type Draft = { id: number | null; name: string; icon: string | null; guesses: boolean; view: View }
 const KEPT = 'alcova.mood', SAID = 'alcova.moodChanged'
 /** What is being changed with the filter panel, and the filter of one's own that stood there. Kept for a reload. */
 type Panel = { draft: Draft; own: View }
@@ -48,7 +48,7 @@ class Moods {
     await this.load()
   }
   async save(d: Draft) {
-    const view = whole({ ...($state.snapshot(d.view) as View), q: '' }), body = { name: d.name.trim(), guesses: d.guesses, filter: filterOf(view), editor: { sets: view.sets, cur: view.cur } }
+    const view = whole({ ...($state.snapshot(d.view) as View), q: '' }), body = { name: d.name.trim(), icon: d.icon ?? null, guesses: d.guesses, filter: filterOf(view), editor: { sets: view.sets, cur: view.cur } }
     const m = d.id == null ? await api.post<Mood>('/me/moods', body) : await api.change<Mood>('/me/moods/' + d.id, body)
     if (m.id === this.current) { this.#again(); localStorage[SAID] = String(Date.now()) }
     await this.load()
@@ -58,7 +58,7 @@ class Moods {
     await api.delete('/me/moods/' + id)
     await this.load(); localStorage[SAID] = String(Date.now())
   }
-  draftOf(m: Mood): Draft { return { id: m.id, name: m.name, guesses: m.guesses, view: viewOf(m) } }
+  draftOf(m: Mood): Draft { return { id: m.id, name: m.name, icon: m.icon ?? null, guesses: m.guesses, view: viewOf(m) } }
   /** Shows the mood in the filter panel, where it can be anything. Meanwhile nothing is left out, or it couldn't be changed freely. */
   open(d: Draft) {
     this.panel = { draft: $state.snapshot(d) as Draft, own: $state.snapshot(app.scenes) as View }
@@ -77,7 +77,7 @@ class Moods {
     this.draft = draft; location.hash = '#/moods/' + (draft.id ?? 'new')
   }
   /** Makes one from the filter on the page. */
-  from(view: View) { this.draft = { id: null, name: '', guesses: true, view: { ...($state.snapshot(view) as View), q: '' } }; location.hash = '#/moods/new' }
+  from(view: View) { this.draft = { id: null, name: '', icon: null, guesses: true, view: { ...($state.snapshot(view) as View), q: '' } }; location.hash = '#/moods/new' }
   /** The next person using this tab starts without them. */
   clear() { this.list = []; this.current = null; this.known = false; this.panel = null; this.draft = null; all.on = false; sessionStorage.removeItem(KEPT) }
 }

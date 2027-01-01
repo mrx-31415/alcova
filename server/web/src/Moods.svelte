@@ -3,7 +3,7 @@
   import { api, type Schemas } from './lib/api'
   import { parts, type Chip } from './lib/filter'
   import { num } from './lib/format'
-  import { filterOf, says, simple, toView } from './lib/mood'
+  import { filterOf, iconOf, ICONS, says, simple, toView } from './lib/mood'
   import { moods, type Draft, type Mood } from './lib/moods.svelte'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
@@ -22,7 +22,7 @@
       if (waits && String(waits.id ?? 'new') === id) { d = waits; return }
       if (d && String(d.id ?? 'new') === id) return
       const m = moods.list.find(m => String(m.id) === id)
-      d = id === 'new' ? { id: null, name: '', guesses: true, view: toView({ only: [], never: [] }) } : m ? moods.draftOf(m) : null
+      d = id === 'new' ? { id: null, name: '', icon: null, guesses: true, view: toView({ only: [], never: [] }) } : m ? moods.draftOf(m) : null
       gone = !d
     })
   })
@@ -46,6 +46,7 @@
   <form onsubmit={e => { e.preventDefault(); if (ready) void save(d!.id == null) }}>
     <div class="sets">
       <div class="set1 tall"><div><h3>Name</h3></div><label class="fld"><input class="word" aria-label="Name of the mood" bind:value={d.name} maxlength="60" autocomplete="off" required /></label></div>
+      <div class="set1 tall"><div><h3>Icon</h3><p>Shown at the top while you are in this mood.</p></div><div class="icons" role="group" aria-label="Icon">{#each [[null, 'The one for moods'], ...Object.entries(ICONS)] as [icon, label] (icon)}<button type="button" aria-pressed={d.icon === icon} aria-label={label} title={label} onclick={() => (d!.icon = icon)}><Icon name={iconOf({ icon })} /></button>{/each}</div></div>
       {#if lists}{@const taken = [...lists.only, ...lists.never]}
         <MoodList label="Only" says="Shows only scenes with any of these. Leave it empty for no limit." chips={lists.only} not={false} {taken} change={l => put(l, lists.never)} />
         <MoodList label="Never" says="Leaves out every scene with any of these, wherever in it they are." chips={lists.never} not={true} {taken} change={l => put(lists.only, l)} />
@@ -66,7 +67,7 @@
   <div class="head"><h1>Moods</h1></div>
   <p class="mock">A mood is a filter for all of Alcova at once. Every list, count and search follows it on this device, until you change it or the next morning.</p>
   {#if moods.list.length}<div class="sets">{#each moods.list as m (m.id)}
-    <div class="set1 row1" class:tall={removing === m.id}><div><h3 class="word">{m.name}</h3><p>{m.scenes == null ? 'This no longer works. Change it to use it again' : `${num(m.scenes)} ${m.scenes === 1 ? 'scene' : 'scenes'}`}{m.id === moods.current ? ', in use' : ''}</p></div>
+    <div class="set1 row1" class:tall={removing === m.id}><span class="micon"><Icon name={iconOf(m)} /></span><div class="mname"><h3 class="word">{m.name}</h3><p>{m.scenes == null ? 'This no longer works. Change it to use it again' : `${num(m.scenes)} ${m.scenes === 1 ? 'scene' : 'scenes'}`}{m.id === moods.current ? ', in use' : ''}</p></div>
       {#if removing === m.id}<div class="buttons" role="group" aria-label="Remove {m.name}?"><button class="do danger" disabled={busy} onclick={() => act(async () => { await moods.remove(m.id); removing = null })}>Remove this mood</button><button class="do" onclick={() => (removing = null)}>Keep it</button></div>
       {:else}<div class="buttons"><button class="do" disabled={busy || m.scenes == null} aria-pressed={m.id === moods.current} onclick={() => use(m)}>{m.id === moods.current ? 'Stop' : 'Use'}</button><a class="do" href="#/moods/{m.id}" aria-label="Change {m.name}">Change</a><button class="do" aria-label="Remove {m.name}" onclick={() => (removing = m.id)}>Remove</button></div>{/if}</div>
   {/each}</div>{/if}
@@ -77,8 +78,9 @@
 
 <style>
   .moodp { max-width: 760px; margin: 0 auto; } .head { gap: 10px; } .sback2 { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -10px; border-radius: 50%; } .sback2:hover { background: var(--up); }
-  .left { min-height: 24px; margin: 16px 2px 12px; font-weight: 600; } .buttons { margin-top: 16px; } .set1 .buttons { margin: 0; } .set1 > div:first-child { min-width: 0; } h3 { overflow-wrap: anywhere; }
+  .left { min-height: 24px; margin: 16px 2px 12px; font-weight: 600; } .buttons { margin-top: 16px; } .set1 .buttons { margin: 0; } .set1 > div:first-child { min-width: 0; } .row1 { align-items: center; gap: 14px; } .mname { flex: 1; min-width: 0; } .micon { display: grid; flex: none; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; width: 100%; } .icons button { display: grid; place-items: center; height: 44px; border-radius: calc(12px * var(--rs)); color: var(--dim); } .icons button:hover { background: var(--up); color: var(--ink); } .icons button[aria-pressed=true] { background: var(--accent); color: var(--on); } h3 { overflow-wrap: anywhere; }
   a.do { display: inline-grid; place-items: center; } .main { background: var(--accent); color: var(--on); }
   .says { display: grid; gap: 6px; } .says ul { margin: 0; padding-left: 20px; } .says li { overflow-wrap: anywhere; } .says b { color: var(--dim); }
-  @media (max-width: 760px) { .row1 { flex-wrap: wrap; } }
+  @media (max-width: 760px) { .row1 { flex-wrap: wrap; } .row1 .buttons { width: 100%; } }
 </style>

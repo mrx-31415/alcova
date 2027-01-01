@@ -2,6 +2,10 @@
 import { blank, filled, none, parts, question, type Chip, type Choice, type Kind, type Node, type View } from './filter'
 
 export const KINDS = ['tags', 'performers', 'studio'] as const satisfies readonly Kind[]
+/** What a mood can have instead of the icon for moods. None says much about what is in it, as whoever watches along sees it too. */
+export const ICONS: Record<string, string> = { sun: 'Sun', flame: 'Flame', candle: 'Candle', leaf: 'Leaf', wave: 'Waves', cloud: 'Cloud', rain: 'Rain', mountain: 'Mountain', feather: 'Feather', flower: 'Flower', wine: 'Wine glass', coffee: 'Cup', sofa: 'Sofa', two: 'Two people', heart: 'Heart', star: 'Star', sparkles: 'Sparkles', bolt: 'Bolt', crown: 'Crown', diamond: 'Diamond', note: 'Music', mask: 'Mask', dice: 'Dice', clock: 'Clock' }
+/** One from a newer or another app may not be here. */
+export const iconOf = (m: { icon?: string | null } | null | undefined) => m?.icon && Object.hasOwn(ICONS, m.icon) ? 'mood-' + m.icon : 'mood'
 export type Simple = { /** Any one of these is enough */ only: Chip[]; never: Chip[] }
 const known = (c: Chip) => (KINDS as readonly string[]).includes(c.kind)
 const bare = (s: Choice) => !s.saved && !s.conds?.length && !Object.values(s.r).some(r => r?.some(v => v !== '')) && !s.height && !s.unplayed && !s.fav && !s.not && !s.off

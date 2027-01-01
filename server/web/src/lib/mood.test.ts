@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blank, none, type Chip } from './filter'
-import { filterOf, morning, says, simple, toView, viewOf } from './mood'
+import page from '../../index.html?raw'
+import { filterOf, iconOf, ICONS, morning, says, simple, toView, viewOf } from './mood'
 const chip = (id: number, kind: Chip['kind'] = 'tags', not = false): Chip => ({ kind, id, name: 'n' + id, not })
 const ids = (l: Chip[]) => l.map(c => c.id)
 
@@ -32,6 +33,10 @@ describe('a mood', () => {
     const filter = { field: 'id', op: 'any', value: [1] }, v = viewOf({ name: 'x', filter })
     expect(simple(v)).toBeNull(); expect(filterOf(v)).toEqual({ all: [filter] })
     const made = toView({ only: [chip(1)], never: [] }); expect(filterOf(viewOf({ name: 'x', filter: {}, editor: { sets: made.sets, cur: 0 } }))).toEqual(filterOf(made))
+  })
+  it('has an icon that is drawn, or the one for moods', () => {
+    for (const icon of Object.keys(ICONS)) { expect(iconOf({ icon })).toBe('mood-' + icon); expect(page).toContain(`id="i-mood-${icon}"`) }
+    for (const m of [null, {}, { icon: null }, { icon: 'from elsewhere' }, { icon: 'toString' }]) expect(iconOf(m)).toBe('mood')
   })
   it('is over the next morning, also for one chosen after midnight', () => {
     const at = (h: number, day = 10) => new Date(2027, 0, day, h, 30)

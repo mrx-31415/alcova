@@ -83,7 +83,7 @@ You should see its name where it said **Saved filters**, and **Edited** once you
 A mood is a filter for all of Alcova at once: every list, count and search follows it, and so do the lists plugins make for you.
 
 1. Press **Mood** in the bar at the top, and then **Make a mood**.
-2. Give it a name. Under **Only**, choose tags, performers or studios a scene must have at least one of. Under **Never**, choose
+2. Give it a name, and an icon if you like: it takes the place of the moon in the bar while you are in this mood. Under **Only**, choose tags, performers or studios a scene must have at least one of. Under **Never**, choose
    what you don't want to see.
 3. Press **Save and use**. The line above the button says how many scenes are left.
 4. To take another one, or none, press **Mood** again and choose. It is for this device only, until you change it or the next

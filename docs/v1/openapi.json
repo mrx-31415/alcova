@@ -14110,6 +14110,13 @@
               "null"
             ]
           },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "None takes it away"
+          },
           "name": {
             "type": [
               "string",
@@ -19546,6 +19553,13 @@
             "type": "boolean",
             "description": "What a plugin found and nobody answered yet also leaves a scene out"
           },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -20098,6 +20112,13 @@
           "guesses": {
             "type": "boolean",
             "default": true
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods"
           },
           "name": {
             "type": "string"

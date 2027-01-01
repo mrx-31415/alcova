@@ -114,6 +114,7 @@ pub fn of(a: &App, who: &Who) -> Result<Option<Arc<Within>>> {
 
 #[derive(Serialize, ToSchema)]
 struct Mood { id: i64, #[schema(example = "Something light")] name: String, /** As for `/scenes/query` */ #[schema(value_type = Object)] filter: Value, /** What a plugin found and nobody answered yet also leaves a scene out */ guesses: bool,
+    /** The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods */ icon: Option<String>,
     /** Optional editable choices for the client that saved it */ #[schema(value_type = Option<Object>)] editor: Option<Value>,
     /** How many scenes fit. Nothing if the filter no longer works, such as after a field it uses went */ scenes: Option<u64> }
 #[derive(Serialize, ToSchema)]
@@ -121,7 +122,7 @@ struct Moods { /** The one this device is in */ current: Option<i64>, /** When i
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"name": "Something light", "filter": {"all": [{"field": "duration", "op": "lte", "value": 1200}, {"not": {"field": "tags", "op": "any", "value": [12], "children": true}}]}}))]
-struct NewMood { name: String, #[schema(value_type = Object)] filter: Value, #[serde(default = "yes")] #[schema(default = true)] guesses: bool, /** Optional editable choices for the client that saved it */ #[schema(value_type = Option<Object>)] editor: Option<Value> }
+struct NewMood { name: String, #[schema(value_type = Object)] filter: Value, #[serde(default = "yes")] #[schema(default = true)] guesses: bool, /** The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods */ icon: Option<String>, /** Optional editable choices for the client that saved it */ #[schema(value_type = Option<Object>)] editor: Option<Value> }
 /// As in a mood
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -132,26 +133,30 @@ fn yes() -> bool { true }
 /// What is left out stays as it is
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct ChangeMood { name: Option<String>, /** The choices of the one before go with its filter, so send `editor` as well if you have them */ #[schema(value_type = Option<Object>)] filter: Option<Value>, guesses: Option<bool>, #[schema(value_type = Option<Object>)] editor: Option<Value> }
+struct ChangeMood { name: Option<String>, /** The choices of the one before go with its filter, so send `editor` as well if you have them */ #[schema(value_type = Option<Object>)] filter: Option<Value>, guesses: Option<bool>, /** None takes it away */ #[serde(default, deserialize_with = "crate::edit::given")] #[schema(value_type = Option<String>)] icon: Option<Option<String>>, #[schema(value_type = Option<Object>)] editor: Option<Value> }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ChooseMood { /** None for no mood */ id: Option<i64>, /** Until then, in Unix seconds, such as the next morning. Otherwise until it is changed */ until: Option<i64> }
 
 /// A filter that doesn't work would show an error everywhere, so it isn't saved. It is tried as written, for what this person may
 /// ask, and as it is meant.
+fn drawn(icon: Option<&str>) -> Result<(), Problem> {
+    if icon.is_some_and(|i| i.is_empty() || i.len() > 20 || !i.bytes().all(|b| b.is_ascii_lowercase())) { return Err(Problem::field("icon", "Expected a name of at most 20 letters, a to z")) }
+    Ok(())
+}
 fn works(a: &App, who: &Who, filter: &Value) -> Result<()> {
     if !filter.is_object() { return Err(Problem::field("filter", "Expected an object").into()) }
     let tried = a.db.read(|c| a.index.query(c, &who.viewer, Some(filter), "", "id", false)).and_then(|_| within(a, &who.viewer, filter, true));
     tried.map(|_| ()).map_err(|e| Problem::field("filter", format!("{e:#}")).into())
 }
-type Row = (i64, String, String, bool, Option<String>);
-fn mood(a: &App, who: &Who, (id, name, filter, guesses, editor): Row) -> Result<Mood> {
+type Row = (i64, String, String, bool, Option<String>, Option<String>);
+fn mood(a: &App, who: &Who, (id, name, filter, guesses, editor, icon): Row) -> Result<Mood> {
     let filter: Value = serde_json::from_str(&filter)?;
     let scenes = within(a, &who.viewer, &filter, guesses).ok().map(|w| w.len());
-    Ok(Mood { id, name, filter, guesses, scenes, editor: editor.and_then(|e| serde_json::from_str(&e).ok()) })
+    Ok(Mood { id, name, filter, guesses, scenes, icon, editor: editor.and_then(|e| serde_json::from_str(&e).ok()) })
 }
-const COLUMNS: &str = "id,name,filter,guesses,editor";
-fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> { Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)) }
+const COLUMNS: &str = "id,name,filter,guesses,editor,icon";
+fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> { Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)) }
 fn taken(c: &rusqlite::Connection, who: i64, name: &str, but: Option<i64>) -> Result<()> {
     if c.prepare_cached("SELECT 1 FROM moods WHERE person_id=?1 AND name=?2 AND id IS NOT ?3")?.exists(params![who, name, but])? { return Err(Problem::field("name", "You already have a mood with this name").into()) }
     Ok(())
@@ -171,11 +176,12 @@ async fn moods(State(a): S, who: Who) -> R<Json<Moods>> {
 #[utoipa::path(post, path = "/me/moods", tag = "Me", request_body = NewMood, responses((status = 201, body = Mood)))]
 async fn make(State(a): S, who: Who, Json(b): Json<NewMood>) -> R<(StatusCode, Json<Mood>)> {
     let name = named(&b.name)?;
+    drawn(b.icon.as_deref())?;
     blocking(move || {
         works(&a, &who, &b.filter)?;
         let r = a.db.write(|c| {
             taken(c, who.id, &name, None)?;
-            Ok(c.query_row(&format!("INSERT INTO moods(person_id,name,filter,guesses,created_at,editor) VALUES(?1,?2,?3,?4,?5,?6) RETURNING {COLUMNS}"), params![who.id, name, b.filter.to_string(), b.guesses, db::now(), b.editor.as_ref().map(Value::to_string)], row)?)
+            Ok(c.query_row(&format!("INSERT INTO moods(person_id,name,filter,guesses,created_at,editor,icon) VALUES(?1,?2,?3,?4,?5,?6,?7) RETURNING {COLUMNS}"), params![who.id, name, b.filter.to_string(), b.guesses, db::now(), b.editor.as_ref().map(Value::to_string), b.icon], row)?)
         })?;
         Ok((StatusCode::CREATED, Json(mood(&a, &who, r)?)))
     }).await
@@ -184,12 +190,13 @@ async fn make(State(a): S, who: Who, Json(b): Json<NewMood>) -> R<(StatusCode, J
 #[utoipa::path(patch, path = "/me/moods/{id}", tag = "Me", params(("id" = i64, Path)), request_body = ChangeMood, responses((status = 200, body = Mood)))]
 async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<ChangeMood>) -> R<Json<Mood>> {
     let name = b.name.as_deref().map(named).transpose()?;
+    drawn(b.icon.as_ref().and_then(Option::as_deref))?;
     blocking(move || {
         if let Some(f) = &b.filter { works(&a, &who, f)?; }
         let r = a.db.write(|c| {
             if let Some(n) = &name { taken(c, who.id, n, Some(id))?; }
-            Ok(c.query_row(&format!("UPDATE moods SET name=coalesce(?3,name),filter=coalesce(?4,filter),guesses=coalesce(?5,guesses),editor=CASE WHEN ?4 IS NULL THEN editor ELSE ?6 END WHERE id=?1 AND person_id=?2 RETURNING {COLUMNS}"),
-                params![id, who.id, name, b.filter.as_ref().map(Value::to_string), b.guesses, b.editor.as_ref().map(Value::to_string)], row).optional()?.ok_or_else(Problem::not_found)?)
+            Ok(c.query_row(&format!("UPDATE moods SET name=coalesce(?3,name),filter=coalesce(?4,filter),guesses=coalesce(?5,guesses),editor=CASE WHEN ?4 IS NULL THEN editor ELSE ?6 END,icon=CASE WHEN ?7 THEN ?8 ELSE icon END WHERE id=?1 AND person_id=?2 RETURNING {COLUMNS}"),
+                params![id, who.id, name, b.filter.as_ref().map(Value::to_string), b.guesses, b.editor.as_ref().map(Value::to_string), b.icon.is_some(), b.icon.clone().flatten()], row).optional()?.ok_or_else(Problem::not_found)?)
         })?;
         Ok(Json(mood(&a, &who, r)?))
     }).await

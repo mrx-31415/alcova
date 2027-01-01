@@ -258,3 +258,22 @@ async fn a_mood_ends_by_itself() {
     assert_eq!((total(&c).await, &c.ask("GET", "/me/moods", None).await.json()["until"]), (1, &json!(later)));
     for (cookie, want) in [(format!("{id}.5"), 20), (format!("{id}.x"), 20), ("x".into(), 20), (id.to_string(), 1)] { c.cookie = Some(format!("alcova_mood={cookie}")); assert_eq!(total(&c).await, want, "{cookie}"); }
 }
+
+#[tokio::test]
+async fn a_mood_has_an_icon_of_its_own() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let one = Client::signed_in(&a, "One").await;
+    let new = |name: &str, icon: Value| json!({"name": name, "filter": {"field": "id", "op": "any", "value": [1]}, "icon": icon});
+    let made = one.ask("POST", "/me/moods", Some(new("m", json!("sun")))).await.json();
+    assert_eq!(made["icon"], "sun");
+    let path = format!("/me/moods/{}", made["id"]);
+    for (change, want) in [(json!({"name": "n"}), json!("sun")), (json!({"icon": "leaf"}), json!("leaf")), (json!({"icon": null}), Value::Null)] {
+        assert_eq!(one.ask("PATCH", &path, Some(change.clone())).await.json()["icon"], want, "{change}");
+    }
+    for bad in ["", "Sun", "a b", "<svg>", "averyveryverylongname"] {
+        assert_eq!(one.ask("POST", "/me/moods", Some(new("x", json!(bad)))).await.status, 400, "{bad}");
+        assert_eq!(one.ask("PATCH", &path, Some(json!({"icon": bad}))).await.status, 400, "{bad}");
+    }
+    assert_eq!(one.ask("GET", "/me/moods", None).await.json()["moods"][0]["icon"], Value::Null);
+}

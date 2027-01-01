@@ -4710,6 +4710,8 @@ export interface components {
             /** @description The choices of the one before go with its filter, so send `editor` as well if you have them */
             filter?: Record<string, never> | null;
             guesses?: boolean | null;
+            /** @description None takes it away */
+            icon?: string | null;
             name?: string | null;
         };
         /** @enum {string} */
@@ -6798,6 +6800,8 @@ export interface components {
             filter: Record<string, never>;
             /** @description What a plugin found and nobody answered yet also leaves a scene out */
             guesses: boolean;
+            /** @description The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods */
+            icon?: string | null;
             /** Format: int64 */
             id: number;
             /** @example Something light */
@@ -7021,6 +7025,8 @@ export interface components {
             filter: Record<string, never>;
             /** @default true */
             guesses: boolean;
+            /** @description The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods */
+            icon?: string | null;
             name: string;
         };
         /** @enum {string} */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { iconOf } from './lib/mood'
   import { moods } from './lib/moods.svelte'
   import Icon from './Icon.svelte'
   /** The button in the bar and the list it opens: two presses, and everything that is listed follows. */
@@ -17,13 +18,13 @@
     menu.style.left = Math.max(12, Math.min(r.left, innerWidth - 300 - 12)) + 'px'; menu.style.top = r.bottom + 8 + 'px'
   }
 </script>
-<button class="icon moodb" class:on={!!now} popovertarget="moods" bind:this={button} aria-label={now ? `Mood: ${now.name}` : 'Mood'} title={now ? `Mood: ${now.name}` : 'Mood'}><Icon name="mood" /><span class="word">{now ? `Mood: ${now.name}` : 'Mood'}</span></button>
+<button class="icon moodb" class:on={!!now} popovertarget="moods" bind:this={button} aria-label={now ? `Mood: ${now.name}` : 'Mood'} title={now ? `Mood: ${now.name}` : 'Mood'}><Icon name={iconOf(now)} /><span class="word">{now ? `Mood: ${now.name}` : 'Mood'}</span></button>
 <div id="moods" popover bind:this={menu} onbeforetoggle={place} role="group" aria-label="Mood">
   <h2>Mood</h2>
   {#if moods.list.length}
     <div class="all">
-      <button aria-pressed={!now} onclick={() => pick(null)}><span>No mood</span>{#if !now}<Icon name="check" />{/if}</button>
-      {#each moods.list as m (m.id)}<button aria-pressed={m.id === now?.id} disabled={m.scenes == null} onclick={() => pick(m.id)}><span class="word">{m.name}{#if m.scenes == null}<small>Has to be changed first</small>{/if}</span>{#if m.id === now?.id}<Icon name="check" />{/if}</button>{/each}
+      <button aria-pressed={!now} onclick={() => pick(null)}><Icon name="close" /><span>No mood</span>{#if !now}<Icon name="check" />{/if}</button>
+      {#each moods.list as m (m.id)}<button aria-pressed={m.id === now?.id} disabled={m.scenes == null} onclick={() => pick(m.id)}><Icon name={iconOf(m)} /><span class="word">{m.name}{#if m.scenes == null}<small>Has to be changed first</small>{/if}</span>{#if m.id === now?.id}<Icon name="check" />{/if}</button>{/each}
     </div>
     <a href="#/moods" onclick={() => menu?.hidePopover()}><Icon name="pen" /><span>Change moods</span></a>
   {:else}
@@ -41,7 +42,7 @@
   #moods :is(button, a) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 4px 12px; border-radius: calc(12px * var(--rs)); text-align: left; font-weight: 600; }
   #moods :is(button, a):hover { background: var(--up); } #moods button:disabled { opacity: .55; }
   #moods button span { flex: 1; min-width: 0; overflow-wrap: anywhere; } small { display: block; font-size: 13px; font-weight: 450; color: var(--dim); }
-  #moods :global(svg) { flex: none; width: 20px; height: 20px; } #moods button[aria-pressed=true] { background: var(--up); } #moods button[aria-pressed=true] :global(svg) { color: var(--accent); }
+  #moods :global(svg) { flex: none; width: 20px; height: 20px; } #moods button[aria-pressed=true] { background: var(--up); } #moods button[aria-pressed=true] :global(svg:last-child) { color: var(--accent); }
   .all { padding-bottom: 8px; border-bottom: 1px solid var(--line); } #moods a { margin-top: 8px; color: var(--dim); } p { padding: 2px 12px 6px; color: var(--dim); text-wrap: pretty; } .wrong { margin: 8px 4px 4px; padding: 10px 12px; }
   @media (max-width: 1365px) { .moodb { width: 40px; padding: 0; justify-content: center; } .moodb span { display: none; } }
   @media (max-width: 760px) { #moods { inset: auto 12px calc(84px + env(safe-area-inset-bottom)) 12px; width: auto; max-height: calc(100dvh - 104px - env(safe-area-inset-bottom)); } }
