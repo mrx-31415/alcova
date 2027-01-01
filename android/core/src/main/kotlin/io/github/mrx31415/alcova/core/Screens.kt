@@ -16,7 +16,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 // says what was pressed: see docs/v1/plugin-screens.md.
 
 /** A page in the menu, and what it offers to do elsewhere. */
-@Serializable data class MyScreen(val plugin: String, val id: String, val name: String, /** read, explore, review or compare. Null on an older server */ val shape: String? = null, val offers: List<Offer> = emptyList()) {
+@Serializable data class MyScreen(val plugin: String, val id: String, val name: String, /** read, explore, review or compare. Null on an older server */ val shape: String? = null, val icon: String? = null, val offers: List<Offer> = emptyList()) {
     /** Pages to answer about pictures, and what goes with them, are for a browser. */
     val fits get() = shape != "review" && shape != "read"
 }

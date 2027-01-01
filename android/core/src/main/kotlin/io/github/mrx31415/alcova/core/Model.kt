@@ -18,11 +18,17 @@ import kotlinx.serialization.json.putJsonArray
 @Serializable data class Claimed(val token: String? = null)
 /** A plugin that is on, and what it makes: moments, recommendations and so on. */
 @Serializable data class Maker(val kind: String, val plugin: String, val name: String)
-@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList(), val pages: List<MyPage> = emptyList(), val screens: List<MyScreen> = emptyList()) {
+@Serializable data class Me(val id: Long, val name: String, @SerialName("can_edit") val canEdit: Boolean = false, @SerialName("made_by") val madeBy: List<Maker> = emptyList(), val pages: List<MyPage> = emptyList(), val screens: List<MyScreen> = emptyList(), /** Empty on an older server */ val plugins: List<MyPlugin> = emptyList()) {
+    /** What a plugin says about itself, if the server tells. */
+    fun about(plugin: String) = plugins.firstOrNull { it.id == plugin }
+    /** Whether a plugin belongs on a TV. It does unless it says otherwise. */
+    fun onTv(plugin: String) = about(plugin)?.tv != false
     /** What plugins offer to do with something in this place: player or moment. */
-    fun offers(place: String) = screens.flatMap { s -> s.offers.filter { place in it.places }.map { s to it } }
+    fun offers(place: String) = screens.filter { onTv(it.plugin) }.flatMap { s -> s.offers.filter { place in it.places }.map { s to it } }
 }
 
+/** A plugin that is on, for a list of them. */
+@Serializable data class MyPlugin(val id: String, val name: String, /** What it is for, in a few words */ val about: String? = null, val icon: String? = null, val tv: Boolean = true)
 @Serializable data class Ref(val id: Long, val name: String)
 @Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0)
 @Serializable data class Card(

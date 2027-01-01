@@ -225,6 +225,10 @@ class CoreTest {
         assertEquals(listOf("F"), f.map { it.name }); assertEquals("""{"name":"F","filter":{"field":"my.plays","op":"eq","value":0}}""", f[0].value().toString())
         val me = json.decodeFromString<Me>("""{"id":1,"name":"A","screens":[{"plugin":"p","id":"alike","name":"Alike","icon":"alike","offers":[{"name":"More","places":["player","from-next-year"],"set":"like"}]}]}""")
         assertEquals("More", me.offers("player").single().second.name); assertTrue(me.offers("moment").isEmpty())
+        // A plugin says itself whether it belongs on a TV. An older server tells nothing, and then it does.
+        assertTrue(me.plugins.isEmpty() && me.onTv(me.screens[0].plugin))
+        val away = me.copy(plugins = listOf(MyPlugin(me.screens[0].plugin, "Away", tv = false)))
+        assertFalse(away.onTv(me.screens[0].plugin)); assertTrue(away.offers("player").isEmpty())
     }
 
     @Test fun whoMeetsWhom() {

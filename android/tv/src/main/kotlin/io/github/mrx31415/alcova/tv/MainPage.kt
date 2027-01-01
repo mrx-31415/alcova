@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -111,11 +112,9 @@ import kotlinx.coroutines.flow.first
                     a.wrongSearch?.let { Text("$it.", Modifier.padding(horizontal = Edge, vertical = 8.dp), color = Ink.bad) }
                     a.found?.let { Found(a, api, page, it, open) }
                 }
-                // One line for each, with what is in it.
-                Tab.Plugins -> LazyColumn(Modifier.testTag("plugins"), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(a.plugins, { _, p -> p.id }) { _, p -> Wide({ a.plugin(p) }, Modifier.remembered(page, "plugin-${p.id}")) { Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
-                        Heading(p.name); (listOfNotNull("For you".takeIf { p.lister }) + p.pages.map { it.name } + p.screens.map { it.name }).filter { it != p.name }.joinToString("  ·  ").ifEmpty { null }?.let { Dim(it, lines = 1) }
-                    } } }
+                // A card for each, as for the ways to compare two.
+                Tab.Plugins -> LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize().testTag("plugins"), contentPadding = PaddingValues(Edge, 12.dp, Edge, Edge), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    gridItems(a.plugins, { it.id }) { p -> Tile(p.name, p.about, Icons.of(p.icon), { a.plugin(p) }, Modifier.remembered(page, "plugin-${p.id}")) }
                 }
                 Tab.Settings -> Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
                     Looks(a, page)

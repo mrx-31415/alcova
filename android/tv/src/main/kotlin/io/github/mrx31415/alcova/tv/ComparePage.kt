@@ -49,12 +49,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -117,10 +114,6 @@ private val PATHS = mapOf(
     Mode.Mixed to "M3.5 7H7l9.5 10h4M3.5 17H7l2.8-3M13.7 9.9 16.5 7h4M17.8 4.2 20.6 7l-2.8 2.8M17.8 14.2l2.8 2.8-2.8 2.8", Mode.New to "M11 4.5l1.9 5.1 5.1 1.9-5.1 1.9L11 18.5l-1.9-5.1L4 11.5l5.1-1.9zM18.5 3.5v4M16.5 5.5h4M19 16.5v4M17 18.5h4",
     Mode.Quick to "M13 3 5.5 13.5H11L10 21l8-11h-5.5z", Mode.Climb to "M3.5 20h4.5v-4.5h4.5V11H17V6.5h3.5M4 11.5l6.5-6.5M6.5 4.5h4.2v4.2", Mode.Crown to "M4 17.5 3 7.5l5 4 4-6.5 4 6.5 5-4-1 10zM4.5 20.5h15",
     Mode.Cup to "M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0zM7.5 5.5H4v1.8a3.5 3.5 0 0 0 3.5 3.5M16.5 5.5H20v1.8a3.5 3.5 0 0 1-3.5 3.5M12 14v3.5M8.5 20.5h7M9.5 20.5l.5-3h4l.5 3")
-/** The web app's drawing for this mode. */
-@Composable private fun Drawn(mode: Mode, colour: Color, modifier: Modifier) { val path = remember(mode) { PathParser().parsePathString(PATHS.getValue(mode)).toPath() }
-    Canvas(modifier) { scale(size.minDimension / 24, Offset.Zero) { drawPath(path, colour, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)) } } }
-
 @Composable private fun Ways(a: Alcova, page: Page, v: Versus, m: Matching) = Column(Modifier.fillMaxSize().padding(horizontal = Edge, vertical = 30.dp).testTag("ways"), Arrangement.spacedBy(16.dp)) {
     val menus = LocalMenus.current; val w = m.world; val l = m.ladder; val many = plural(m.kind)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
@@ -130,13 +123,8 @@ private val PATHS = mapOf(
     }
     m.problem?.let { Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", m::again, Modifier.remembered(page, "again")) } }
     val go = { mode: Mode -> begin(mode, w, m, menus) { v.play(it) } }
-    for (row in Mode.entries.chunked(3)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) { for (mode in row) Surface({ go(mode) }, Modifier.weight(1f).height(156.dp).remembered(page, "way-${mode.name}", mode == Mode.Mixed), shape = ClickableSurfaceDefaults.shape(Round), scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Ink.panel, contentColor = Ink.text, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on)) {
-        Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(6.dp)) {
-            Drawn(mode, androidx.tv.material3.LocalContentColor.current, Modifier.size(34.dp))
-            Text(mode.label, style = Tight, fontSize = 22.sp, lineHeight = 26.sp); Text(if (mode == Mode.Quick && m.high > 0) "Your best is %,d points".format(m.high) else mode.about, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2)
-        }
-    } }
+    for (row in Mode.entries.chunked(3)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) { for (mode in row)
+        Tile(mode.label, if (mode == Mode.Quick && m.high > 0) "Your best is %,d points".format(m.high) else mode.about, listOf(Stroked(PATHS.getValue(mode))), { go(mode) }, Modifier.weight(1f).remembered(page, "way-${mode.name}", mode == Mode.Mixed)) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Press("Who comes up: ${m.among.say()}", { who(a, m, menus) }, Modifier.remembered(page, "who"), strong = m.among != Among())
         if (l != null && l.rungs.isNotEmpty()) Press("Ladder", v::ladder, Modifier.remembered(page, "ladder"))
@@ -315,7 +303,7 @@ private fun slot(bar: Rect, i: Int, n: Int): Rect { val w = bar.width / n; retur
         else -> Triple(0L, "That was all", "You picked between all of these. Let others come up, or undo the last pick.")
     }
     Column(Modifier.fillMaxSize().padding(Edge), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Drawn(r.mode, Ink.third, Modifier.size(52.dp))
+        Drawn(listOf(Stroked(PATHS.getValue(r.mode))), Modifier.size(52.dp), Ink.third)
         if (q != null) Text("%,d".format(q.score), color = Ink.accent, style = Tight, fontSize = 64.sp, lineHeight = 66.sp)
         m.world?.by?.get(id)?.let { o -> o.picture?.let { AsyncImage(api.picture(it, 480), null, Modifier.size(if (m.kind == "performer") 130.dp else 240.dp, if (m.kind == "performer") 190.dp else 130.dp).clip(Round), contentScale = if (m.kind == "performer") ContentScale.Crop else ContentScale.Fit) }; Title(o.name) }
         Heading(title); Dim(text)
@@ -340,7 +328,7 @@ private fun slot(bar: Rect, i: Int, n: Int): Rect { val w = bar.width / n; retur
                 Text("${i + 1}", Modifier.width(48.dp), color = if (i < 3) Ink.third else Ink.dim, style = Tight, fontSize = if (i < 3) 28.sp else 20.sp, maxLines = 1)
                 Box(Modifier.size(if (m.kind == "performer") 40.dp else 72.dp, 52.dp).clip(round(10)).background(Ink.up)) { r.picture?.let { AsyncImage(api.picture(it, 480), null, Modifier.fillMaxSize(), contentScale = if (m.kind == "performer") ContentScale.Crop else ContentScale.Fit) } }
                 Text(r.name, Modifier.weight(1f), style = Name, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (r.cups > 0) { Drawn(Mode.Cup, Ink.third, Modifier.size(20.dp)); if (r.cups > 1) Text("${r.cups}", color = Ink.third, fontSize = 14.sp) }
+                if (r.cups > 0) { Drawn(listOf(Stroked(PATHS.getValue(Mode.Cup))), Modifier.size(20.dp), Ink.third); if (r.cups > 1) Text("${r.cups}", color = Ink.third, fontSize = 14.sp) }
                 Dim(r.record, lines = 1)
             }
         }

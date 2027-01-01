@@ -97,7 +97,9 @@ sealed interface Asking { data object Open : Asking; data class New(val first: S
 /** An order for a list. */
 data class Order(val label: String, val sort: String, val desc: Boolean)
 /** A plugin with something to open, and what that is. */
-class Plugged(val id: String, val name: String, /** It makes the lists for someone */ val lister: Boolean, val pages: List<MyPage>, val screens: List<MyScreen>) {
+class Plugged(val id: String, val name: String, /** It makes the lists for someone */ val lister: Boolean, val pages: List<MyPage>, val screens: List<MyScreen>, val icon: String? = null, private val says: String? = null) {
+    /** What it is for, or else what is in it. */
+    val about get() = says ?: (listOfNotNull("For you".takeIf { lister }) + pages.map { it.name } + screens.map { it.name }).filter { it != name }.joinToString("  ·  ")
     /** All of it is for comparing two, so it is one page. */
     val versus get() = !lister && pages.isEmpty() && screens.isNotEmpty() && screens.all { it.shape == "compare" }
 }
@@ -160,8 +162,8 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     /** One line for each plugin with something to open here, as in the web app's menu. */
     val plugins: List<Plugged> get() {
         val m = me ?: return emptyList(); val lister = m.madeBy.firstOrNull { it.kind == "recommendations" }?.plugin; val screens = m.screens.filter { it.fits }
-        return (listOfNotNull(lister) + m.pages.map { it.plugin } + screens.map { it.plugin }).distinct().map { p -> val own = screens.filter { it.plugin == p }; val pages = m.pages.filter { it.plugin == p }
-            Plugged(p, m.madeBy.firstOrNull { it.plugin == p }?.name ?: pages.firstOrNull()?.name ?: own.firstOrNull()?.name ?: p, p == lister, pages, own) }
+        return (listOfNotNull(lister) + m.pages.map { it.plugin } + screens.map { it.plugin }).distinct().filter(m::onTv).map { p -> val said = m.about(p); val own = screens.filter { it.plugin == p }; val pages = m.pages.filter { it.plugin == p }
+            Plugged(p, said?.name ?: m.madeBy.firstOrNull { it.plugin == p }?.name ?: pages.firstOrNull()?.name ?: own.firstOrNull()?.name ?: p, p == lister, pages, own, said?.icon ?: own.firstNotNullOfOrNull { it.icon }, said?.about) }
     }
     /** The plugin that makes lists, and how far it is. */
     var lister by mutableStateOf<Recommender?>(null); private set
