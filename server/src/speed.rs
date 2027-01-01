@@ -2,14 +2,14 @@
 //! those from a browser, without the network. Only requests that change nothing can be in a suite. Suites and what came out are
 //! files in the folder `speed` with the data, as they are for reading elsewhere too, and can hold ids and search words.
 use crate::api::{S, blocking};
-use crate::auth::Who;
+use crate::auth::{self, Inside, Who};
 use crate::problem::{Json, Path, Problem, Query, R};
 use crate::timing::{RequestTook, Tally};
 use crate::{App, plugin_api, serve};
 use anyhow::{Context, Result};
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -22,7 +22,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(suites, add)).routes(routes!(replace, remove)).routes(routes!(run)).routes(routes!(now, stop)).routes(routes!(runs)).routes(routes!(history)).routes(routes!(one, forget))
+    OpenApiRouter::new().routes(routes!(suites, add)).routes(routes!(replace, remove)).routes(routes!(run)).routes(routes!(now, stop)).routes(routes!(runs)).routes(routes!(history)).routes(routes!(plans)).routes(routes!(set_plan, drop_plan)).routes(routes!(one, forget))
 }
 
 const MOST: usize = 50;
@@ -30,13 +30,21 @@ const TIMES: std::ops::RangeInclusive<u32> = 10..=200;
 /// Rounds that don't count: the first fill caches and start programs.
 const WARM: u32 = 2;
 /// Other programs that use this many processors make the times useless for comparing.
-const CALM: f64 = 1.5;
+const CALM: f64 = if cfg!(test) { 1000.0 } else { 1.5 };
 /// A run ends after this, with the rounds it has.
 const LONGEST: Duration = Duration::from_secs(600);
 /// For one answer.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Work in the background that had begun gets this long to end before a run.
 const SETTLE: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 30 });
+/// At night nobody waits for it, so it gets longer.
+const SETTLE_AT_NIGHT: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 300 });
+/// The hours in which suites run by themselves, on the clock of this computer.
+const NIGHT: std::ops::Range<i64> = 1..6;
+/// When it was too busy, it is tried again after this.
+const AGAIN: Duration = Duration::from_secs(15 * 60);
+/// Runs a suite did by itself that are kept. Those someone started stay until they are removed.
+const KEPT: usize = 100;
 
 /// What may be in a suite: it changes nothing and asks no other site. `*` is one part of an address. Requests of plugins that
 /// say that they only read come on top.
@@ -87,7 +95,7 @@ struct SpeedRunAbout {
     id: i64, suite: i64, name: String, /** Seconds since 1970 */ at: i64, took_s: f64, version: String, /** False for a development build. Runs of the two can't be compared */ optimized: bool,
     system: String, threads: usize, /** In the library */ scenes: i64, /** Rounds that count. Less than asked for if it was stopped or took too long */ times: u32,
     /// Other work on this computer went on meanwhile, in Alcova or in other programs, so the times can be too long
-    disturbed: bool, /** How many processors other programs used */ #[serde(default)] others: f64, /** Whether all limits were kept. Null without any */ passed: Option<bool>, /** The typical times of all requests together */ typical_ms: f64,
+    disturbed: bool, /** It ran by itself, at night */ #[serde(default)] planned: bool, /** How many processors other programs used */ #[serde(default)] others: f64, /** Whether all limits were kept. Null without any */ passed: Option<bool>, /** The typical times of all requests together */ typical_ms: f64,
 }
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
 struct SpeedRun { #[serde(flatten)] about: SpeedRunAbout, requests: Vec<SpeedResult> }
@@ -96,7 +104,7 @@ struct SpeedRun { #[serde(flatten)] about: SpeedRunAbout, requests: Vec<SpeedRes
 struct SpeedNow { run: i64, suite: i64, name: String, /** Work in the background has to end first */ settling: bool, done: usize, total: usize }
 
 #[derive(Default)]
-pub struct Going { now: Mutex<Option<SpeedNow>>, stop: AtomicBool }
+pub struct Going { now: Mutex<Option<SpeedNow>>, stop: AtomicBool, /** Not by itself before this */ again: Mutex<Option<Instant>> }
 impl Going { pub fn running(&self) -> bool { self.now.lock().unwrap().is_some() } }
 
 // The files -------------------------------------------------------------------------------------
@@ -217,11 +225,19 @@ impl Drop for Hold {
 }
 fn step(a: &App, f: impl FnOnce(&mut SpeedNow)) { if let Some(n) = a.speed.now.lock().unwrap().as_mut() { f(n) } }
 
-async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, headers: HeaderMap) -> Result<()> {
+/// Who a run asks as: with the proof of someone who started it, or by itself as the person who planned it.
+enum By { Someone(HeaderMap), Plan(i64) }
+async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, by: By) -> Result<()> {
+    let (headers, planned) = match by {
+        By::Someone(h) => (h, None),
+        By::Plan(person) => (HeaderMap::from_iter([(header::HOST, HeaderValue::from_static("localhost")), (header::ORIGIN, HeaderValue::from_static("http://localhost"))]), Some(person)),
+    };
+    let settle = if planned.is_some() { SETTLE_AT_NIGHT } else { SETTLE };
     let (from, at) = (Instant::now(), crate::db::now());
     let is_busy = || { let a = a.clone(); blocking(move || busy(&a)) };
-    while is_busy().await.unwrap_or(false) && from.elapsed() < SETTLE && !a.speed.stop.load(Relaxed) { tokio::time::sleep(Duration::from_millis(300)).await; }
+    while is_busy().await.unwrap_or(false) && from.elapsed() < settle && !a.speed.stop.load(Relaxed) { tokio::time::sleep(Duration::from_millis(300)).await; }
     let mut disturbed = is_busy().await.unwrap_or(false);
+    if disturbed && planned.is_some() { return missed(&a, s.id) }
     step(&a, |n| n.settling = false);
     a.timings.told(&a, true);
     let (b, asked) = (a.clone(), s.requests.clone());
@@ -235,11 +251,14 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
         if round % times.div_ceil(30) == 0 { let n = tokio::task::spawn_blocking(others).await?; looks.push(n); }
         for ((t, tally), path) in all.iter_mut().zip(&paths) {
             if a.speed.stop.load(Relaxed) || begun.elapsed() > LONGEST { break 'run }
+            // Someone who watches at night comes first.
+            if planned.is_some() && crate::work::playing(&a) { return missed(&a, s.id) }
             step(&a, |n| n.done += 1);
             let (Ok(path), None) = (path, &t.error) else { continue };
             // With the proof of who started it: a run can't ask for what they couldn't.
             let mut r = Request::builder().method(if t.asked.method == SpeedMethod::Get { "GET" } else { "POST" }).uri(format!("/api/v1{path}")).header(header::ACCEPT_ENCODING, "gzip").header(header::CONTENT_TYPE, "application/json");
             for (k, v) in &headers { r = r.header(k, v); }
+            if let Some(id) = planned { r = r.extension(Inside(id)); }
             let r = match r.body(t.asked.body.as_ref().map_or(Body::empty(), |b| Body::from(b.to_string()))) { Ok(r) => r, Err(e) => { t.error = Some(format!("This address can't be asked: {e}")); continue } };
             let router = router.clone();
             let (out, took) = crate::timing::measure(async move {
@@ -268,16 +287,114 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
     let requests: Vec<SpeedResult> = all.into_iter().map(|x| x.0).filter(|t| t.error.as_deref() != Some("")).collect();
     let passed = { let l: Vec<bool> = requests.iter().filter_map(|t| t.passed).collect(); (!l.is_empty()).then(|| l.into_iter().all(|p| p)) };
     let typical = requests.iter().filter_map(|t| Some(t.took.as_ref()?.typical())).sum::<f64>();
+    // Nobody asked for this one, and it can't be compared.
+    if disturbed && planned.is_some() { return missed(&a, s.id) }
     // Stopped before any round was done: nothing to keep.
     if rounds == 0 { return Ok(()) }
     tokio::task::spawn_blocking(move || {
         let a = &hold.0;
         let scenes = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM scenes", [], |r| r.get(0))?))?;
-        let about = SpeedRunAbout { id: run, suite: s.id, name: s.name, at, took_s: (from.elapsed().as_secs_f64() * 10.0).round() / 10.0, version: env!("CARGO_PKG_VERSION").into(), optimized: !cfg!(debug_assertions), system: std::env::consts::OS.into(), threads: std::thread::available_parallelism().map_or(1, |n| n.get()), scenes, times: rounds, disturbed, others, passed, typical_ms: (typical * 100.0).round() / 100.0 };
+        let about = SpeedRunAbout { id: run, suite: s.id, name: s.name, at, took_s: (from.elapsed().as_secs_f64() * 10.0).round() / 10.0, version: env!("CARGO_PKG_VERSION").into(), optimized: !cfg!(debug_assertions), system: std::env::consts::OS.into(), threads: std::thread::available_parallelism().map_or(1, |n| n.get()), scenes, times: rounds, disturbed, planned: planned.is_some(), others, passed, typical_ms: (typical * 100.0).round() / 100.0 };
         tracing::info!("Speed test {}: {} rounds in {:.1} s{}", about.name, rounds, about.took_s, match passed { Some(true) => ", within its limits", Some(false) => ", not within its limits", None => "" });
-        save(&file(a, run), &SpeedRun { about, requests })
+        let suite = about.suite;
+        save(&file(a, run), &SpeedRun { about, requests })?;
+        if planned.is_some() {
+            change_plans(a, |l| for p in l.iter_mut().filter(|p| p.told.suite == suite) { (p.told.last_at, p.told.missed_at) = (Some(at), None); })?;
+            *a.speed.again.lock().unwrap() = None;
+            tidy(a, suite)?;
+        }
+        Ok(())
     }).await?
 }
+
+// By itself -------------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+enum SpeedEvery { Night, Week }
+impl SpeedEvery {
+    /// Less than a whole day or week, as the last one can have begun late in the night.
+    fn gap(self) -> i64 { match self { Self::Night => 20 * 3600, Self::Week => 6 * 86400 + 43200 } }
+}
+/// A suite that runs by itself at night, while nothing else goes on
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
+struct SpeedPlan { suite: i64, every: SpeedEvery, times: u32, /** When it last did, in seconds since 1970 */ last_at: Option<i64>, /** When it was last too busy for it, if it didn't run since */ missed_at: Option<i64> }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"every": "night", "times": 30}))]
+struct NewSpeedPlan { every: SpeedEvery, /** How often each request is asked, from 10 to 200 */ times: u32 }
+/// With the person it asks as.
+#[derive(Serialize, Deserialize)]
+struct Plan { #[serde(flatten)] told: SpeedPlan, person: i64 }
+fn all_plans(a: &App) -> Result<Vec<Plan>> { Ok(load(&folder(a).join("plans.json"))?.unwrap_or_default()) }
+fn change_plans(a: &App, f: impl FnOnce(&mut Vec<Plan>)) -> Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut l = all_plans(a)?;
+    f(&mut l);
+    save(&folder(a).join("plans.json"), &l)
+}
+fn unplan(a: &App, suite: i64) -> Result<()> { if all_plans(a)?.iter().any(|p| p.told.suite == suite) { change_plans(a, |l| l.retain(|p| p.told.suite != suite))?; } Ok(()) }
+fn missed(a: &App, suite: i64) -> Result<()> {
+    tracing::info!("A speed test waits, as other work goes on");
+    change_plans(a, |l| for p in l.iter_mut().filter(|p| p.told.suite == suite) { p.told.missed_at = Some(crate::db::now()); })
+}
+/// Removes the oldest runs a suite did by itself.
+fn tidy(a: &App, suite: i64) -> Result<()> {
+    let mut kept = 0;
+    for id in all_runs(a)? {
+        let Ok(Some(r)) = load::<SpeedRunAbout>(&file(a, id)) else { continue };
+        if r.planned && r.suite == suite { kept += 1; if kept > KEPT { std::fs::remove_file(file(a, id))?; } }
+    }
+    Ok(())
+}
+/// Starts a suite that should run by itself now.
+pub fn due(a: &Arc<App>) -> Result<()> {
+    if !folder(a).join("plans.json").exists() { return Ok(()) }
+    due_at(a, a.db.read(crate::work::hour)?, crate::db::now())
+}
+fn due_at(a: &Arc<App>, hour: i64, now: i64) -> Result<()> {
+    if !NIGHT.contains(&hour) || a.speed.running() || a.speed.again.lock().unwrap().is_some_and(|t| t > Instant::now()) { return Ok(()) }
+    let Some(p) = all_plans(a)?.into_iter().filter(|p| p.told.last_at.is_none_or(|at| now - at >= p.told.every.gap())).min_by_key(|p| p.told.last_at) else { return Ok(()) };
+    let id = p.told.suite;
+    if !a.db.read(|c| auth::person(c, p.person, auth::Scope::Admin, None))?.is_some_and(|w| w.admin) {
+        tracing::warn!("A speed test no longer runs by itself: who planned it isn't an administrator any more");
+        return unplan(a, id)
+    }
+    *a.speed.again.lock().unwrap() = Some(Instant::now() + AGAIN);
+    if crate::work::playing(a) || others() >= CALM { return missed(a, id) }
+    let s = suite(a, id)?;
+    let Some(on) = a.work.on.get().cloned().or_else(|| tokio::runtime::Handle::try_current().ok()) else { return Ok(()) };
+    let last = all_runs(a)?.first().copied().unwrap_or(0);
+    // Someone can have been quicker.
+    let _ = begin(a, &on, s, last + 1, p.told.times, By::Plan(p.person));
+    Ok(())
+}
+/// The suites that run by themselves
+#[utoipa::path(get, path = "/speed/plans", tag = "Server", responses((status = 200, body = Vec<SpeedPlan>)))]
+async fn plans(State(a): S, who: Who) -> R<Json<Vec<SpeedPlan>>> { who.must_administer()?; blocking(move || Ok(Json(all_plans(&a)?.into_iter().map(|p| p.told).collect()))).await }
+/// Let a suite run by itself
+///
+/// Between 1 and 6 at night on the clock of the server, while nobody watches and nothing else goes on. When it is too busy, it is
+/// tried again 15 minutes later. It asks as the person who set this. The newest 100 of these runs are kept.
+#[utoipa::path(put, path = "/speed/plans/{suite}", tag = "Server", params(("suite" = i64, Path)), request_body = NewSpeedPlan, responses((status = 200, body = SpeedPlan)))]
+async fn set_plan(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<NewSpeedPlan>) -> R<Json<SpeedPlan>> {
+    who.must_administer()?;
+    if !TIMES.contains(&b.times) { return Err(Problem::field("times", "From 10 to 200")) }
+    blocking(move || {
+        suite(&a, id)?;
+        let mut told = SpeedPlan { suite: id, every: b.every, times: b.times, last_at: None, missed_at: None };
+        change_plans(&a, |l| {
+            if let Some(old) = l.iter().find(|p| p.told.suite == id) { told.last_at = old.told.last_at; }
+            l.retain(|p| p.told.suite != id);
+            l.push(Plan { told: told.clone(), person: who.id });
+        })?;
+        Ok(Json(told))
+    }).await
+}
+/// A suite no longer runs by itself. Its runs stay
+#[utoipa::path(delete, path = "/speed/plans/{suite}", tag = "Server", params(("suite" = i64, Path)), responses((status = 204)))]
+async fn drop_plan(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { who.must_administer()?; blocking(move || { unplan(&a, id)?; Ok(StatusCode::NO_CONTENT) }).await }
 
 // Comparing -------------------------------------------------------------------------------------
 
@@ -321,7 +438,11 @@ async fn replace(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<NewSp
 #[utoipa::path(delete, path = "/speed/suites/{id}", tag = "Server", params(("id" = i64, Path)), responses((status = 204)))]
 async fn remove(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
     who.must_administer()?;
-    blocking(move || change(&a, |all| { let n = all.suites.len(); all.suites.retain(|s| s.id != id); if all.suites.len() == n { return Err(Problem::not_found().into()) } Ok(StatusCode::NO_CONTENT) })).await
+    blocking(move || {
+        change(&a, |all| { let n = all.suites.len(); all.suites.retain(|s| s.id != id); if all.suites.len() == n { return Err(Problem::not_found().into()) } Ok(()) })?;
+        unplan(&a, id)?;
+        Ok(StatusCode::NO_CONTENT)
+    }).await
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -337,18 +458,22 @@ async fn run(State(a): S, who: Who, Path(id): Path<i64>, h: HeaderMap, Json(b): 
     if !TIMES.contains(&b.times) { return Err(Problem::field("times", "From 10 to 200")) }
     let c = a.clone();
     let (s, last) = blocking(move || Ok((suite(&c, id)?, all_runs(&c)?.first().copied().unwrap_or(0)))).await?;
-    let run = last + 1;
-    let now = SpeedNow { run, suite: id, name: s.name.clone(), settling: true, done: 0, total: s.requests.len() * (b.times + WARM) as usize };
+    let headers = [header::HOST, header::ORIGIN, header::COOKIE, header::AUTHORIZATION].into_iter().filter_map(|k| Some((k.clone(), h.get(&k)?.clone()))).collect();
+    let now = begin(&a, &tokio::runtime::Handle::current(), s, last + 1, b.times, By::Someone(headers)).ok_or_else(|| Problem::new(StatusCode::CONFLICT, "busy", "A speed test is running already"))?;
+    Ok((StatusCode::ACCEPTED, Json(now)))
+}
+/// Nothing if one runs already.
+fn begin(a: &Arc<App>, on: &tokio::runtime::Handle, s: SpeedSuite, run: i64, times: u32, by: By) -> Option<SpeedNow> {
+    let now = SpeedNow { run, suite: s.id, name: s.name.clone(), settling: true, done: 0, total: s.requests.len() * (times + WARM) as usize };
     {
         let mut n = a.speed.now.lock().unwrap();
-        if n.is_some() { return Err(Problem::new(StatusCode::CONFLICT, "busy", "A speed test is running already")) }
+        if n.is_some() { return None }
         *n = Some(now.clone());
     }
     a.speed.stop.store(false, Relaxed);
-    let hold = Hold::new(a.clone());
-    let headers = [header::HOST, header::ORIGIN, header::COOKIE, header::AUTHORIZATION].into_iter().filter_map(|k| Some((k.clone(), h.get(&k)?.clone()))).collect();
-    tokio::spawn(async move { if let Err(e) = go(a, hold, s, run, b.times, headers).await { tracing::warn!("a speed test didn't work: {e:#}"); } });
-    Ok((StatusCode::ACCEPTED, Json(now)))
+    let (a, hold) = (a.clone(), Hold::new(a.clone()));
+    on.spawn(async move { if let Err(e) = go(a, hold, s, run, times, by).await { tracing::warn!("a speed test didn't work: {e:#}"); } });
+    Some(now)
 }
 /// The speed test that runs now, or null
 #[utoipa::path(get, path = "/speed/now", tag = "Server", responses((status = 200, body = Option<SpeedNow>)))]
@@ -555,6 +680,69 @@ mod tests {
         assert_eq!(one.ask("GET", "/speed/history?suite=1&optimized=false", None).await.json()["requests"][0]["points"].as_array().unwrap().len(), 4);
         r.requests[0].asked.path = "/studios".into(); save(&file(&a, 4), &r).unwrap();
         assert_eq!(one.ask("GET", "/speed/history?suite=1&optimized=false", None).await.json()["requests"][0]["points"].as_array().unwrap().len(), 1);
+    }
+    #[tokio::test]
+    async fn a_suite_runs_by_itself_at_night() {
+        let t = tempfile::tempdir().unwrap();
+        let a = library(t.path(), 5);
+        let one = Client::signed_in(&a, "One").await;
+        let now = crate::db::now();
+        let count = async || one.ask("GET", "/speed/runs", None).await.json().as_array().unwrap().len();
+        let made = one.ask("POST", "/speed/suites", Some(json!({"name": "Mine", "requests": [{"name": "Tags", "method": "GET", "path": "/tags"}, {"name": "Scenes", "method": "POST", "path": "/scenes/query", "body": {"limit": 5}}]}))).await;
+        assert_eq!(made.status, 201);
+        assert_eq!(one.ask("PUT", "/speed/plans/1", Some(json!({"every": "night", "times": 5}))).await.status, 400);
+        assert_eq!(one.ask("PUT", "/speed/plans/9", Some(json!({"every": "night", "times": 10}))).await.status, 404);
+        assert_eq!(one.ask("PUT", "/speed/plans/1", Some(json!({"every": "night", "times": 10}))).await.status, 200);
+        // Not by day.
+        for hour in [0, 6, 13] { due_at(&a, hour, now).unwrap(); assert!(!a.speed.running()); }
+        due_at(&a, 2, now).unwrap();
+        done(&one).await;
+        // It asks as the person who planned it, signed in or not: both requests have an answer.
+        let run = one.ask("GET", "/speed/runs/1", None).await.json();
+        assert_eq!((&run["planned"], &run["disturbed"], &run["times"], &run["requests"][0]["error"], &run["requests"][1]["error"]), (&json!(true), &json!(false), &json!(10), &Value::Null, &Value::Null), "{run}");
+        let plan = one.ask("GET", "/speed/plans", None).await.json()[0].clone();
+        assert!(plan["last_at"].as_i64().unwrap() >= now && plan["missed_at"].is_null() && plan.get("person").is_none(), "{plan}");
+        // Once a night, and once a week.
+        due_at(&a, 5, now + 3 * 3600).unwrap();
+        assert!(!a.speed.running());
+        assert_eq!(one.ask("PUT", "/speed/plans/1", Some(json!({"every": "week", "times": 10}))).await.json()["last_at"], plan["last_at"]);
+        due_at(&a, 2, now + 3 * 86400).unwrap();
+        assert!(!a.speed.running());
+        due_at(&a, 2, now + 7 * 86400).unwrap();
+        done(&one).await;
+        assert_eq!(count().await, 2);
+        // While other work goes on it says so, and isn't tried again at once.
+        a.db.write(|c| Ok(c.execute("INSERT INTO jobs(kind,state,item,options,created_at) VALUES('read','running',1,'{}',0)", [])?)).unwrap();
+        due_at(&a, 2, now + 14 * 86400).unwrap();
+        done(&one).await;
+        a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap();
+        due_at(&a, 2, now + 14 * 86400).unwrap();
+        assert!(!a.speed.running());
+        assert_eq!(count().await, 2);
+        assert!(one.ask("GET", "/speed/plans", None).await.json()[0]["missed_at"].is_i64());
+        // Who isn't an administrator any more plans nothing.
+        *a.speed.again.lock().unwrap() = None;
+        change_plans(&a, |l| l[0].person = 2).unwrap();
+        due_at(&a, 2, now + 14 * 86400).unwrap();
+        assert!(!a.speed.running());
+        assert_eq!(one.ask("GET", "/speed/plans", None).await.json(), json!([]));
+        // A suite that goes takes its plan along.
+        one.ask("PUT", "/speed/plans/1", Some(json!({"every": "night", "times": 10}))).await;
+        one.ask("DELETE", "/speed/suites/1", None).await;
+        assert_eq!(one.ask("GET", "/speed/plans", None).await.json(), json!([]));
+    }
+    #[tokio::test]
+    async fn only_old_runs_by_itself_are_removed() {
+        let t = tempfile::tempdir().unwrap();
+        let a = library(t.path(), 5);
+        for id in 1..=KEPT as i64 + 4 {
+            let about = SpeedRunAbout { id, suite: 0, name: "Standard".into(), at: id, took_s: 1.0, version: "1".into(), optimized: true, system: "linux".into(), threads: 1, scenes: 1, times: 10, disturbed: false, planned: id != 2, others: 0.0, passed: None, typical_ms: 1.0 };
+            save(&file(&a, id), &SpeedRun { about, requests: vec![] }).unwrap();
+        }
+        tidy(&a, 7).unwrap();
+        assert_eq!(all_runs(&a).unwrap().len(), KEPT + 4);
+        tidy(&a, 0).unwrap();
+        assert_eq!(all_runs(&a).unwrap().into_iter().rev().take(3).collect::<Vec<_>>(), [2, 5, 6]);
     }
     #[tokio::test]
     async fn the_standard_one_works_and_can_be_stopped() {

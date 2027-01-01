@@ -109,7 +109,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'which-server', name: 'Server', words: 'address another other change phone android app', needs: 'app' },
       { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port', needs: 'administrator' },
       { id: 'log', name: 'Log', words: 'logs errors problems messages debug', needs: 'administrator' },
-      { id: 'speed', name: 'Measure speed', words: 'slow fast performance timings profiling profiler bottleneck flame chart graph how long', needs: 'administrator' },
+      { id: 'speed', name: 'Measure speed', words: 'slow fast performance timings profiling profiler bottleneck flame chart graph how long test schedule nightly weekly automatic by itself', needs: 'administrator' },
     ] },
     { id: 'review-tour', name: 'Review tour', icon: 'show', about: 'A walk through the main screens', words: 'guide walk through start', needs: 'administrator', unlisted: true, settings: [] },
   ] },

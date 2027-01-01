@@ -9,13 +9,13 @@
   /** The same requests again and again, to tell whether something became faster or slower. `add` is one that was chosen from what was measured. */
   let { add = null, added }: { add?: Schemas['SpeedRequest'] | null; added?: () => void } = $props()
   type Row = { name: string; method: 'GET' | 'POST'; path: string; body: string; limit: string }
-  let suites = $state.raw<Schemas['SpeedSuite'][]>([]), runs = $state.raw<Schemas['SpeedRunAbout'][]>([]), now = $state.raw<Schemas['SpeedNow'] | null>(null), report = $state.raw<Schemas['SpeedRun'] | null>(null)
+  let suites = $state.raw<Schemas['SpeedSuite'][]>([]), runs = $state.raw<Schemas['SpeedRunAbout'][]>([]), plans = $state.raw<Schemas['SpeedPlan'][]>([]), now = $state.raw<Schemas['SpeedNow'] | null>(null), all = $state(false), report = $state.raw<Schemas['SpeedRun'] | null>(null)
   let at = $state(0), times = $state(30), to = $state<number | null>(null), zoom = $state<string[]>([]), wrong = $state(''), editing = $state<{ id: number; name: string; rows: Row[] } | null>(null)
-  const suite = $derived(suites.find(s => s.id === at)), others = $derived(report ? runs.filter(r => r.id !== report!.id && r.suite === report!.suite && r.optimized === report!.optimized) : [])
+  const suite = $derived(suites.find(s => s.id === at)), plan = $derived(plans.find(p => p.suite === at)), listed = $derived(all ? runs : runs.slice(0, 20)), others = $derived(report ? runs.filter(r => r.id !== report!.id && r.suite === report!.suite && r.optimized === report!.optimized) : [])
   const flame = $derived(everything((report?.requests ?? []).flatMap(r => r.took ? [{ ...r.took, request: r.asked.name ?? '', at: r.asked.path }] : []))), blocks = $derived(lay(flame, zoom))
   const when = (s: number) => new Date(s * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   async function attempt(f: () => Promise<unknown>) { wrong = ''; try { await f() } catch (e) { wrong = (e as Error).message } }
-  async function read() { [suites, runs, now] = await Promise.all([api.get<Schemas['SpeedSuite'][]>('/speed/suites'), api.get<Schemas['SpeedRunAbout'][]>('/speed/runs'), api.get<Schemas['SpeedNow'] | null>('/speed/now')]) }
+  async function read() { [suites, runs, plans, now] = await Promise.all([api.get<Schemas['SpeedSuite'][]>('/speed/suites'), api.get<Schemas['SpeedRunAbout'][]>('/speed/runs'), api.get<Schemas['SpeedPlan'][]>('/speed/plans'), api.get<Schemas['SpeedNow'] | null>('/speed/now')]) }
   $effect(() => { attempt(async () => { await read(); if (now) at = now.suite }) })
   // While one runs, until it is done; then its report opens.
   const running = $derived(now?.run)
@@ -34,6 +34,7 @@
     report = await api.get<Schemas['SpeedRun']>(`/speed/runs/${id}${other == null ? '' : '?to=' + other}`); to = other ?? null; zoom = []
   }
   const start = () => attempt(async () => { report = null; now = await api.post<Schemas['SpeedNow']>(`/speed/suites/${at}/run`, { times }) })
+  const byItself = (every: string) => attempt(async () => { try { await (every ? api.put(`/speed/plans/${at}`, { every, times }) : api.delete(`/speed/plans/${at}`)) } finally { plans = await api.get<Schemas['SpeedPlan'][]>('/speed/plans') } })
   const row = (r: Schemas['SpeedRequest']): Row => ({ name: r.name ?? '', method: r.method, path: r.path, body: r.body ? JSON.stringify(r.body) : '', limit: r.limit_ms == null ? '' : String(r.limit_ms) })
   /** A suite that comes with Alcova becomes a new one. */
   const edit = (s?: Schemas['SpeedSuite']) => (editing = { id: s?.id ?? 0, name: !s ? '' : s.id ? s.name : 'My own', rows: s ? s.requests.map(row) : [row({ name: '', method: 'GET', path: '' })] })
@@ -65,6 +66,8 @@
     <label class="sel">Times <select aria-label="Times" bind:value={times} disabled={!!now}>{#each [10, 30, 100] as n (n)}<option>{n}</option>{/each}</select></label>
     {#if now}<button class="do" onclick={() => attempt(() => api.delete('/speed/now'))}>Stop</button>{:else}<button class="do main" disabled={!suite} onclick={start}>Run</button><button class="do" disabled={!suite} onclick={() => edit(suite)}>{at ? 'Edit' : 'Copy and edit'}</button><button class="do" onclick={() => edit()}>New suite</button>{/if}
   </div>
+  {#if suite}<div class="logbar own1"><label class="sel">Runs by itself <select aria-label="Runs by itself" value={plan?.every ?? ''} onchange={e => byItself(e.currentTarget.value)}><option value="">Never</option><option value="night">Every night</option><option value="week">Every week</option></select></label>
+    {#if plan}<p class="hint2">Each {num(plan.times)} times, between 1 and 6 at night when nothing else goes on. {plan.missed_at ? `The computer was too busy ${ago(plan.missed_at)}.` : plan.last_at ? `It last did ${ago(plan.last_at)}.` : ''}</p>{/if}</div>{/if}
   {#if now}<div role="status"><p class="hint2">{now.settling ? 'Waits for work in the background to end…' : `Running ${now.name}: ${num(now.done)} of ${num(now.total)} requests`}</p><progress max={now.total} value={now.done} aria-label="How far it is"></progress></div>
   {:else if suite && !report}<details><summary>{suite.requests.length} {suite.requests.length === 1 ? 'request' : 'requests'} in {suite.name}</summary><ul class="asks">{#each suite.requests as r (r.name)}<li>{r.name}<small>{r.method} {r.path}{r.limit_ms == null ? '' : `, at most ${short(r.limit_ms)}`}</small></li>{/each}</ul></details>{/if}
   {#if report}{@const r = report}<section aria-label="Report">
@@ -79,10 +82,11 @@
   </section>{/if}
   {#if suites.length}<SpeedHistory suite={at} turn={runs} open={id => attempt(async () => { await show(id); await tick(); document.querySelector('section[aria-label=Report]')?.scrollIntoView({ block: 'start' }) })} />{/if}
   {#if runs.length}<h3>Runs</h3><div class="wide"><table aria-label="Runs"><thead><tr><th scope="col">When</th><th scope="col">Suite</th><th scope="col">Version</th><th scope="col">All together</th><th scope="col">Result</th></tr></thead>
-    <tbody>{#each runs as x (x.id)}<tr class:open={report?.id === x.id}><th scope="row"><button title={ago(x.at)} onclick={() => attempt(() => show(x.id))}>{when(x.at)}</button></th><td>{x.name}</td><td>{x.version}{x.optimized ? '' : ' dev'}</td><td>{short(x.typical_ms)}</td><td class={x.passed === false ? 'bad' : ''}>{x.disturbed ? 'Disturbed' : x.passed == null ? '' : x.passed ? 'Passed' : 'Failed'}</td></tr>{/each}</tbody></table></div>{/if}
+    <tbody>{#each listed as x (x.id)}<tr class:open={report?.id === x.id}><th scope="row"><button title={ago(x.at)} onclick={() => attempt(() => show(x.id))}>{when(x.at)}</button></th><td>{x.name}{#if x.planned}<small>by itself</small>{/if}</td><td>{x.version}{x.optimized ? '' : ' dev'}</td><td>{short(x.typical_ms)}</td><td class={x.passed === false ? 'bad' : ''}>{x.disturbed ? 'Disturbed' : x.passed == null ? '' : x.passed ? 'Passed' : 'Failed'}</td></tr>{/each}</tbody></table></div>{#if runs.length > listed.length}<button class="do more1" onclick={() => (all = true)}>Show all {num(runs.length)}</button>{/if}{/if}
 {/if}
 <style>
   h3 { margin-top: 22px; } h3 span { margin-left: 10px; font-size: 14px; } .good { color: var(--good); } .bad { color: var(--bad); }
+  .own1 { margin-top: 10px; } .own1 p { flex: 1 1 260px; margin: 0; }
   progress { width: 100%; height: 8px; accent-color: var(--accent); }
   .ed { display: grid; gap: 10px; margin-top: 14px; } .ed label { display: grid; gap: 4px; }
   .ed :is(input, select) { height: 42px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); }

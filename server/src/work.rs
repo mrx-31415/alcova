@@ -188,7 +188,7 @@ impl Work {
 
 pub fn playing(a: &App) -> bool { a.plays.lock().unwrap().values().any(|p| p.at.elapsed() < Duration::from_secs(20)) }
 /// The hour on the clock of this computer.
-fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%H','now','localtime') AS INT)", [], |r| r.get(0))?) }
+pub(crate) fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%H','now','localtime') AS INT)", [], |r| r.get(0))?) }
 
 /// A plugin's job that waits for one of its workers: it runs only there, or a worker asked for work in the last two
 /// minutes and gets it first.
@@ -358,6 +358,7 @@ pub fn start(a: &Arc<App>) {
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
         else if let Err(e) = crate::recommend::passes(&a) { tracing::error!("recommendations: {e:#}"); }
+        if let Err(e) = crate::speed::due(&a) { tracing::error!("speed test at night: {e:#}"); }
         if let Err(e) = crate::remote::lapsed(&a) { tracing::error!("workers: {e:#}"); }
         std::thread::sleep(Duration::from_secs(30));
     });

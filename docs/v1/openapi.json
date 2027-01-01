@@ -9032,6 +9032,122 @@
         }
       }
     },
+    "/api/v1/speed/plans": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The suites that run by themselves",
+        "operationId": "plans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeedPlan"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/speed/plans/{suite}": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Let a suite run by itself",
+        "description": "Between 1 and 6 at night on the clock of the server, while nobody watches and nothing else goes on. When it is too busy, it is\ntried again 15 minutes later. It asks as the person who set this. The newest 100 of these runs are kept.",
+        "operationId": "set_plan",
+        "parameters": [
+          {
+            "name": "suite",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSpeedPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeedPlan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "A suite no longer runs by itself. Its runs stay",
+        "operationId": "drop_plan",
+        "parameters": [
+          {
+            "name": "suite",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/speed/runs": {
       "get": {
         "tags": [
@@ -19862,6 +19978,29 @@
           }
         }
       },
+      "NewSpeedPlan": {
+        "type": "object",
+        "required": [
+          "every",
+          "times"
+        ],
+        "properties": {
+          "every": {
+            "$ref": "#/components/schemas/SpeedEvery"
+          },
+          "times": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often each request is asked, from 10 to 200",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "every": "night",
+          "times": 30
+        }
+      },
       "NewSpeedSuite": {
         "type": "object",
         "required": [
@@ -26301,6 +26440,13 @@
           }
         }
       },
+      "SpeedEvery": {
+        "type": "string",
+        "enum": [
+          "night",
+          "week"
+        ]
+      },
       "SpeedHistory": {
         "type": "object",
         "description": "How long the requests of a suite took over time",
@@ -26394,6 +26540,45 @@
           },
           "total": {
             "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SpeedPlan": {
+        "type": "object",
+        "description": "A suite that runs by itself at night, while nothing else goes on",
+        "required": [
+          "suite",
+          "every",
+          "times"
+        ],
+        "properties": {
+          "every": {
+            "$ref": "#/components/schemas/SpeedEvery"
+          },
+          "last_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last did, in seconds since 1970"
+          },
+          "missed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was last too busy for it, if it didn't run since"
+          },
+          "suite": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "times": {
+            "type": "integer",
+            "format": "int32",
             "minimum": 0
           }
         }
@@ -26597,6 +26782,10 @@
               "null"
             ],
             "description": "Whether all limits were kept. Null without any"
+          },
+          "planned": {
+            "type": "boolean",
+            "description": "It ran by itself, at night"
           },
           "scenes": {
             "type": "integer",

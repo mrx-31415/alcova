@@ -2957,6 +2957,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/speed/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The suites that run by themselves */
+        get: operations["plans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed/plans/{suite}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let a suite run by itself
+         * @description Between 1 and 6 at night on the clock of the server, while nobody watches and nothing else goes on. When it is too busy, it is
+         *     tried again 15 minutes later. It asks as the person who set this. The newest 100 of these runs are kept.
+         */
+        put: operations["set_plan"];
+        post?: never;
+        /** A suite no longer runs by itself. Its runs stay */
+        delete: operations["drop_plan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/speed/runs": {
         parameters: {
             query?: never;
@@ -6926,6 +6965,20 @@ export interface components {
         };
         /**
          * @example {
+         *       "every": "night",
+         *       "times": 30
+         *     }
+         */
+        NewSpeedPlan: {
+            every: components["schemas"]["SpeedEvery"];
+            /**
+             * Format: int32
+             * @description How often each request is asked, from 10 to 200
+             */
+            times: number;
+        };
+        /**
+         * @example {
          *       "name": "Lists",
          *       "requests": [
          *         {
@@ -9244,6 +9297,8 @@ export interface components {
             percent: number;
             verdict: components["schemas"]["SpeedVerdict"];
         };
+        /** @enum {string} */
+        SpeedEvery: "night" | "week";
         /** @description How long the requests of a suite took over time */
         SpeedHistory: {
             /** @description Whether these are runs of a release. The two kinds are never mixed */
@@ -9273,6 +9328,24 @@ export interface components {
             /** Format: int64 */
             suite: number;
             total: number;
+        };
+        /** @description A suite that runs by itself at night, while nothing else goes on */
+        SpeedPlan: {
+            every: components["schemas"]["SpeedEvery"];
+            /**
+             * Format: int64
+             * @description When it last did, in seconds since 1970
+             */
+            last_at?: number | null;
+            /**
+             * Format: int64
+             * @description When it was last too busy for it, if it didn't run since
+             */
+            missed_at?: number | null;
+            /** Format: int64 */
+            suite: number;
+            /** Format: int32 */
+            times: number;
         };
         /** @description One request in one run */
         SpeedPoint: {
@@ -9340,6 +9413,8 @@ export interface components {
             others?: number;
             /** @description Whether all limits were kept. Null without any */
             passed?: boolean | null;
+            /** @description It ran by itself, at night */
+            planned?: boolean;
             /**
              * Format: int64
              * @description In the library
@@ -17270,6 +17345,96 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedPlan"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    set_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSpeedPlan"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedPlan"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    drop_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
