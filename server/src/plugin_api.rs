@@ -41,7 +41,7 @@ const READY: Duration = Duration::from_secs(10);
 const COPIES: usize = 5;
 const EVERY: i64 = 86400;
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(ask)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(ask)).routes(routes!(start)) }
 
 // What a plugin declares ----------------------------------------------------------------------------
 
@@ -467,6 +467,19 @@ fn failed(plugin: &str, why: &str) -> Problem {
 /// once you are signed in, under the name of each plugin that is on
 #[utoipa::path(post, path = "/plugins/{id}/api/{request}", tag = "Plugins", params(("id" = String, Path), ("request" = String, Path)), request_body = Object, responses((status = 200, body = Object), (status = 409, description = "The plugin says no, and why"), (status = 502, description = "The plugin failed"), (status = 504, description = "It took too long")))]
 async fn ask(State(a): S, who: Who, Path((id, name)): Path<(String, String)>, Json(input): Json<Value>) -> R<Json<Value>> { asked(&a, who, id, name, input).await.map(Json) }
+/// Start the program that answers for a plugin, for a page someone may open next: then its first answer doesn't wait for that.
+/// Nothing happens if it runs, or if the plugin has none
+#[utoipa::path(post, path = "/plugins/{id}/start", tag = "Plugins", params(("id" = String, Path)), responses((status = 204, description = "It is ready"), (status = 502, description = "It didn't start")))]
+async fn start(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode> {
+    let (b, p) = (a.clone(), id.clone());
+    let started = blocking(move || {
+        let Some(m) = on(&b, &p)? else { return Ok(Ok(())) };
+        if !read(&plugins::folder(&b, &p), &m).unwrap_or_default().values().any(|r| r.may(&who)) { return Ok(Ok(())) }
+        // One that was just asked for isn't idle, so it stays until the page asks something.
+        Ok(program(&b, &m).map(|p| *p.used.lock().unwrap() = Instant::now()))
+    }).await?;
+    started.map(|()| StatusCode::NO_CONTENT).map_err(|e| failed(&id, &e))
+}
 /// The same for whoever goes on with it when no page asks any more.
 pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Value) -> R<Value> {
     let a = a.clone();
@@ -474,6 +487,7 @@ pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Valu
     let (m, request, input, person) = blocking(move || {
         let Some(m) = on(&b, &p)? else { return Err(Problem::not_found().into()) };
         let Some(r) = read(&plugins::folder(&b, &p), &m).unwrap_or_default().get(&n).cloned() else { return Err(Problem::not_found().into()) };
+        crate::timing::called(format!("/plugins/{p}/api/{n}"));
         if !r.may(&w) { return Err(Problem::forbidden(if r.reads || w.scope >= Scope::Edit { "This isn't for you to ask" } else { "This key can only read" }).into()) }
         let mut input = input;
         if input.to_string().len() > MOST_BYTES { return Err(Problem::new(StatusCode::PAYLOAD_TOO_LARGE, "invalid", "That is more than 1 MB").into()) }

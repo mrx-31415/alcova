@@ -6146,6 +6146,43 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/start": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Start the program that answers for a plugin, for a page someone may open next: then its first answer doesn't wait for that.\nNothing happens if it runs, or if the plugin has none",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is ready"
+          },
+          "502": {
+            "description": "It didn't start"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins/{id}/trial": {
       "get": {
         "tags": [

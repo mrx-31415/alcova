@@ -74,8 +74,9 @@ only Alcova's own.
 else after a person is removed.
 
 **The program** says `{"type":"ready","protocol":1}` when it starts, and is told where to keep things and its settings:
-`{"type":"serve","store":"/abs/store","settings":{}}`. It starts at the first request and stops after five quiet minutes:
-its input ends, and it has two seconds to finish. It may answer several requests at once and in any order, by their `id`.
+`{"type":"serve","store":"/abs/store","settings":{}}`. It starts at the first request, or before it when
+someone opens the menu (`POST /plugins/{id}/start`), and stops after five quiet minutes: its input ends, and it has two
+seconds to finish. It may answer several requests at once and in any order, by their `id`.
 Besides
 `answer` it can say:
 

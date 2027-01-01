@@ -146,7 +146,8 @@ async fn what_someone_cannot_see_is_neither_asked_nor_told() {
 #[tokio::test]
 async fn one_that_starts_wrongly_says_so_and_an_idle_one_rests() {
     let t = tempfile::tempdir().unwrap();
-    let a = library(t.path(), 5);
+    drop(library(t.path(), 5));
+    let a = App::open(t.path(), crate::serve::Config { timings: true, ..Default::default() }, false).unwrap();
     played(&a);
     let one = Client::signed_in(&a, "One").await;
     turn(&one, "played", json!({"on": true})).await;
@@ -156,7 +157,13 @@ async fn one_that_starts_wrongly_says_so_and_an_idle_one_rests() {
         assert!(r.0 == 502 && r.1["error"]["message"].as_str().unwrap().contains(why), "{how}: {r:?}");
     }
     put(&a, "played", "startup", "");
+    // Started for a page that may come, it is the one that answers, and starting it again changes nothing.
+    let start = async |id: &str| one.ask("POST", &format!("/plugins/{id}/start"), None).await.status.as_u16();
+    assert_eq!((start("played").await, a.serving.running()), (204, 1));
+    assert_eq!((start("played").await, start("none").await, a.serving.running()), (204, 204, 1));
     assert_eq!(said(&one, json!({"do": "who"})).await.0, 200);
+    let took = one.ask("GET", "/server/timings", None).await.json().to_string();
+    assert!(took.contains("POST /plugins/played/api/do") && !took.contains("{request}"), "{took}");
     a.serving.rest_after(Duration::from_secs(60)); assert_eq!(a.serving.running(), 1);
     a.serving.rest_after(Duration::ZERO); assert_eq!(a.serving.running(), 0);
 }
