@@ -6645,9 +6645,9 @@ export interface components {
              */
             about?: string | null;
             icon?: components["schemas"]["ScreenIcon"] | null;
-            /** @example more-like-this */
+            /** @example example-search */
             id: string;
-            /** @example More like this */
+            /** @example Example search */
             name: string;
             /** @description Whether the TV app shows it */
             tv: boolean;
@@ -6657,11 +6657,11 @@ export interface components {
             icon?: components["schemas"]["ScreenIcon"] | null;
             /** @example alike */
             id: string;
-            /** @example More like this */
+            /** @example Example search */
             name: string;
             /** @description What the plugin offers elsewhere, that opens this page */
             offers: components["schemas"]["ScreenOffer"][];
-            /** @example more-like-this */
+            /** @example example-search */
             plugin: string;
             /** @description So a client can leave out pages that don't suit it */
             shape: components["schemas"]["ScreenShape"];
@@ -8607,7 +8607,7 @@ export interface components {
         };
         /** @description An action of a plugin in a place of Alcova's. It opens the page with one value set to what it was pressed on */
         ScreenOffer: {
-            /** @example More like this */
+            /** @example Example search */
             name: string;
             places: components["schemas"]["OfferPlace"][];
             /**

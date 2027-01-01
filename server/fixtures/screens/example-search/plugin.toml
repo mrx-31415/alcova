@@ -1,6 +1,6 @@
 manifest = 1
-id = "more-like-this"
-name = "More like this"
+id = "example-search"
+name = "Example search"
 version = "0.1.0"
 protocol = 1
 about = "Find moments that look like the ones you choose"

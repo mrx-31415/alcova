@@ -19024,11 +19024,11 @@
           },
           "id": {
             "type": "string",
-            "example": "more-like-this"
+            "example": "example-search"
           },
           "name": {
             "type": "string",
-            "example": "More like this"
+            "example": "Example search"
           },
           "tv": {
             "type": "boolean",
@@ -19064,7 +19064,7 @@
           },
           "name": {
             "type": "string",
-            "example": "More like this"
+            "example": "Example search"
           },
           "offers": {
             "type": "array",
@@ -19075,7 +19075,7 @@
           },
           "plugin": {
             "type": "string",
-            "example": "more-like-this"
+            "example": "example-search"
           },
           "shape": {
             "$ref": "#/components/schemas/ScreenShape",
@@ -24746,7 +24746,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "example": "More like this"
+            "example": "Example search"
           },
           "places": {
             "type": "array",

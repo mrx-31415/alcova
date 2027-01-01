@@ -850,8 +850,8 @@ pub struct Maker {
 /// A plugin that is on, for a list of them
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
 pub struct MyPlugin {
-    #[schema(example = "more-like-this")] pub id: String,
-    #[schema(example = "More like this")] pub name: String,
+    #[schema(example = "example-search")] pub id: String,
+    #[schema(example = "Example search")] pub name: String,
     /// What it is for, in a few words, if it says so
     #[schema(example = "Find moments that look like the ones you choose")] pub about: Option<String>,
     /// None if it named none

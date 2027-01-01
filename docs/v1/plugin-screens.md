@@ -53,14 +53,15 @@ a studio or a tag. It gets the thing and, in the player, the time. Such actions 
 
 ## What works now
 
-Two examples are in [server/fixtures/screens](../../server/fixtures/screens): *More like this*, which uses visual search, and *Not
-seen for long*, which has nothing to do with pictures. Neither has a program. Their manifest asks to add `screens` and names a file
+Two examples are in [server/fixtures/screens](../../server/fixtures/screens): *Example search*, which uses visual search, and *Not
+seen for long*, which has nothing to do with pictures. They are there for the tests and to copy from, and Alcova doesn't come with
+them. Neither has a program. Their manifest asks to add `screens` and names a file
 for each page:
 
 ```toml
 manifest = 1
-id = "more-like-this"
-name = "More like this"
+id = "example-search"
+name = "Example search"
 version = "0.1.0"
 protocol = 1
 about = "Find moments that look like the ones you choose"
@@ -73,7 +74,7 @@ A plugin that also does other work has its `command` and the rest as before. The
 
 ```json
 {
-  "id": "alike", "name": "More like this", "icon": "alike", "shape": "explore",
+  "id": "alike", "name": "Example search", "icon": "alike", "shape": "explore",
   "values": {
     "like": {"kind": "times", "most": 16},
     "unlike": {"kind": "times", "most": 16},
@@ -84,7 +85,7 @@ A plugin that also does other work has its `command` and the rest as before. The
     "lately": {"ask": "scenes", "sort": "my.last_played", "desc": true, "where": {"field": "my.last_played", "op": "gt", "value": {"days_ago": 3650}}}
   },
   "start": [
-    {"block": "text", "text": "Choose “More like this” in a scene, where the video shows what you look for. These are the ones you watched last."},
+    {"block": "text", "text": "Choose “Example search” in a scene, where the video shows what you look for. These are the ones you watched last."},
     {"block": "scenes", "of": "@lately"}
   ],
   "controls": [
@@ -97,7 +98,7 @@ A plugin that also does other work has its `command` and the rest as before. The
       {"name": "More", "icon": "plus", "do": "add", "to": "$like"},
       {"name": "Less", "icon": "minus", "do": "add", "to": "$unlike"}]}
   ],
-  "offers": [{"in": ["player", "moment"], "name": "More like this", "set": {"like": "here"}}]
+  "offers": [{"in": ["player", "moment"], "name": "Example search", "set": {"like": "here"}}]
 }
 ```
 
@@ -362,7 +363,7 @@ Tried on paper with pages that exist elsewhere or were asked for:
 
 | Page | Shape | New blocks | Fits |
 |---|---|---|---|
-| More like this, with more and less | `explore` | `moments`, `chosen`, `filter` | Yes |
+| A search by example, with more and less | `explore` | `moments`, `chosen`, `filter` | Yes |
 | Missing moments of a tag: yes or no to each | `review` | `question` | Yes |
 | Which of two do you prefer | `compare` | None beyond `question` | Yes |
 | A deck of new releases to swipe | `review` | Things that aren't in the library | Yes |
@@ -395,7 +396,7 @@ A sealed-off frame with the plugin's own scripts would allow anything, and is qu
 
 | | Alcova gets | Tried with |
 |---|---|---|
-| 1, built | Actions in the player and on moments, `explore`, values, and the blocks `moments`, `chosen` and `filter`; sources for scenes and visual search | "More like this", and "Not seen for long", which has no pictures to compare |
+| 1, built | Actions in the player and on moments, `explore`, values, and the blocks `moments`, `chosen` and `filter`; sources for scenes and visual search | Two test plugins: "Example search", and "Not seen for long", which has no pictures to compare |
 | 2, in part | `review`, with answers a plugin keeps itself. Not yet: `compare`, and proposals Alcova carries out | Sorting pictures, and where parts begin |
 | 3 | Sources a plugin's program answers | Searching with words, if a model can |
 | 4 | `watch` and `map` | What Auto Seek and Curator need |
