@@ -370,13 +370,28 @@ async fn start_over(State(a): S, who: Who) -> R<StatusCode> {
     *a.timings.kept.lock().unwrap() = Kept::default();
     Ok(StatusCode::NO_CONTENT)
 }
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Which {
+    /// Only kinds of requests with this in their name, in small or capital letters
+    #[param(example = "/plugins/")] request: Option<String>,
+    /// Only those that took this many milliseconds or more
+    #[param(example = 200)] at_least_ms: Option<f64>,
+    /// Also what each was busy with, and when
+    #[serde(default)] spans: bool,
+}
+#[derive(Serialize, ToSchema)]
+struct Listed { #[serde(flatten)] about: Slow, /** As in a single recording, if asked for */ #[serde(skip_serializing_if = "Option::is_none")] spans: Option<Vec<Span>> }
 /// Single requests: the last 300, and the last 200 that took 0.1 s or more. Newest first
-#[utoipa::path(get, path = "/server/timings/recordings", tag = "Server", responses((status = 200, body = Vec<Slow>)))]
-async fn recordings(State(a): S, who: Who) -> R<Json<Vec<Slow>>> {
+///
+/// To look for what is slow, ask for example for `?request=/plugins/&at_least_ms=200&spans=true`.
+#[utoipa::path(get, path = "/server/timings/recordings", tag = "Server", params(Which), responses((status = 200, body = Vec<Listed>)))]
+async fn recordings(State(a): S, who: Who, Query(q): Query<Which>) -> R<Json<Vec<Listed>>> {
     who.must_administer()?; on(&a)?;
     let k = a.timings.kept.lock().unwrap();
-    let all: BTreeMap<u64, &Arc<Recording>> = k.recent.iter().chain(&k.slowest).map(|r| (r.about.n, r)).collect();
-    Ok(Json(all.values().rev().map(|r| r.about.clone()).collect()))
+    let (name, least) = (q.request.unwrap_or_default().to_lowercase(), q.at_least_ms.unwrap_or_default());
+    let all: BTreeMap<u64, &Arc<Recording>> = k.recent.iter().chain(&k.slowest).filter(|r| r.about.ms >= least && r.about.request.to_lowercase().contains(&name)).map(|r| (r.about.n, r)).collect();
+    Ok(Json(all.values().rev().map(|r| Listed { about: r.about.clone(), spans: q.spans.then(|| r.spans.clone()) }).collect()))
 }
 /// What one request was busy with, and when
 #[utoipa::path(get, path = "/server/timings/recordings/{n}", tag = "Server", params(("n" = u64, Path)), responses((status = 200, body = Recording)))]
@@ -504,6 +519,16 @@ mod tests {
             assert!(spans.iter().all(|s| s["from_ms"].as_f64().unwrap() + s["ms"].as_f64().unwrap() <= r["ms"].as_f64().unwrap() + 1.0), "{r}");
             assert!(spans.windows(2).all(|w| w[0]["from_ms"].as_f64() <= w[1]["from_ms"].as_f64()), "{r}");
         }
+        assert!(all.iter().all(|r| r.get("spans").is_none()));
+        let list = async |q: &str| one.ask("GET", &format!("/server/timings/recordings?{q}"), None).await.json().as_array().unwrap().clone();
+        let some = list("request=get%20/SCENES&spans=true").await;
+        assert!(!some.is_empty() && some.iter().all(|r| r["request"].as_str().unwrap().starts_with("GET /scenes")), "{some:?}");
+        assert_eq!(some[0], one.ask("GET", &format!("/server/timings/recordings/{}", some[0]["n"]), None).await.json());
+        let worst = all.iter().map(|r| r["ms"].as_f64().unwrap()).fold(0.0, f64::max);
+        let slow = list(&format!("at_least_ms={worst}")).await;
+        assert!(!slow.is_empty() && slow.iter().all(|r| r["ms"].as_f64().unwrap() >= worst), "{slow:?}");
+        assert!(list("at_least_ms=600000").await.is_empty() && list("request=nowhere").await.is_empty());
+        assert_eq!(one.ask("GET", "/server/timings/recordings?at_least_ms=long", None).await.status, 400);
         assert_eq!(one.ask("GET", "/server/timings/recordings/99999", None).await.status, 404);
         assert_eq!(two.ask("GET", "/server/timings/recordings", None).await.status, 403);
         switch(false).await;

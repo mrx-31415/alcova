@@ -8335,7 +8335,40 @@
           "Server"
         ],
         "summary": "Single requests: the last 300, and the last 200 that took 0.1 s or more. Newest first",
+        "description": "To look for what is slow, ask for example for `?request=/plugins/&at_least_ms=200&spans=true`.",
         "operationId": "recordings",
+        "parameters": [
+          {
+            "name": "request",
+            "in": "query",
+            "description": "Only kinds of requests with this in their name, in small or capital letters",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "/plugins/"
+          },
+          {
+            "name": "at_least_ms",
+            "in": "query",
+            "description": "Only those that took this many milliseconds or more",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "example": 200
+          },
+          {
+            "name": "spans",
+            "in": "query",
+            "description": "Also what each was busy with, and when",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8343,7 +8376,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Slow"
+                    "$ref": "#/components/schemas/Listed"
                   }
                 }
               }

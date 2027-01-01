@@ -2733,7 +2733,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Single requests: the last 300, and the last 200 that took 0.1 s or more. Newest first */
+        /**
+         * Single requests: the last 300, and the last 200 that took 0.1 s or more. Newest first
+         * @description To look for what is slow, ask for example for `?request=/plugins/&at_least_ms=200&spans=true`.
+         */
         get: operations["recordings"];
         put?: never;
         post?: never;
@@ -16408,7 +16411,20 @@ export interface operations {
     };
     recordings: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only kinds of requests with this in their name, in small or capital letters
+                 * @example /plugins/
+                 */
+                request?: string;
+                /**
+                 * @description Only those that took this many milliseconds or more
+                 * @example 200
+                 */
+                at_least_ms?: number;
+                /** @description Also what each was busy with, and when */
+                spans?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -16420,7 +16436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Slow"][];
+                    "application/json": components["schemas"]["Listed"][];
                 };
             };
             /** @description It didn't work. `code` says why */
