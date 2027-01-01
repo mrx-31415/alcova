@@ -44,6 +44,7 @@ async fn a_page_follows_what_is_pressed() {
     turn(&one, "more-like-this", true).await;
     let mine = two.ask("GET", "/me", None).await.json()["screens"].clone();
     assert_eq!(mine, json!([{"plugin": "more-like-this", "id": "alike", "name": "More like this", "icon": "alike", "shape": "explore", "offers": [{"name": "More like this", "places": ["player", "moment"], "set": "like"}]}]));
+    assert_eq!(two.ask("GET", "/me", None).await.json()["plugins"], json!([{"id": "more-like-this", "name": "More like this", "about": "Find moments that look like the ones you choose", "icon": "alike", "tv": true}]));
     // Before anything is chosen it says how to begin.
     let r = page(&two, ALIKE, json!({})).await;
     assert_eq!((&r["main"][0]["block"], &r["shape"], &r["by"], &r["values"]), (&json!("text"), &json!("explore"), &json!("More like this"), &json!({})));

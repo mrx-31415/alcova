@@ -6372,6 +6372,8 @@ export interface components {
             name: string;
             /** @description Pages plugins made for you */
             pages: components["schemas"]["MyPage"][];
+            /** @description All plugins that are on */
+            plugins: components["schemas"]["MyPlugin"][];
             scope: components["schemas"]["Scope"];
             /** @description Interactive pages of plugins */
             screens: components["schemas"]["MyScreen"][];
@@ -6634,6 +6636,21 @@ export interface components {
         MyPicks: {
             picks: components["schemas"]["MyPick"][];
             total: number;
+        };
+        /** @description A plugin that is on, for a list of them */
+        MyPlugin: {
+            /**
+             * @description What it is for, in a few words, if it says so
+             * @example Find moments that look like the ones you choose
+             */
+            about?: string | null;
+            icon?: components["schemas"]["ScreenIcon"] | null;
+            /** @example more-like-this */
+            id: string;
+            /** @example More like this */
+            name: string;
+            /** @description Whether the TV app shows it */
+            tv: boolean;
         };
         /** @description An interactive page of a plugin that is on */
         MyScreen: {

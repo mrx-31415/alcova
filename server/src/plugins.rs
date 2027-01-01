@@ -63,11 +63,15 @@ struct RawManifest {
     #[serde(default)] points: bool,
     /// Which vectors it makes, if it does: see docs/v1/visual-index.md
     #[serde(default)] profile: Option<visual::Profile>,
+    /// What it is for, in a few words, its icon, and whether the TV app shows it: see docs/v1/plugin-screens.md
+    #[serde(default)] about: Option<String>, #[serde(default)] icon: Option<screens::Icon>, #[serde(default = "yes")] tv: bool,
     /// The files with its interactive pages: see docs/v1/plugin-screens.md
     #[serde(default)] screens: Vec<String>,
     /// The file with the requests it answers, and the program that does: see docs/v1/plugin-api.md
     #[serde(default)] api: Option<String>, #[serde(default)] serve: Option<String>,
 }
+
+fn yes() -> bool { true }
 
 /// What a plugin asks for, as it is written in a manifest and in a source's list.
 #[derive(Deserialize)]
@@ -116,7 +120,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub ahead: bool, pub points: bool, pub profile: Option<visual::Profile> }
+pub struct Manifest { pub about: Option<String>, pub icon: Option<screens::Icon>, pub tv: bool, pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub ahead: bool, pub points: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -137,6 +141,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.manifest != 1 { return Err(format!("Manifest format {} is unknown", m.manifest)) }
     if !id_fits(&m.id) { return Err("The id must be 1 to 40 lowercase letters, digits and dashes".into()) }
     if m.name.trim().is_empty() || m.name.chars().count() > 60 { return Err("The name must be 1 to 60 characters".into()) }
+    if m.about.as_ref().is_some_and(|t| t.trim().is_empty() || t.chars().count() > 80 || t.chars().any(char::is_control)) { return Err("What it is about must be one line of at most 80 characters".into()) }
     if m.protocol != worker::PROTOCOL { return Err(format!("It speaks protocol {}, and Alcova speaks {}", m.protocol, worker::PROTOCOL)) }
     let runs = m.adds.is_empty() || m.adds.iter().any(|a| !WITHOUT_JOBS.contains(&a.as_str()));
     if runs != !m.command.is_empty() { return Err("A plugin that only adds screens or an api has no command, and any other needs one".into()) }
@@ -161,7 +166,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if let Some(r) = permissions.reads.iter().find(|r| [crate::visual_api::READ, crate::tags::READ, crate::examples::READ, crate::groups::READ].contains(&r.as_str())).filter(|_| !permissions.adds.iter().any(|k| k == plugin_api::KIND)) { return Err(format!("Only a plugin that adds an api can read {r}")) }
     screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
     plugin_api::named(m.api.as_deref(), m.serve.as_deref(), permissions.adds.iter().any(|k| k == plugin_api::KIND))?;
-    Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, ahead: m.ahead, points: m.points, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    Ok(Manifest { about: m.about, icon: m.icon, tv: m.tv, api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, ahead: m.ahead, points: m.points, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -842,6 +847,18 @@ pub struct Maker {
     #[schema(example = "moving-portraits")] pub plugin: String,
     #[schema(example = "Moving portraits")] pub name: String,
 }
+/// A plugin that is on, for a list of them
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
+pub struct MyPlugin {
+    #[schema(example = "more-like-this")] pub id: String,
+    #[schema(example = "More like this")] pub name: String,
+    /// What it is for, in a few words, if it says so
+    #[schema(example = "Find moments that look like the ones you choose")] pub about: Option<String>,
+    /// None if it named none
+    pub icon: Option<screens::Icon>,
+    /// Whether the TV app shows it
+    pub tv: bool,
+}
 /// What a plugin is called.
 pub fn called(a: &App, id: &str) -> String {
     std::fs::read_to_string(folder(a, id).join("plugin.toml")).ok().and_then(|t| parse_manifest(&t).ok()).map_or_else(|| id.into(), |m| m.name)
@@ -855,18 +872,19 @@ pub fn may_read(a: &App, id: &str, what: &str) -> Result<bool> {
     a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugins WHERE id=?1 AND state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.reads') WHERE value=?2)")?.exists([id, what])?))
 }
 /// What plugins that are on make, and their interactive pages.
-pub fn makers(a: &App) -> Result<(Vec<Maker>, Vec<screens::MyScreen>)> {
+pub fn makers(a: &App) -> Result<(Vec<Maker>, Vec<screens::MyScreen>, Vec<MyPlugin>)> {
     let on: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state='on' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-    if on.is_empty() { return Ok((vec![], vec![])) }
-    let mut all = vec![];
+    if on.is_empty() { return Ok((vec![], vec![], vec![])) }
+    let (mut all, mut plugins) = (vec![], vec![]);
     let found = sync(a)?;
     let screens = screens::mine(a, &found, &on);
     for (id, m) in found {
         let Ok(m) = m else { continue };
         if !on.contains(&id) { continue }
         all.extend(m.permissions.adds.iter().map(|k| Maker { kind: k.clone(), plugin: id.clone(), name: m.name.clone() }));
+        plugins.push(MyPlugin { id, name: m.name, about: m.about, icon: m.icon, tv: m.tv });
     }
-    Ok((all, screens))
+    Ok((all, screens, plugins))
 }
 
 fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, result: &Value) -> Result<()> {

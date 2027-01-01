@@ -3,5 +3,7 @@ id = "matchups"
 name = "Matchups"
 version = "0.1.0"
 protocol = 1
+about = "Choose between two, and see who ends up on top"
+icon = "versus"
 adds = ["screens"]
 screens = ["performers.json", "studios.json"]

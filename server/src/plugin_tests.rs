@@ -240,6 +240,12 @@ fn manifest_rules() {
     assert!(with("\"10 MB\"", "\"lots\"").contains("store size"));
     assert!(with("store = \"10 MB\"", "store = \"10 MB\"\nsites = [\"https://x.example\"]").contains("host name"));
     assert!(with("store = \"10 MB\"", "store = \"10 MB\"\nhome = true").contains("unknown field"));
+    // What it is for, its icon and whether a TV shows it can be left out.
+    assert_eq!((m.about, m.icon, m.tv), (None, None, true));
+    let said = parse_manifest(&ok.replace("protocol = 1", "protocol = 1\nabout = \"Faces that move\"\nicon = \"person\"\ntv = false")).unwrap();
+    assert_eq!((said.about.as_deref(), said.icon, said.tv), (Some("Faces that move"), Some(crate::screens::Icon::Person), false));
+    assert!(with("protocol = 1", &format!("protocol = 1\nabout = \"{}\"", "x".repeat(81))).contains("80"));
+    assert!(with("protocol = 1", "protocol = 1\nicon = \"rocket\"").contains("rocket"));
     // Help says what a setting does, one short line each, and only for settings it has.
     let helped = |h: &str| parse_manifest(&format!("{ok}\n[help]\nmode = \"{h}\"\n"));
     assert_eq!(helped("How it behaves").unwrap().help["mode"], "How it behaves");

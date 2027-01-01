@@ -3,5 +3,7 @@ id = "more-like-this"
 name = "More like this"
 version = "0.1.0"
 protocol = 1
+about = "Find moments that look like the ones you choose"
+icon = "alike"
 adds = ["screens"]
 screens = ["alike.json"]
