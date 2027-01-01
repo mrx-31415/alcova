@@ -9261,13 +9261,18 @@ export interface components {
              * @description Seconds since 1970
              */
             at: number;
-            /** @description Work in the background went on meanwhile, so the times can be too long */
+            /** @description Other work on this computer went on meanwhile, in Alcova or in other programs, so the times can be too long */
             disturbed: boolean;
             /** Format: int64 */
             id: number;
             name: string;
             /** @description False for a development build. Runs of the two can't be compared */
             optimized: boolean;
+            /**
+             * Format: double
+             * @description How many processors other programs used
+             */
+            others?: number;
             /** @description Whether all limits were kept. Null without any */
             passed?: boolean | null;
             /**
@@ -9311,12 +9316,12 @@ export interface components {
         SpeedTimes: {
             /**
              * Format: int32
-             * @description How often each request is asked, from 5 to 200. Two rounds that don't count come before
+             * @description How often each request is asked, from 10 to 200. Two rounds that don't count come before
              */
             times: number;
         };
         /** @enum {string} */
-        SpeedVerdict: "faster" | "slower" | "same";
+        SpeedVerdict: "faster" | "slower" | "same" | "unsure";
         /**
          * @example {
          *       "folders": [

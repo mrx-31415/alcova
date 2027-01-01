@@ -1286,7 +1286,7 @@ test('a suite of requests is run again and again, and its report says what becam
   const took = (ms: number) => ({ count: 30, median_ms: ms, p95_ms: ms * 2, worst_ms: ms * 3, total_ms: ms * 30 }), none = took(0)
   const tags = { name: 'List of tags', method: 'GET', path: '/tags', limit_ms: 50 }, list = { name: 'Plugin made-up, list', method: 'POST', path: '/plugins/made-up/api/list', body: {} }
   const tested = (asked: object & { name: string }, ms: number, passed: boolean | null, change: object) => ({ asked, passed, error: null, each_ms: [ms], change, took: { request: asked.name, given_up: 0, ...took(ms), waited: none, database: none, outside: took(ms / 2), own: took(ms / 2), sending: none, bytes: 9, queries: [] } })
-  const run = (id: number) => ({ id, suite: 0, name: 'Standard', at: 1767225600 + id * 3600, took_s: 9, version: '1.0.0', optimized: true, system: 'linux', threads: 8, scenes: 3, times: 30, disturbed: false, passed: true, typical_ms: 32 })
+  const run = (id: number) => ({ id, suite: 0, name: 'Standard', at: 1767225600 + id * 3600, took_s: 9, version: '1.0.0', optimized: true, system: 'linux', threads: 8, scenes: 3, times: 30, disturbed: false, others: 0.1, passed: true, typical_ms: 32 })
   const suites: { id: number; name: string; requests: object[] }[] = [{ id: 0, name: 'Standard', requests: [tags, list] }], runs = [run(1)]; let left = 0; const sent: unknown[] = [], compared: string[] = []
   await page.route('**/api/v1/speed/**', r => {
     const u = new URL(r.request().url()), p = u.pathname.replace('/api/v1/speed', ''), m = r.request().method(), now = () => ({ run: 2, suite: 0, name: 'Standard', settling: false, done: 64 - left * 20, total: 64 })

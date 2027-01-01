@@ -69,9 +69,10 @@ Use a release build and the same library for both versions. Suites and runs are 
 1. `GET /speed/suites` has the suites; 0 is the one that comes with Alcova. `POST /speed/suites` makes one of your own. Only requests that
    change nothing can be in it (`GETS` and `POSTS` in `speed.rs`, and those of plugins that say `reads`). `limit_ms` is the most the typical time may be.
 2. `POST /speed/suites/0/run` with `{"times": 30}` starts a run and says its number; `GET /speed/now` is null once it is done.
-   Work in the background waits meanwhile. `disturbed` says that some went on all the same, so run it again.
-3. `GET /speed/runs/2?to=1` puts run 2 next to run 1. `change.verdict` is `faster`, `slower` or `same`. It counts when it is 5% and 0.1 ms or
-   more, and each typical time lies outside the middle half of the other's times. `passed` says whether all limits were kept.
+   Work in the background waits meanwhile. `disturbed` says that other work went on all the same, in Alcova or in other programs
+   (`others` is how many processors they used). Times can double then, so run it again: no build or test next to it.
+3. `GET /speed/runs/2?to=1` puts run 2 next to run 1. `change.verdict` is `faster`, `slower`, `same` or `unsure` (one of the two was
+   disturbed). It counts when it is 10% and 0.1 ms or more, and too unlikely for chance. For small changes, ask 100 times, and repeat both runs. `passed` says whether all limits were kept.
 
 It asks inside the server, so the network and the browser aren't in it. For pages, look at Measured.
 

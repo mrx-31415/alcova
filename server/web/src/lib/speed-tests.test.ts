@@ -10,8 +10,8 @@ test('a recorded kind of request becomes one for a suite, where that is possible
   for (const no of ['PATCH /me', 'POST /scenes/query', 'GET /collections/{id}', 'GET /performers/{id}/clip/{hash}', 'POST /plugins/{id}/start']) expect(fitting(no), no).toBeNull()
 })
 test('a difference is said in words', () => {
-  const c = (percent: number, verdict: 'faster' | 'slower' | 'same') => says({ before_ms: 1, percent, verdict })
-  expect([c(-52.4, 'faster'), c(7.25, 'slower'), c(3, 'same'), says(null)]).toEqual(['−52% faster', '+7.3% slower', 'about the same', ''])
+  const c = (percent: number, verdict: 'faster' | 'slower' | 'same' | 'unsure') => says({ before_ms: 1, percent, verdict })
+  expect([c(-52.4, 'faster'), c(7.25, 'slower'), c(3, 'same'), c(90, 'unsure'), says(null)]).toEqual(['−52% faster', '+7.3% slower', 'about the same', 'can’t tell', ''])
 })
 test('a run is compared with the last one like it', () => {
   const run = (id: number, suite = 1, optimized = true) => ({ id, suite, optimized }) as Schemas['SpeedRunAbout'], all = [run(6), run(5, 2), run(4, 1, false), run(3), run(2)]

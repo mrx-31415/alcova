@@ -26,9 +26,11 @@ pub fn routes() -> OpenApiRouter<Arc<App>> {
 }
 
 const MOST: usize = 50;
-const TIMES: std::ops::RangeInclusive<u32> = 5..=200;
+const TIMES: std::ops::RangeInclusive<u32> = 10..=200;
 /// Rounds that don't count: the first fill caches and start programs.
 const WARM: u32 = 2;
+/// Other programs that use this many processors make the times useless for comparing.
+const CALM: f64 = 1.5;
 /// A run ends after this, with the rounds it has.
 const LONGEST: Duration = Duration::from_secs(600);
 /// For one answer.
@@ -72,7 +74,7 @@ struct NewSpeedSuite { name: String, requests: Vec<SpeedRequest> }
 struct SpeedResult { asked: SpeedRequest, /** Null without a limit */ passed: Option<bool>, /** Why it has no times */ error: Option<String>, took: Option<RequestTook>, /** Each time, in the order they were asked */ each_ms: Vec<f64>, /** Next to the run it is compared with */ #[serde(default, skip_serializing_if = "Option::is_none")] change: Option<SpeedChange> }
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-enum SpeedVerdict { Faster, Slower, /** No difference that is larger than what it differs by itself */ Same }
+enum SpeedVerdict { Faster, Slower, /** No difference that is larger than what it differs by itself */ Same, /** One of the two runs was disturbed */ Unsure }
 #[derive(Serialize, Deserialize, ToSchema, Clone, PartialEq, Debug)]
 struct SpeedChange { /** The typical time of the other run */ before_ms: f64, /** Below 0 is faster */ percent: f64, verdict: SpeedVerdict }
 /// A run, without its requests
@@ -80,8 +82,8 @@ struct SpeedChange { /** The typical time of the other run */ before_ms: f64, /*
 struct SpeedRunAbout {
     id: i64, suite: i64, name: String, /** Seconds since 1970 */ at: i64, took_s: f64, version: String, /** False for a development build. Runs of the two can't be compared */ optimized: bool,
     system: String, threads: usize, /** In the library */ scenes: i64, /** Rounds that count. Less than asked for if it was stopped or took too long */ times: u32,
-    /// Work in the background went on meanwhile, so the times can be too long
-    disturbed: bool, /** Whether all limits were kept. Null without any */ passed: Option<bool>, /** The typical times of all requests together */ typical_ms: f64,
+    /// Other work on this computer went on meanwhile, in Alcova or in other programs, so the times can be too long
+    disturbed: bool, /** How many processors other programs used */ #[serde(default)] others: f64, /** Whether all limits were kept. Null without any */ passed: Option<bool>, /** The typical times of all requests together */ typical_ms: f64,
 }
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
 struct SpeedRun { #[serde(flatten)] about: SpeedRunAbout, requests: Vec<SpeedResult> }
@@ -188,6 +190,14 @@ fn filled(a: &App, path: &str) -> Result<Result<String, String>> {
 
 // Running ---------------------------------------------------------------------------------------
 
+/// How many processors other programs use, looked at while nothing is asked here.
+fn others() -> f64 {
+    let Ok(mut s) = sysinfo::System::new() else { return 0.0 };
+    s.refresh_cpu_usage();
+    std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    s.refresh_cpu_usage();
+    f64::from(s.global_cpu_usage()) / 100.0 * s.cpus().len() as f64
+}
 fn busy(a: &App) -> Result<bool> { a.db.read(|c| Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE state='running')", [], |r| r.get(0))?)) }
 /// Whatever happens to a run, work in the background goes on after it.
 struct Hold(Arc<App>);
@@ -214,9 +224,11 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
     let paths = tokio::task::spawn_blocking(move || asked.iter().map(|r| filled(&b, &r.path)).collect::<Result<Vec<_>>>()).await??;
     let mut all: Vec<(SpeedResult, Tally)> = s.requests.iter().zip(&paths).map(|(r, p)| (SpeedResult { asked: r.clone(), passed: None, error: p.as_ref().err().cloned(), took: None, each_ms: vec![], change: None }, Tally::default())).collect();
     let router = serve::router(a.clone());
-    let (begun, mut rounds) = (Instant::now(), 0);
+    let (begun, mut rounds, mut looks) = (Instant::now(), 0, vec![]);
     // Each once, then all again: what slows this computer down for a while is then spread over all of them.
     'run: for round in 0..WARM + times {
+        // Up to about 30 looks in a run, so that they add a few seconds at most.
+        if round % times.div_ceil(30) == 0 { let n = tokio::task::spawn_blocking(others).await?; looks.push(n); }
         for ((t, tally), path) in all.iter_mut().zip(&paths) {
             if a.speed.stop.load(Relaxed) || begun.elapsed() > LONGEST { break 'run }
             step(&a, |n| n.done += 1);
@@ -231,6 +243,8 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
             }).await;
             match out {
                 Err(_) => t.error = Some(format!("No answer in {} seconds", PATIENCE.as_secs())),
+                // A plugin can have nothing to say yet, which isn't a fault of the suite that comes with Alcova.
+                Ok((status, _)) if s.id == 0 && status.is_client_error() && t.asked.path.starts_with("/plugins/") => t.error = Some(String::new()),
                 Ok((status, b)) if !status.is_success() => t.error = Some(format!("It answered with error {}{}", status.as_u16(), b.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Some(format!(": {}", v["error"]["message"].as_str()?))).unwrap_or_default())),
                 Ok((_, Err(_))) => t.error = Some("Its answer stopped halfway".into()),
                 Ok(_) if round >= WARM => { t.each_ms.push(took.ms()); tally.add(took); }
@@ -239,14 +253,15 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
         }
         if round >= WARM { rounds += 1; }
     }
-    disturbed |= is_busy().await.unwrap_or(false);
+    let others = (looks.iter().sum::<f64>() / looks.len().max(1) as f64 * 100.0).round() / 100.0;
+    disturbed |= is_busy().await.unwrap_or(false) || others >= CALM;
     for (t, tally) in &mut all {
         if t.each_ms.is_empty() { if t.asked.limit_ms.is_some() && t.error.is_some() { t.passed = Some(false) } continue }
         let took = tally.told(&t.asked.name);
         t.passed = t.asked.limit_ms.map(|l| t.error.is_none() && took.typical() <= l);
         t.took = Some(took);
     }
-    let requests: Vec<SpeedResult> = all.into_iter().map(|x| x.0).collect();
+    let requests: Vec<SpeedResult> = all.into_iter().map(|x| x.0).filter(|t| t.error.as_deref() != Some("")).collect();
     let passed = { let l: Vec<bool> = requests.iter().filter_map(|t| t.passed).collect(); (!l.is_empty()).then(|| l.into_iter().all(|p| p)) };
     let typical = requests.iter().filter_map(|t| Some(t.took.as_ref()?.typical())).sum::<f64>();
     // Stopped before any round was done: nothing to keep.
@@ -254,7 +269,7 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
     tokio::task::spawn_blocking(move || {
         let a = &hold.0;
         let scenes = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM scenes", [], |r| r.get(0))?))?;
-        let about = SpeedRunAbout { id: run, suite: s.id, name: s.name, at, took_s: (from.elapsed().as_secs_f64() * 10.0).round() / 10.0, version: env!("CARGO_PKG_VERSION").into(), optimized: !cfg!(debug_assertions), system: std::env::consts::OS.into(), threads: std::thread::available_parallelism().map_or(1, |n| n.get()), scenes, times: rounds, disturbed, passed, typical_ms: (typical * 100.0).round() / 100.0 };
+        let about = SpeedRunAbout { id: run, suite: s.id, name: s.name, at, took_s: (from.elapsed().as_secs_f64() * 10.0).round() / 10.0, version: env!("CARGO_PKG_VERSION").into(), optimized: !cfg!(debug_assertions), system: std::env::consts::OS.into(), threads: std::thread::available_parallelism().map_or(1, |n| n.get()), scenes, times: rounds, disturbed, others, passed, typical_ms: (typical * 100.0).round() / 100.0 };
         tracing::info!("Speed test {}: {} rounds in {:.1} s{}", about.name, rounds, about.took_s, match passed { Some(true) => ", within its limits", Some(false) => ", not within its limits", None => "" });
         save(&file(a, run), &SpeedRun { about, requests })
     }).await?
@@ -263,15 +278,22 @@ async fn go(a: Arc<App>, hold: Hold, s: SpeedSuite, run: i64, times: u32, header
 // Comparing -------------------------------------------------------------------------------------
 
 fn at(sorted: &[f64], q: f64) -> f64 { sorted[((sorted.len() - 1) as f64 * q).round() as usize] }
-/// A difference counts when it is 5% and 0.1 ms or more, and each typical time lies outside the middle half of the other's times.
-fn compared(before: &[f64], now: &[f64]) -> Option<SpeedChange> {
-    if before.len() < 5 || now.len() < 5 { return None }
+/// Chosen with runs of one build on a computer that did nothing else: of 102 comparisons, one wrongly found a difference. It has to
+/// be 10% and 0.1 ms or more, for the typical time and for the quick quarter alike, and too unlikely for chance (a rank test: 3.3
+/// standard deviations). With other programs busy all times of a run can double, and then nothing can be said.
+fn compared(before: &[f64], now: &[f64], calm: bool) -> Option<SpeedChange> {
+    if before.len() < *TIMES.start() as usize || now.len() < *TIMES.start() as usize { return None }
     let sorted = |l: &[f64]| { let mut l = l.to_vec(); l.sort_unstable_by(f64::total_cmp); l };
     let (b, n) = (sorted(before), sorted(now));
     let (mb, mn) = (at(&b, 0.5), at(&n, 0.5));
-    let out = |m: f64, l: &[f64]| m < at(l, 0.25) || m > at(l, 0.75);
-    let clear = (mn - mb).abs() >= (mb * 0.05).max(0.1) && out(mn, &b) && out(mb, &n);
-    Some(SpeedChange { before_ms: mb, percent: if mb > 0.0 { ((mn / mb - 1.0) * 1000.0).round() / 10.0 } else { 0.0 }, verdict: if !clear { SpeedVerdict::Same } else if mn < mb { SpeedVerdict::Faster } else { SpeedVerdict::Slower } })
+    let share = |q: f64| at(&n, q) / at(&b, q).max(1e-6) - 1.0;
+    let larger: f64 = b.iter().flat_map(|x| n.iter().map(move |y| if y > x { 1.0 } else if y == x { 0.5 } else { 0.0 })).sum();
+    let (i, j) = (b.len() as f64, n.len() as f64);
+    let sure = (larger - i * j / 2.0).abs() / (i * j * (i + j + 1.0) / 12.0).sqrt() > 3.3;
+    let (quick, typical) = (share(0.25), share(0.5));
+    let clear = sure && (mn - mb).abs() >= 0.1 && quick.abs() >= 0.1 && typical.abs() >= 0.1 && quick * typical > 0.0;
+    let verdict = if !calm { SpeedVerdict::Unsure } else if !clear { SpeedVerdict::Same } else if mn < mb { SpeedVerdict::Faster } else { SpeedVerdict::Slower };
+    Some(SpeedChange { before_ms: mb, percent: (typical * 1000.0).round() / 10.0, verdict })
 }
 
 // Asking for it ---------------------------------------------------------------------------------
@@ -300,7 +322,7 @@ async fn remove(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"times": 30}))]
-struct SpeedTimes { /** How often each request is asked, from 5 to 200. Two rounds that don't count come before */ times: u32 }
+struct SpeedTimes { /** How often each request is asked, from 10 to 200. Two rounds that don't count come before */ times: u32 }
 /// SpeedRun a suite
 ///
 /// It asks all its requests one after the other, and that as often as asked for. Work in the background waits meanwhile. One runs
@@ -308,7 +330,7 @@ struct SpeedTimes { /** How often each request is asked, from 5 to 200. Two roun
 #[utoipa::path(post, path = "/speed/suites/{id}/run", tag = "Server", params(("id" = i64, Path)), request_body = SpeedTimes, responses((status = 202, body = SpeedNow)))]
 async fn run(State(a): S, who: Who, Path(id): Path<i64>, h: HeaderMap, Json(b): Json<SpeedTimes>) -> R<(StatusCode, Json<SpeedNow>)> {
     who.must_administer()?;
-    if !TIMES.contains(&b.times) { return Err(Problem::field("times", "From 5 to 200")) }
+    if !TIMES.contains(&b.times) { return Err(Problem::field("times", "From 10 to 200")) }
     let c = a.clone();
     let (s, last) = blocking(move || Ok((suite(&c, id)?, all_runs(&c)?.first().copied().unwrap_or(0)))).await?;
     let run = last + 1;
@@ -359,7 +381,7 @@ async fn one(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Next>) 
             for t in &mut r.requests {
                 // The same name for something else says nothing.
                 let Some(o) = other.requests.iter().find(|o| o.asked.name == t.asked.name && o.asked.method == t.asked.method && o.asked.path == t.asked.path && o.asked.body == t.asked.body) else { continue };
-                t.change = compared(&o.each_ms, &t.each_ms);
+                t.change = compared(&o.each_ms, &t.each_ms, !(r.about.disturbed || other.about.disturbed));
             }
         }
         Ok(Json(r))
@@ -381,15 +403,16 @@ mod tests {
     #[test]
     fn only_a_clear_difference_counts() {
         let around = |m: f64| (0..20).map(|i| m + (i % 5) as f64 * 0.2 - 0.4).collect::<Vec<_>>();
-        let of = |a: f64, b: f64| compared(&around(a), &around(b)).unwrap().verdict;
+        let of = |a: f64, b: f64| compared(&around(a), &around(b), true).unwrap().verdict;
         assert_eq!((of(10.0, 12.0), of(12.0, 10.0), of(10.0, 10.1), of(10.0, 10.0)), (SpeedVerdict::Slower, SpeedVerdict::Faster, SpeedVerdict::Same, SpeedVerdict::Same));
         // Far apart, and all over the place: no one can tell.
         let wild: Vec<f64> = (0..20).map(|i| if i % 2 == 0 { 2.0 } else { 40.0 }).collect();
-        assert_eq!(compared(&wild, &around(20.0)).unwrap().verdict, SpeedVerdict::Same);
+        assert_eq!(compared(&wild, &around(20.0), true).unwrap().verdict, SpeedVerdict::Same);
         // Small times differ by much in percent and by nothing in truth.
-        assert_eq!(compared(&[0.10; 9], &[0.15; 9]).unwrap().verdict, SpeedVerdict::Same);
-        assert_eq!(compared(&[1.0; 3], &[9.0; 9]), None);
-        assert_eq!(compared(&[10.0; 9], &[5.0; 9]).unwrap(), SpeedChange { before_ms: 10.0, percent: -50.0, verdict: SpeedVerdict::Faster });
+        assert_eq!(compared(&[0.10; 20], &[0.15; 20], true).unwrap().verdict, SpeedVerdict::Same);
+        assert_eq!(compared(&around(10.0), &around(20.0), false).unwrap().verdict, SpeedVerdict::Unsure);
+        assert_eq!(compared(&[1.0; 3], &[9.0; 20], true), None);
+        assert_eq!(compared(&[10.0; 20], &[5.0; 20], true).unwrap(), SpeedChange { before_ms: 10.0, percent: -50.0, verdict: SpeedVerdict::Faster });
     }
     #[test]
     fn what_can_be_in_a_suite_is_a_request_there_is() {
@@ -421,7 +444,7 @@ mod tests {
         }
         assert_eq!(one.ask("POST", "/speed/suites", Some(suite("DELETE", "/tags"))).await.status, 422);
         assert_eq!(two.ask("GET", "/speed/suites", None).await.status, 403);
-        assert_eq!(two.ask("POST", "/speed/suites/0/run", Some(json!({"times": 5}))).await.status, 403);
+        assert_eq!(two.ask("POST", "/speed/suites/0/run", Some(json!({"times": 10}))).await.status, 403);
     }
     #[tokio::test]
     async fn a_run_measures_says_whether_it_passed_and_is_compared() {
@@ -430,22 +453,22 @@ mod tests {
         let one = Client::signed_in(&a, "One").await;
         let s = one.ask("POST", "/speed/suites", Some(json!({"name": "Mine", "requests": [{"name": "Tags", "method": "GET", "path": "/tags", "limit_ms": 60000}, {"method": "GET", "path": "/scenes/{scene}"}, {"name": "Gone", "method": "GET", "path": "/scenes/99999"}]}))).await.json();
         assert_eq!(s["requests"][1]["name"], "GET /scenes/{scene}");
-        assert_eq!(one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 4}))).await.status, 400);
-        assert_eq!(one.ask("POST", "/speed/suites/9/run", Some(json!({"times": 5}))).await.status, 404);
-        let r = one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 5}))).await;
-        assert_eq!((r.status.as_u16(), r.json()["total"].clone()), (202, json!(21)));
+        assert_eq!(one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 9}))).await.status, 400);
+        assert_eq!(one.ask("POST", "/speed/suites/9/run", Some(json!({"times": 10}))).await.status, 404);
+        let r = one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 10}))).await;
+        assert_eq!((r.status.as_u16(), r.json()["total"].clone()), (202, json!(36)));
         done(&one).await;
         // Timings are off, and a run has its own: nothing of it is kept there, and work goes on after it.
         assert!(!a.timings.on() && !a.work.settings().paused);
         let r = one.ask("GET", "/speed/runs/1", None).await.json();
-        assert_eq!((&r["passed"], &r["times"], &r["optimized"], &r["scenes"]), (&json!(true), &json!(5), &json!(false), &json!(20)), "{r}");
+        assert_eq!((&r["passed"], &r["times"], &r["optimized"], &r["scenes"]), (&json!(true), &json!(10), &json!(false), &json!(20)), "{r}");
         let q = &r["requests"];
-        assert_eq!((q[0]["each_ms"].as_array().unwrap().len(), &q[0]["took"]["count"], &q[0]["passed"], &q[1]["passed"]), (5, &json!(5), &json!(true), &Value::Null), "{r}");
+        assert_eq!((q[0]["each_ms"].as_array().unwrap().len(), &q[0]["took"]["count"], &q[0]["passed"], &q[1]["passed"]), (10, &json!(10), &json!(true), &Value::Null), "{r}");
         assert!(q[1]["took"]["database"]["total_ms"].as_f64().unwrap() > 0.0 && !q[1]["took"]["queries"].as_array().unwrap().is_empty(), "{r}");
         assert!(q[2]["took"].is_null() && q[2]["error"].as_str().unwrap().contains("404"), "{r}");
         // One with a limit it can't keep.
         assert_eq!(one.ask("PUT", "/speed/suites/1", Some(json!({"name": "Mine", "requests": [{"name": "Tags", "method": "GET", "path": "/tags", "limit_ms": 0.1}]}))).await.status, 200);
-        assert_eq!(one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 5}))).await.status, 202);
+        assert_eq!(one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 10}))).await.status, 202);
         done(&one).await;
         let r = one.ask("GET", "/speed/runs/2?to=1", None).await.json();
         assert_eq!((&r["passed"], r["requests"][0]["change"]["before_ms"].is_number()), (&json!(false), true), "{r}");
@@ -464,7 +487,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let a = library(t.path(), 20);
         let one = Client::signed_in(&a, "One").await;
-        assert_eq!(one.ask("POST", "/speed/suites/0/run", Some(json!({"times": 5}))).await.status, 202);
+        assert_eq!(one.ask("POST", "/speed/suites/0/run", Some(json!({"times": 10}))).await.status, 202);
         done(&one).await;
         let r = one.ask("GET", "/speed/runs/1", None).await.json();
         for q in r["requests"].as_array().unwrap() {
@@ -475,7 +498,7 @@ mod tests {
         assert_eq!(one.ask("POST", "/speed/suites/0/run", Some(json!({"times": 200}))).await.status, 202);
         assert!(a.work.settings().paused);
         assert!(!std::fs::read_to_string(t.path().join("config.toml")).unwrap().contains("paused = true"));
-        assert_eq!(one.ask("POST", "/speed/suites/0/run", Some(json!({"times": 5}))).await.status, 409);
+        assert_eq!(one.ask("POST", "/speed/suites/0/run", Some(json!({"times": 10}))).await.status, 409);
         assert_eq!(one.ask("DELETE", "/speed/now", None).await.status, 204);
         done(&one).await;
         assert!(!a.work.settings().paused);

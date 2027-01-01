@@ -26380,7 +26380,7 @@
           },
           "disturbed": {
             "type": "boolean",
-            "description": "Work in the background went on meanwhile, so the times can be too long"
+            "description": "Other work on this computer went on meanwhile, in Alcova or in other programs, so the times can be too long"
           },
           "id": {
             "type": "integer",
@@ -26392,6 +26392,11 @@
           "optimized": {
             "type": "boolean",
             "description": "False for a development build. Runs of the two can't be compared"
+          },
+          "others": {
+            "type": "number",
+            "format": "double",
+            "description": "How many processors other programs used"
           },
           "passed": {
             "type": [
@@ -26470,7 +26475,7 @@
           "times": {
             "type": "integer",
             "format": "int32",
-            "description": "How often each request is asked, from 5 to 200. Two rounds that don't count come before",
+            "description": "How often each request is asked, from 10 to 200. Two rounds that don't count come before",
             "minimum": 0
           }
         },
@@ -26484,7 +26489,8 @@
         "enum": [
           "faster",
           "slower",
-          "same"
+          "same",
+          "unsure"
         ]
       },
       "StartCopy": {
