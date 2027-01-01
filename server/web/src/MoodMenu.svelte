@@ -18,7 +18,7 @@
     menu.style.left = Math.max(12, Math.min(r.left, innerWidth - 300 - 12)) + 'px'; menu.style.top = r.bottom + 8 + 'px'
   }
 </script>
-<button class="icon moodb" class:on={!!now} popovertarget="moods" bind:this={button} aria-label={now ? `Mood: ${now.name}` : 'Mood'} title={now ? `Mood: ${now.name}` : 'Mood'}><Icon name={iconOf(now)} /><span class="word">{now ? `Mood: ${now.name}` : 'Mood'}</span></button>
+<button class="icon moodb" class:on={!!now} popovertarget="moods" bind:this={button} aria-label={now ? `Mood: ${now.name}` : 'Mood'} title={now ? `Mood: ${now.name}` : 'Mood'}><Icon name={iconOf(now)} /><span class="word">{now?.name ?? 'Mood'}</span></button>
 <div id="moods" popover bind:this={menu} onbeforetoggle={place} role="group" aria-label="Mood">
   <h2>Mood</h2>
   {#if moods.list.length}
