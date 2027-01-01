@@ -7,11 +7,13 @@ import androidx.compose.runtime.setValue
 import io.github.mrx31415.alcova.core.Among
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.AskScreen
-import io.github.mrx31415.alcova.core.ChooseFrom
 import io.github.mrx31415.alcova.core.ChoicesFrom
+import io.github.mrx31415.alcova.core.ChooseFrom
 import io.github.mrx31415.alcova.core.Keep
 import io.github.mrx31415.alcova.core.Ladder
+import io.github.mrx31415.alcova.core.Met
 import io.github.mrx31415.alcova.core.Mode
+import io.github.mrx31415.alcova.core.Moved
 import io.github.mrx31415.alcova.core.MyScreen
 import io.github.mrx31415.alcova.core.NewPick
 import io.github.mrx31415.alcova.core.NotNow
@@ -23,11 +25,16 @@ import io.github.mrx31415.alcova.core.Round as Minute
 import io.github.mrx31415.alcova.core.Run
 import io.github.mrx31415.alcova.core.Says
 import io.github.mrx31415.alcova.core.ScreenBlock
+import io.github.mrx31415.alcova.core.Show
 import io.github.mrx31415.alcova.core.ShowPairs
 import io.github.mrx31415.alcova.core.ShownScreen
+import io.github.mrx31415.alcova.core.Sort
 import io.github.mrx31415.alcova.core.Told
 import io.github.mrx31415.alcova.core.Two
 import io.github.mrx31415.alcova.core.World
+import io.github.mrx31415.alcova.core.festive
+import io.github.mrx31415.alcova.core.moves
+import io.github.mrx31415.alcova.core.reached
 import io.github.mrx31415.alcova.core.say
 import io.github.mrx31415.alcova.core.tells
 import java.util.UUID
@@ -90,6 +97,18 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     var among by mutableStateOf(keep.last<Among>("among-$kind") ?: Among()); private set
     /** Picks in a row, until one is put off. */
     var streak by mutableIntStateOf(0); private set
+    /** The row that was just ended by putting one off. */
+    var ended by mutableIntStateOf(0); private set
+    /** What the last pick did to the two, once the server told. */
+    var moved by mutableStateOf<List<Moved>>(emptyList()); private set
+    /** Picks made on this visit, and up to which of them the ladder is shown. */
+    var given by mutableIntStateOf(0); private set
+    var landed by mutableIntStateOf(0); private set
+    /** How the whole ladder is looked at. */
+    var show by mutableStateOf(Show.All); var sort by mutableStateOf(Sort.Place)
+    private val records = HashMap<Long, List<Met>>()
+    /** How someone did against each they met, or null if that can't be had now. */
+    suspend fun record(id: Long): List<Met>? = records[id] ?: try { api.get<List<Met>>("/me/ladder/record?kind=$kind&id=$id").also { records[id] = it } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     var round by mutableStateOf<Minute?>(null); private set
     /** The best score of a quick round on this device. */
     var high by mutableIntStateOf(keep.last<Int>("quick-$kind") ?: 0); private set
@@ -97,7 +116,7 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     /** Who the slots stand for. */
     var slots by mutableStateOf<List<Long>>(emptyList()); private set
 
-    private class Said(val pair: Pair2, val says: Says, /** What it was asked in, for Undo */ val run: Run, val met: Long?, val round: Minute?) { val request = UUID.randomUUID().toString(); var id: Long? = null }
+    private class Said(val pair: Pair2, val says: Says, /** What it was asked in, for Undo */ val run: Run, val met: Long?, val round: Minute?, val n: Int) { val request = UUID.randomUUID().toString(); var id: Long? = null }
     private val ready = LinkedHashMap<Pair<Long, Long>, Pair2>()
     private val jobs = ArrayDeque<Said>(); private val done = ArrayDeque<Said>()
     private var going: Job? = null; private var sending: Job? = null; private var clock: Job? = null; private var undoing = false; private var gave = 0L; private var since = 0L
@@ -110,7 +129,7 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     fun refresh() { if (world != null && jobs.isEmpty()) scope.launch { climb(null) } }
     fun from(a: Among) { among = a; keep.remember("among-$kind", a); stop(); gather() }
     fun start(r: Run) {
-        val w = world; stop(); round = null; told = null; streak = 0; if (w == null) { run = r; return }
+        val w = world; stop(); round = null; told = null; streak = 0; ended = 0; moved = emptyList(); if (w == null) { run = r; return }
         pair = null; loading = true
         go(r, r.ask(w)) { if (pair != null) { if (r.mode == Mode.Quick) { round = Minute(now() + Minute.LONG, high = high); cheer = Cheer("Go!"); clock = scope.launch { delay(Minute.LONG); finish() } } else if (r is Run.Cup) cheer = Cheer((run as Run.Cup).name) } }
     }
@@ -174,20 +193,21 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     fun give(says: Says): Boolean {
         val p = pair ?: return false; val w = world ?: return false
         if (chosen != null || undoing || now() - gave < 350) return false
-        gave = now(); val s = Said(p, says, run, w.met[p.two.key], round)
+        gave = now(); val s = Said(p, says, run, w.met[p.two.key], round, if (says == Says.Later) given else ++given)
         val k = w.knows(p.two, says); world = k; val was = run; val next = was.after(k, p.two, says); if (says != Says.Later) picked++
-        round = round?.scored(now() - since, says); streak = if (says == Says.Later) 0 else streak + 1
+        round = round?.scored(now() - since, says); if (says == Says.Later) { ended = streak; streak = 0 } else { streak++; ended = 0 }
         val r = round
         (when {
             was is Run.Cup && next is Run.Cup && next.round.size < was.round.size && next.round.size > 1 -> next.name
             was is Run.Crown && next is Run.Crown && next.id != was.id -> "New crown!"
             r != null && r.times > (s.round?.times ?: 1) -> "${r.name}! ×${r.times}"
             streak in listOf(10, 25, 50, 100, 200) -> "$streak in a row!"
+            says != Says.Later && festive(picked) -> "%,d picks!".format(picked)
             else -> null
         })?.let { cheer = Cheer(it) }
         jobs += s; waiting = jobs.size; undoable = false; told = null; send()
         if (says == Says.Later) go(next, next.ask(k))
-        else { chosen = says; going?.cancel(); going = scope.launch { delay(280); chosen = null; if (round?.done != true) go(next, next.ask(world!!)) } }
+        else { chosen = says; going?.cancel(); going = scope.launch { delay(320); chosen = null; if (round?.done != true) go(next, next.ask(world!!)) } }
         return true
     }
 
@@ -215,8 +235,8 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     }
     /** The ladder as it is after a pick. If it can't be had now, it comes along with the next one. */
     private suspend fun climb(s: Said?) { try {
-        val l: Ladder = api.get("/me/ladder?kind=$kind"); val was = ladder; ladder = l; world = world?.copy(ladder = l.rungs)
-        if (s != null && was != null) { told = if (was.rated == 0 && l.follows && l.rated > 0) Told("Ratings follow your picks now. In a browser, “Ratings…” on the ladder can turn that off") else tells(was, l, s.pair.two, s.says); if (told?.big == true) cheer = Cheer(confetti = true) }
+        val l: Ladder = api.get("/me/ladder?kind=$kind"); val was = ladder; records.clear(); ladder = l; moved = if (s != null && was != null) moves(was, l, s.pair.two) else emptyList(); if (s != null) landed = s.n; world = world?.copy(ladder = l.rungs)
+        if (s != null && was != null) { told = if (was.rated == 0 && l.follows && l.rated > 0) Told("Ratings follow your picks now. In a browser, “Ratings…” on the ladder can turn that off") else tells(was, l, s.pair.two, s.says).let { t -> if (t?.big == true) t else reached(was, l, slots) ?: t }; if (told?.big == true) cheer = Cheer(confetti = true) }
     } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
 
     /** Takes back the last one and asks it again. */

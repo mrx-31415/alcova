@@ -295,4 +295,23 @@ class CoreTest {
         assertEquals(61_500L, Place.millis(Place.of(61_500_000) + 4096)); assertEquals(4096L, Place.read(Place.of(61_500_000) + 4096))
         assertFalse(Place.of(1_000) == 0L)
     }
+
+    @Test fun `the ladder shows what a pick did`() {
+        val was = Ladder((1L..20).map { Rung(it, "P$it", won = 4) }); val now = Ladder((was.rungs - was.rungs[14]).toMutableList().apply { add(4, was.rungs[14]) } + Rung(30, "P30", lost = 1))
+        assertEquals(listOf(Moved(15, 10, false), Moved(5, -1, false)), moves(was, now, Two(15, 5))); assertEquals(listOf(Moved(1, 0, false), Moved(30, 0, true)), moves(was, now, Two(1, 30)))
+        // The best, the two with their neighbours, and how many are between. One alone is shown instead of counted.
+        assertEquals(listOf(Step(1), Step(2), Step(3), Step(4), Step(5), Step(5, 6), Step(12), Step(13), Step(14), Step(14, 6)), around((1L..20).toList(), listOf(4, 13)))
+        assertEquals((1L..9).map { Step(it) }, around((1L..9).toList(), listOf(2)))
+    }
+    @Test fun `the ladder is narrowed and sorted, and keeps its places`() {
+        val l = Ladder(listOf(Rung(1, "b", won = 2, same = 2, rating = 70), Rung(2, "A", won = 3, favorite = true), Rung(3, "c", lost = 1, rating = 90, cups = 1)))
+        fun ids(show: Show = Show.All, sort: Sort = Sort.Place) = l.listed(show, sort).map { it.second.id.toInt() }
+        assertEquals(listOf(1, 2, 3), l.listed().map { it.first }); assertEquals(listOf(3 to l.rungs[2]), l.listed(Show.Few)); assertEquals(listOf(1, 2), ids(Show.Placed)); assertEquals(listOf(2), ids(Show.Loved)); assertEquals(listOf(3), ids(Show.Cups))
+        assertEquals(listOf(2, 1, 3), ids(sort = Sort.Name)); assertEquals(listOf(1, 2, 3), ids(sort = Sort.Most)); assertEquals(listOf(2, 1, 3), ids(sort = Sort.Share)); assertEquals(listOf(3, 1), ids(Show.Rated, Sort.Rating))
+    }
+    @Test fun `reaching a good part of the ladder is told once`() {
+        val slots = (1L..8).toList(); fun with(n: Int) = Ladder(slots.mapIndexed { i, id -> Rung(id, "P$id", won = if (i < n) 3 else 2) })
+        assertEquals("A quarter of your top 8 placed", reached(with(1), with(2), slots)?.text); assertEquals(null, reached(with(2), with(3), slots)); assertEquals(null, reached(with(2), with(2), slots))
+        assertEquals("Half of your top 8 placed", reached(with(3), with(5), slots)?.text); assertEquals("All of your top 8 placed", reached(with(7), with(8), slots)?.text); assertEquals(true, festive(100) && !festive(101))
+    }
 }

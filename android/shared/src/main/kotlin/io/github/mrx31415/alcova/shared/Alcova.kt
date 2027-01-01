@@ -99,7 +99,7 @@ data class Order(val label: String, val sort: String, val desc: Boolean)
 /** A plugin with something to open, and what that is. */
 class Plugged(val id: String, val name: String, /** It makes the lists for someone */ val lister: Boolean, val pages: List<MyPage>, val screens: List<MyScreen>, val icon: String? = null, private val says: String? = null) {
     /** What it is for, or else what is in it. */
-    val about get() = says ?: (listOfNotNull("For you".takeIf { lister }) + pages.map { it.name } + screens.map { it.name }).filter { it != name }.joinToString("  ·  ")
+    val about get() = says ?: (listOfNotNull("Lists".takeIf { lister }) + pages.map { it.name } + screens.map { it.name }).filter { it != name }.joinToString("  ·  ")
     /** All of it is for comparing two, so it is one page. */
     val versus get() = !lister && pages.isEmpty() && screens.isNotEmpty() && screens.all { it.shape == "compare" }
 }
