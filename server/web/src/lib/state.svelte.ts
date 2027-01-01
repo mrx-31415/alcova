@@ -1,3 +1,4 @@
+import { away } from './away'
 import { offers, opens, type Time } from './screens'
 import type { Need } from './settings'
 import { phoneApp } from './phone-app'
@@ -287,14 +288,18 @@ class Shown {
   }
   async enter() {
     try {
-      this.trouble = ''
       // Shown together: a status without the person looks like someone who has to sign in.
-      const status = await api.get<Schemas['Status']>('/status'), me = status.signed_in && !status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
-      this.status = status; this.me = me
+      const status = await api.get<Schemas['Status']>('/status', { retry: false }), me = status.signed_in && !status.needs_setup ? await api.get<Schemas['Me']>('/me', { retry: false }) : null
+      this.trouble = ''; this.status = status; this.me = me
       this.jobs = null; this.jobsError = ''
       this.filterOwner(); this.listen(); this.count(); this.refreshJobs()
-    } catch (e) { this.trouble = (e as Error).message }
+    } catch (e) {
+      this.trouble = (e as Error).message
+      // Nobody has to press anything once there is a server again.
+      clearTimeout(this.#soon); if (away(e)) this.#soon = setTimeout(() => this.enter(), 2000)
+    }
   }
+  #soon: ReturnType<typeof setTimeout> | undefined
 }
 export const app = new Shown()
 

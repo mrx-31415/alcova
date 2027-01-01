@@ -128,7 +128,7 @@
       p.resume(null)
       const b = { scene: x.id, position: v.currentTime, watched: Math.round(watched * 10) / 10, started }
       watched = 0; started = false
-      saved = api.post('/me/plays', b, last).then(() => {}, () => {})
+      saved = api.post('/me/plays', b, { keepalive: last }).then(() => {}, () => {})
     }
     const clock = setInterval(() => { const n = performance.now(); if (!only.looking && !v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
     at = performance.now()

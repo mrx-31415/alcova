@@ -3,12 +3,12 @@
   import { saving, watch } from './lib/saving.svelte'
   $effect(watch)
   let me = $state<HTMLElement>()
-  const there = $derived(!!saving.wrong || saving.slow > 0)
+  const there = $derived(!!saving.wrong || saving.slow > 0 || saving.away > 0)
   // Shown anew each time, as only what was shown last is above a window that is open.
   $effect(() => { if (there) me?.showPopover(); else me?.hidePopover() })
 </script>
 <div class="saving" class:wrong={!!saving.wrong} popover="manual" bind:this={me}>
-  <span role="status">{#if saving.slow > 0 && !saving.wrong}<i></i>Saving…{/if}</span>
+  <span role="status">{#if saving.wrong}{:else if saving.away > 0}<i></i>Alcova doesn’t answer right now. Trying again…{:else if saving.slow > 0}<i></i>Saving…{/if}</span>
   <span role="alert">{saving.wrong}</span>
   {#if saving.wrong}<button class="icon" aria-label="Close" onclick={() => saving.close()}><Icon name="x" /></button>{/if}
 </div>

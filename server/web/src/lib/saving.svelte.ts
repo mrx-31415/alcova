@@ -7,6 +7,7 @@ const QUIET = /^\/(plugins\/[^/]+\/(api|start)|screens|me\/(plays|picks|pairs)|s
 class Saving {
   /** Changes that take longer than a moment */ slow = $state(0)
   /** What went wrong last */ wrong = $state('')
+  /** Questions that wait for a server that is away */ away = $state(0)
   #gone: ReturnType<typeof setTimeout> | undefined
   /** Shows that something is being saved, once that takes a moment. Most is done before it would show. */
   async during<T>(p: Promise<T>): Promise<T> {
@@ -23,11 +24,12 @@ export const saving = new Saving()
 const failed = new WeakSet<object>()
 /** Watches every change that is sent. One that fails where no page says so is said here. */
 export function watch() {
-  const before = on.changing
+  const before = on.changing, quiet = on.away
+  on.away = n => { saving.away = n }
   on.changing = (answer, path) => { before(answer, path); if (QUIET.test(path)) return; saving.during(answer).catch(e => { if (e instanceof Problem) failed.add(e) }) }
   const heard = (e: PromiseRejectionEvent) => { if (e.reason instanceof Problem && failed.has(e.reason) && e.reason.status !== 401) saving.say(`That didn’t work. ${e.reason.message}`) }
   addEventListener('unhandledrejection', heard)
-  return () => { on.changing = before; removeEventListener('unhandledrejection', heard) }
+  return () => { on.changing = before; on.away = quiet; removeEventListener('unhandledrejection', heard) }
 }
 
 type Line = { want: unknown; saved: unknown; back: (v: unknown) => void }

@@ -1042,7 +1042,7 @@ test('searching everything finds settings too, last, and also when the library c
   await every.click(); await expect(page).toHaveURL(/#\/settings$/); await expect(page.getByLabel('Find a setting')).toHaveValue('scenes'); await expect(page.locator('.snav .hits a')).toHaveCount(n); await noSideScroll(page)
   await page.goBack(); await expect(page).toHaveURL(/#\/scenes$/); await expect(page.getByLabel('Search scenes')).toHaveValue('')
   await page.route('**/api/v1/search*', r => r.abort()); await find()
-  await page.locator('#fq').fill('dark'); await expect(page.locator('#found .hint')).toContainText('Alcova doesn’t answer right now'); await expect(sets.first()).toContainText('Colours')
+  await page.locator('#fq').fill('dark'); await expect(page.locator('.saving')).toContainText('Alcova doesn’t answer right now'); await expect(sets.first()).toContainText('Colours')
   // SFW mode covers what is in the library, not the settings.
   await page.evaluate(() => { document.documentElement.dataset.sfw = 'blur'; document.documentElement.dataset.words = '' }); await expect(page.locator('#found .fsets')).toHaveCSS('filter', 'none')
 })
@@ -1052,12 +1052,26 @@ test('searching goes on by itself once the server is back', async ({ page }) => 
   await page.route('**/api/v1/search*', r => back ? r.continue() : (missed++, r.fulfill({ status: 502, body: '' })))
   await (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
   await page.locator('#fq').fill('birch'); const found = page.locator('#found')
-  await expect(found.getByRole('status')).toHaveText('Alcova doesn’t answer right now. Trying again…'); expect(missed).toBeGreaterThan(1); await noSideScroll(page)
+  await expect(page.locator('.saving')).toContainText('Alcova doesn’t answer right now. Trying again…'); expect(missed).toBeGreaterThan(1); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/away-${test.info().project.name}.png` })
-  back = true; await expect(found.locator('.fp').getByText('Ada Birch')).toBeVisible(); await expect(found.getByRole('status')).toHaveCount(0)
+  back = true; await expect(found.locator('.fp').getByText('Ada Birch')).toBeVisible(); await expect(page.locator('.saving')).toBeHidden()
   // What the server itself refuses is said at once, and not asked again.
   await page.unroute('**/api/v1/search*'); let asked = 0; await page.route('**/api/v1/search*', r => (asked++, r.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Not like that' } } })))
   await page.locator('#fq').fill('ada'); await expect(found).toContainText("Couldn't search: Not like that"); await page.waitForTimeout(1200); expect(asked).toBe(1)
+})
+
+test('every page goes on by itself once the server is back', async ({ page }) => {
+  await open(page); let back = false
+  await page.route('**/api/v1/**', r => back ? r.continue() : r.fulfill({ status: 502, body: '' }))
+  const says = page.locator('.saving')
+  for (const [at, there] of [['performers', 'Ada Birch'], ['tags', 'Beach'], ['studios', null], ['moments', null], ['health', null], ['settings/plugins', null]] as const) {
+    back = false; await page.evaluate(x => { location.hash = '#/' + x }, at); await expect(says, at).toContainText('Alcova doesn’t answer right now. Trying again…'); await expect(page.locator('#main'), at).not.toContainText(/502|can't be reached/)
+    back = true; await expect(says, at).toBeHidden({ timeout: 9000 }); await expect(page.locator('#main'), at).not.toContainText(/502|can't be reached/)
+    if (there) await expect(page.locator('#main').getByText(there).filter({ visible: true }).first()).toBeVisible()
+  }
+  await noSideScroll(page); back = false
+  // A page opened while it is away comes by itself too.
+  await page.reload(); await expect(page.getByRole('heading', { name: 'No connection' })).toBeVisible(); back = true; await expect(page.locator('#main h1').filter({ visible: true }).first()).toBeVisible({ timeout: 9000 }); await expect(page.getByRole('heading', { name: 'No connection' })).toHaveCount(0)
 })
 
 test('a scene plays, or says why not; Back returns to the same place', async ({ page }) => {
