@@ -40,12 +40,14 @@ import io.github.mrx31415.alcova.core.tells
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A plugin's pages where two are compared, as one: what is compared, how the two are chosen, and the ladder. */
 class Versus(private val scope: CoroutineScope, private val api: Api, private val keep: Keep, val name: String, private val screens: List<MyScreen>, one: String? = null) {
@@ -119,19 +121,21 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     private class Said(val pair: Pair2, val says: Says, /** What it was asked in, for Undo */ val run: Run, val met: Long?, val round: Minute?, val n: Int) { val request = UUID.randomUUID().toString(); var id: Long? = null }
     private val ready = LinkedHashMap<Pair<Long, Long>, Pair2>()
     private val jobs = ArrayDeque<Said>(); private val done = ArrayDeque<Said>()
+    /** What comes after each answer to these two. */
+    private var ahead: Pair<Two, Map<Says, Two?>>? = null
     private var going: Job? = null; private var sending: Job? = null; private var clock: Job? = null; private var undoing = false; private var gave = 0L; private var since = 0L
 
     init { gather() }
 
     /** Also after something went wrong. */
-    fun again() { problem = null; val w = world; if (w == null) gather() else { go(run, run.ask(w)); send() } }
+    fun again() { problem = null; val w = world; if (w == null) gather() else { go(run); send() } }
     /** The ladder may have changed elsewhere. */
     fun refresh() { if (world != null && jobs.isEmpty()) scope.launch { climb(null) } }
     fun from(a: Among) { among = a; keep.remember("among-$kind", a); stop(); gather() }
     fun start(r: Run) {
         val w = world; stop(); round = null; told = null; streak = 0; ended = 0; moved = emptyList(); if (w == null) { run = r; return }
         pair = null; loading = true
-        go(r, r.ask(w)) { if (pair != null) { if (r.mode == Mode.Quick) { round = Minute(now() + Minute.LONG, high = high); cheer = Cheer("Go!"); clock = scope.launch { delay(Minute.LONG); finish() } } else if (r is Run.Cup) cheer = Cheer((run as Run.Cup).name) } }
+        go(r) { if (pair != null) { if (r.mode == Mode.Quick) { round = Minute(now() + Minute.LONG, high = high); cheer = Cheer("Go!"); clock = scope.launch { delay(Minute.LONG); finish() } } else if (r is Run.Cup) cheer = Cheer((run as Run.Cup).name) } }
     }
     /** The same way once more. */
     fun another() { val w = world ?: return; start(when (val r = run) { is Run.Crown -> Run.crown(w); is Run.Cup -> Run.cup(w, r.order.size, picked + 1L); is Run.Climb -> Run.Open(); is Run.Open -> Run.Open(r.mode) }) }
@@ -157,11 +161,13 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
                 slots = world!!.slots()
             }
             if (run.mode != Mode.Mixed && run.mode != Mode.New) run = Run.Open()
-            show(run, run.ask(world!!))
+            show(run, next(run))
         } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e); loading = false }
     } }
 
-    private fun go(r: Run, t: Two?, then: () -> Unit = {}) { going?.cancel(); going = scope.launch { try { show(r, t, then) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e); loading = false } } }
+    /** With thousands to choose from this takes a while, which the screen mustn't wait for. */
+    private suspend fun next(r: Run): Two? { val w = world!!; return withContext(Dispatchers.Default) { r.ask(w) } }
+    private fun go(r: Run, t: suspend () -> Two? = { next(r) }, then: () -> Unit = {}) { going?.cancel(); going = scope.launch { try { show(r, t(), then) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e); loading = false } } }
     /** Has what is needed to show these, all in one question. */
     private suspend fun fetch(l: List<Two?>) {
         val need = l.filterNotNull().filter { it.key !in ready }.distinctBy { it.key }
@@ -178,14 +184,14 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
             val x = t ?: break
             if (x.key !in ready) { loading = true; fetch(listOf(x)) }
             if (x.key in ready) break
-            world = world!!.knows(x, Says.Later); now = now.after(world!!, x, Says.Later); t = now.ask(world!!)
+            world = world!!.knows(x, Says.Later); now = now.after(world!!, x, Says.Later); t = next(now)
         }
         val ended = pair != null && t == null && now.over
         run = now; pair = t?.let { x -> ready[x.key]?.facing(x) }; loading = false; problem = null; since = now(); then()
         if (ended) cheer = Cheer(confetti = true)
         // If this fails, it is asked for once more when it is needed.
         val x = t ?: return; val w = world!!
-        try { fetch(Says.entries.map { s -> val k = w.knows(x, s); run.after(k, x, s).ask(k) }) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        try { val l = withContext(Dispatchers.Default) { Says.entries.associateWith { s -> val k = w.knows(x, s); now.after(k, x, s).ask(k) } }; ahead = x to l; fetch(l.values.toList()) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
     private fun now() = System.nanoTime() / 1_000_000
 
@@ -206,8 +212,10 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
             else -> null
         })?.let { cheer = Cheer(it) }
         jobs += s; waiting = jobs.size; undoable = false; told = null; send()
-        if (says == Says.Later) go(next, next.ask(k))
-        else { chosen = says; going?.cancel(); going = scope.launch { delay(320); chosen = null; if (round?.done != true) go(next, next.ask(world!!)) } }
+        // What comes next was mostly found while this was asked, and is there already.
+        val known = ahead?.takeIf { it.first == p.two }?.second; val two = suspend { if (known != null) known[says] else next(next) }
+        if (says == Says.Later) go(next, two)
+        else { chosen = says; going?.cancel(); going = scope.launch { delay(320); chosen = null; if (round?.done != true) go(next, two) } }
         return true
     }
 
@@ -253,7 +261,7 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
                 // The clock of a quick round goes on. After it, there is no going back into it.
                 val on = round?.takeIf { !it.done }; if (on != null && s.round != null) round = s.round.copy(ends = on.ends)
                 if (on == null) round = null
-                go(if (s.run.mode == Mode.Quick && on == null) Run.Open() else s.run, t)
+                go(if (s.run.mode == Mode.Quick && on == null) Run.Open() else s.run, { t })
             } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) } finally { undoing = false; undoable = done.isNotEmpty() }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -91,7 +92,8 @@ class Juice(/** Pixels of a dp */ private val dp: Float, val still: Boolean) {
     val t = remember(key) { Animatable(0f) }
     LaunchedEffect(key) { t.animateTo(1f, tween(1000)) }
     if (t.value < 1f) Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Text(text, Modifier.graphicsLayer { val v = t.value; val s = if (v < .2f) .5f + v * 2.9f else 1.08f - ((v - .2f) * .4f).coerceAtMost(.08f); scaleX = s; scaleY = s; alpha = if (v < .15f) v / .15f else if (v > .7f) (1 - v) / .3f else 1f; translationY = if (v > .7f) -(v - .7f) * 130.dp.toPx() else 0f },
+        // Its soft shadow is drawn once, and only moved after that.
+        Text(text, Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; val v = t.value; val s = if (v < .2f) .5f + v * 2.9f else 1.08f - ((v - .2f) * .4f).coerceAtMost(.08f); scaleX = s; scaleY = s; alpha = if (v < .15f) v / .15f else if (v > .7f) (1 - v) / .3f else 1f; translationY = if (v > .7f) -(v - .7f) * 130.dp.toPx() else 0f },
             color = Ink.accent, style = Tight.copy(shadow = Shadow(Color.Black, Offset(0f, 6f), 30f)), fontSize = 76.sp, maxLines = 1)
     }
 }

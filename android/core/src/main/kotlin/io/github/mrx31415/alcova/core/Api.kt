@@ -40,8 +40,10 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
     /** A cover or photo. It never changes, so it is kept. */
     fun picture(hash: String, width: Int): String = at("/api/v1/pictures/$hash?w=$width").toString()
 
-    suspend inline fun <reified T> get(path: String): T = json.decodeFromString(ask("GET", path, null))
-    suspend inline fun <reified B, reified T> post(path: String, body: B): T = json.decodeFromString(ask("POST", path, json.encodeToString(body)))
+    /** A long answer takes a while to read, which nothing on the screen should wait for. */
+    suspend inline fun <reified T> read(text: String): T = withContext(Dispatchers.Default) { json.decodeFromString(text) }
+    suspend inline fun <reified T> get(path: String): T = read(ask("GET", path, null))
+    suspend inline fun <reified B, reified T> post(path: String, body: B): T = read(ask("POST", path, json.encodeToString(body)))
 
     /** Where the answer says nothing. */
     suspend inline fun <reified B> nothing(path: String, body: B) { ask("POST", path, json.encodeToString(body)) }
@@ -63,7 +65,7 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
         val call = http.newCall(Request.Builder().url(at("/api/v1$path")).build())
         return withContext(Dispatchers.IO) { call.wait().use { r -> if (r.isSuccessful) r.body.bytes() else throw Problem(r.code, "unknown", "The server answered ${r.code}") } }
     }
-    suspend inline fun <reified B, reified T> put(path: String, body: B): T = json.decodeFromString(ask("PUT", path, json.encodeToString(body)))
+    suspend inline fun <reified B, reified T> put(path: String, body: B): T = read(ask("PUT", path, json.encodeToString(body)))
     suspend fun delete(path: String) { ask("DELETE", path, null) }
     /** Stars and hearts. `kind` is scene or performer. Null takes the rating away. */
     suspend fun rate(kind: String, id: Long, rating: Int?) { val at = "/me/ratings/$kind/$id"; if (rating == null) delete(at) else ask("PUT", at, json.encodeToString(Rated(rating))) }

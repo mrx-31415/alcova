@@ -69,10 +69,9 @@ data class Two(val left: Long, val right: Long) {
     val key: Pair<Long, Long> get() = minOf(left, right) to maxOf(left, right)
 }
 /** What is known when the next two are chosen. */
-data class World(val all: List<Contender>, val ladder: List<Rung> = emptyList(), /** Who was picked of these two, 0 for both the same */ val met: Map<Pair<Long, Long>, Long> = emptyMap(), /** Were put off */ val later: Set<Pair<Long, Long>> = emptySet(), /** Pairs a plugin made ahead, best first */ val given: List<Two> = emptyList()) {
-    val by = all.associateBy { it.id }
-    private val place = ladder.withIndex().associate { (i, r) -> r.id to i }
-    private val picks = ladder.associate { it.id to it.picks }
+data class World(val all: List<Contender>, val ladder: List<Rung> = emptyList(), /** Who was picked of these two, 0 for both the same */ val met: Map<Pair<Long, Long>, Long> = emptyMap(), /** Were put off */ val later: Set<Pair<Long, Long>> = emptySet(), /** Pairs a plugin made ahead, best first */ val given: List<Two> = emptyList(), /** Goes along with every copy, as there can be thousands */ val by: Map<Long, Contender> = all.associateBy { it.id }) {
+    private val place by lazy(LazyThreadSafetyMode.PUBLICATION) { ladder.withIndex().associate { (i, r) -> r.id to i } }
+    private val picks by lazy(LazyThreadSafetyMode.PUBLICATION) { ladder.associate { it.id to it.picks } }
     fun picks(id: Long) = picks[id] ?: 0
     fun knows(t: Two, says: Says) = if (says == Says.Later) copy(later = later + t.key) else copy(met = met + (t.key to when (says) { Says.Left -> t.left; Says.Right -> t.right; else -> 0L }))
     /** Where someone stands, from 0 to 1: by the ladder, or guessed from the rating or favourite until they are on it. */

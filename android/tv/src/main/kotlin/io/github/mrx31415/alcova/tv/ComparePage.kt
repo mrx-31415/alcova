@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -199,9 +201,10 @@ private fun who(a: Alcova, m: Matching, menus: Menus) {
                 // Holding a button down is one answer, not several.
                 if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) give(says); true
             }.now().remembered(page, "pair").focusable().semantics { contentDescription = "Left or right picks, up says both the same" }, Arrangement.spacedBy(24.dp)) {
-                if (p != null) key(p.two) {
+                if (p != null) {
                     // The next two come in from both sides, and meet with a small bounce.
-                    val come = remember { Animatable(0f) }; LaunchedEffect(Unit) { come.animateTo(1f, spring(.62f, 420f)) }
+                    // The sides stay, with what is in them: making new players would hold up everything that moves.
+                    val come = remember(p.two) { Animatable(0f) }; LaunchedEffect(p.two) { come.animateTo(1f, spring(.62f, 420f)) }
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp)) {
                         for ((x, says) in listOf(p.left to Says.Left, p.right to Says.Right)) Side(a, api, m, x, says, held, menus.open == null, at, { come.value }, Modifier.onGloballyPositioned { at.put(says.word, it) })
                     }
@@ -249,27 +252,34 @@ private fun slot(bar: Rect, i: Int, n: Int): Rect { val w = bar.width / n; retur
 @Composable private fun Slots(m: Matching, lit: Set<Long>, modifier: Modifier) {
     val w = m.world; val r = m.run; val asked = m.pair?.two; val steps = when (r) { is Run.Crown -> r.of to r.of - r.left.size; is Run.Cup -> r.round.size / 2 to r.through.size; else -> null }
     val part = if (w == null || m.slots.isEmpty()) 0f else if (r.mode == Mode.New) w.all.count { w.picks(it.id) >= Run.PLACED } / w.all.size.toFloat() else m.slots.sumOf { minOf(w.picks(it), Run.PLACED) } / (Run.PLACED * m.slots.size).toFloat()
-    val shown by animateFloatAsState(part, tween(700), label = "part"); val flash = remember { Animatable(0f) }; LaunchedEffect(lit) { if (lit.isNotEmpty()) { flash.snapTo(0f); flash.animateTo(1f, tween(650)) } }
+    val shown = animateFloatAsState(part, tween(700), label = "part"); val flash = remember { Animatable(0f) }; LaunchedEffect(lit) { if (lit.isNotEmpty()) { flash.snapTo(0f); flash.animateTo(1f, tween(650)) } }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         val (up, accent, third, on) = listOf(Ink.up, Ink.accent, Ink.third, Ink.text)
-        Canvas(modifier.weight(1f).height(16.dp)) {
+        Box(modifier.weight(1f).height(16.dp)) { Canvas(Modifier.fillMaxSize().graphicsLayer()) {
             val edge = CornerRadius(3.dp.toPx())
             if (steps != null) for (i in 0 until steps.first) slot(Rect(Offset.Zero, size), i, steps.first).let { s -> drawRoundRect(if (i < steps.second) accent else if (i == steps.second) third else up, s.topLeft + Offset(2.dp.toPx(), 4.dp.toPx()), Size(s.width - 4.dp.toPx(), 6.dp.toPx()), edge) }
             else if (r is Run.Climb) { val n = r.order.size + 1f; drawRoundRect(up, Offset(0f, 4.dp.toPx()), Size(size.width, 6.dp.toPx()), edge); drawRoundRect(accent, Offset(size.width * r.lo / n, 4.dp.toPx()), Size(size.width * (r.hi - r.lo + 1) / n, 6.dp.toPx()), edge) }
-            else if (r.mode == Mode.New) { drawRoundRect(up, Offset(0f, 4.dp.toPx()), Size(size.width, 6.dp.toPx()), edge); drawRoundRect(accent, Offset(0f, 4.dp.toPx()), Size(size.width * shown, 6.dp.toPx()), edge) }
+            else if (r.mode == Mode.New) { drawRoundRect(up, Offset(0f, 4.dp.toPx()), Size(size.width, 6.dp.toPx()), edge); drawRoundRect(accent, Offset(0f, 4.dp.toPx()), Size(size.width * shown.value, 6.dp.toPx()), edge) }
             else m.slots.forEachIndexed { i, id ->
                 val s = slot(Rect(Offset.Zero, size), i, m.slots.size); val gap = minOf(2.dp.toPx(), s.width / 4); val full = minOf(w?.picks(id) ?: 0, Run.PLACED) / Run.PLACED.toFloat(); val now = asked != null && (id == asked.left || id == asked.right)
                 drawRoundRect(up, s.topLeft, Size(s.width - gap, size.height), edge)
                 if (full > 0) drawRoundRect(if (id in lit) third else accent, s.topLeft + Offset(0f, size.height * (1 - full)), Size(s.width - gap, size.height * full), edge)
-                // Up to nearly twice its size, and back.
-                if (id in lit) { val f = sin(flash.value * PI).toFloat(); val b = Offset((3.dp.toPx() + s.width * .35f).coerceAtMost(6.dp.toPx()), 6.dp.toPx()) * f; drawRoundRect(third, s.topLeft - b * 2f, Size(s.width - gap + b.x * 4, size.height + b.y * 4), edge, alpha = .25f * f); drawRoundRect(third, s.topLeft - b, Size(s.width - gap + b.x * 2, size.height + b.y * 2), edge, alpha = f) }
                 if (now) drawRoundRect(on, s.topLeft, Size(s.width - gap, size.height), edge, Stroke(1.5.dp.toPx()))
             }
         }
-        if (steps == null && r !is Run.Climb && w != null) { Text("%.1f%%".format(shown * 100), color = if (lit.isEmpty()) Ink.text else Ink.third, style = Tight, fontSize = 23.sp, lineHeight = 26.sp); Dim(if (r.mode == Mode.New) "of all placed" else "of top ${m.slots.size} placed") }
+        // Over them and by itself, so that the hundred below aren't drawn again and again: up to nearly twice its size, and back.
+        if (lit.isNotEmpty() && steps == null && r !is Run.Climb && r.mode != Mode.New) Canvas(Modifier.fillMaxSize()) {
+            val edge = CornerRadius(3.dp.toPx()); m.slots.forEachIndexed { i, id -> if (id in lit) {
+                val s = slot(Rect(Offset.Zero, size), i, m.slots.size); val gap = minOf(2.dp.toPx(), s.width / 4)
+                 val f = sin(flash.value * PI).toFloat(); val b = Offset((3.dp.toPx() + s.width * .35f).coerceAtMost(6.dp.toPx()), 6.dp.toPx()) * f; drawRoundRect(third, s.topLeft - b * 2f, Size(s.width - gap + b.x * 4, size.height + b.y * 4), edge, alpha = .25f * f); drawRoundRect(third, s.topLeft - b, Size(s.width - gap + b.x * 2, size.height + b.y * 2), edge, alpha = f)
+            } }
+        } }
+        if (steps == null && r !is Run.Climb && w != null) { Percent(shown, if (lit.isEmpty()) Ink.text else Ink.third); Dim(if (r.mode == Mode.New) "of all placed" else "of top ${m.slots.size} placed") }
     }
 }
 
+/** By itself, as it is written anew while it counts. */
+@Composable private fun Percent(part: State<Float>, colour: Color) = Text("%.1f%%".format(part.value * 100), color = colour, style = Tight, fontSize = 23.sp, lineHeight = 26.sp)
 /** The minute of a quick round, with its points. */
 @Composable private fun Clock(m: Matching, r: Minute) {
     var left by remember { mutableLongStateOf(Minute.LONG) }
@@ -287,15 +297,21 @@ private fun slot(bar: Rect, i: Int, n: Int): Rect { val w = bar.width / n; retur
 
 @Composable private fun RowScope.Side(a: Alcova, api: Api, m: Matching, x: PairSide, says: Says, held: Boolean, live: Boolean, at: Spots, /** From 0 to 1, and a little over it: how far it is in */ come: () -> Float, modifier: Modifier) {
     val l = m.ladder; val rung = l?.rungs?.firstOrNull { it.id == x.id }; val c = m.chosen; val won = c == says; val lost = c != null && !won && c != Says.Tie; val lights = won || c == Says.Tie
-    val size by animateFloatAsState(if (won) 1.05f else if (lost) .84f else 1f, if (won) spring(.38f, 700f) else tween(220), label = "size"); val fade by animateFloatAsState(if (lost) .16f else 1f, tween(220), label = "fade")
+    // The next ones begin as they are, and don't come back from how the last ones went.
+    val two = m.pair?.two; val scale = remember(two) { Animatable(1f) }; val away = remember(two) { Animatable(0f) }; val out = if (says == Says.Left) -1 else 1
     // Who wasn't picked tips over and away. Both the same lean to each other.
-    val away by animateFloatAsState(if (lost) 1f else if (c == Says.Tie) -.3f else 0f, tween(260), label = "away"); val out = if (says == Says.Left) -1 else 1
-    Column(modifier.weight(1f).graphicsLayer { scaleX = size; scaleY = size; val x = come(); alpha = fade * (.45f + x).coerceIn(0f, 1f); translationX = out * ((1 - x) * 90 + away * 44).dp.toPx(); translationY = (away.coerceAtLeast(0f) * 20).dp.toPx(); rotationZ = out * away.coerceAtLeast(0f) * 5 }.clip(Round).background(Ink.panel).border(if (lights) 4.dp else 1.dp, if (lights) Ink.accent else Ink.line, Round)) {
+    LaunchedEffect(two, c) { if (c != null) { launch { away.animateTo(if (lost) 1f else if (c == Says.Tie) -.3f else 0f, tween(240)) }; scale.animateTo(if (won) 1.05f else if (lost) .84f else 1f, if (won) spring(.38f, 700f) else tween(220)) } }
+    Column(modifier.weight(1f).graphicsLayer {
+        // Nothing here is see-through: that would need a second large picture for every frame.
+        val x = come(); val gone = away.value.coerceAtLeast(0f); scaleX = scale.value; scaleY = scale.value
+        translationX = out * ((1 - x) * 150 + away.value * 44).dp.toPx(); translationY = (gone * 20).dp.toPx(); rotationZ = out * gone * 5
+    }.clip(Round).drawWithContent { drawContent(); val gone = away.value; if (gone > 0) drawRect(Ink.bg, alpha = gone * .86f) }.background(Ink.panel).border(if (lights) 4.dp else 1.dp, if (lights) Ink.accent else Ink.line, Round)) {
         // All at once when there are enough to fill it, else one after another.
-        val on = live && a.asking == null
+        // They stand still while something else moves, and the next ones begin one after another.
+        val on = live && a.asking == null && c == null; val begin = if (says == Says.Left) 600L else 680L
         Box(Modifier.fillMaxWidth().weight(1f).background(Ink.up)) {
-            if (x.scenes.size < 3) Clips(api, x.scenes, on, Modifier.fillMaxSize())
-            else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { for (row in remember(x.scenes) { x.scenes.take(4).chunked(2).map { r -> r.map(::listOf) } }) Row(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { for (one in row) key(one[0].id) { Clips(api, one, on, Modifier.weight(1f).fillMaxHeight()) } } }
+            if (x.scenes.size < 3) Clips(api, x.scenes, on, Modifier.fillMaxSize(), begin)
+            else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { remember(x.scenes) { x.scenes.take(4).chunked(2).map { r -> r.map(::listOf) } }.forEachIndexed { i, row -> Row(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { row.forEachIndexed { k, one -> Clips(api, one, on, Modifier.weight(1f).fillMaxHeight(), begin + 160 * (i * 2 + k)) } } } }
             if (lights) Mark(m, c == Says.Tie)
         }
         Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
