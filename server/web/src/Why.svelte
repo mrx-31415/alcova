@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { saving } from './lib/saving.svelte'
   import { api } from './lib/api'
   import { blank, filled, parts, question, switchedOff, type Choice, type View } from './lib/filter'
   import { num } from './lib/format'
@@ -89,7 +90,7 @@
 {/snippet}
 <div class="why" role="region" aria-label="What each part does">
   <div class="whead"><h4>Switch parts off</h4><button class="addor" onclick={() => app.explain(false)}>Done</button></div>
-  <p class="wsay" class:bad={trouble} role="status">{#if trouble}{trouble.wrong ? 'The server can’t use this filter' : 'The server couldn’t be asked'}: {trouble.text}{:else if total == null}Counting…{:else if total}{num(total)} {what[total === 1 ? 0 : 1]} fit{total === 1 ? 's' : ''}{off ? `, with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{:else}Nothing fits{off ? `, also with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{/if}</p>
+  <p class="wsay" class:bad={trouble} role="status">{#if trouble}{trouble.wrong ? 'The server can’t use this filter' : 'The server couldn’t be asked'}: {trouble.text}{:else if total == null || saving.away}Counting…{:else if total}{num(total)} {what[total === 1 ? 0 : 1]} fit{total === 1 ? 's' : ''}{off ? `, with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{:else}Nothing fits{off ? `, also with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{/if}</p>
   {#if circles && circles.length > 3}<Petals of={circles} {now} />{:else if circles}<Venn of={circles} {now} />{/if}
   {#each sets as s, i (s)}{#if i}<small class="or1">or else</small>{/if}{@render list(s, false, String(app.view.sets.indexOf(s)))}{/each}
   {#if app.view.q}<p class="hint2">The search counts too: “<span class="word">{app.view.q}</span>”.</p>{@render bar('q')}{/if}

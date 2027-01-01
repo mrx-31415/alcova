@@ -1,12 +1,12 @@
 <script lang="ts">
   import { api, type Schemas } from './lib/api'
-  import { away, next } from './lib/away'
   import { num, time } from './lib/format'
   import { learnPlugins, plugged } from './lib/plugged.svelte'
   import { prepare, type Saved } from './lib/saved'
   import { findSettings, named } from './lib/settings'
   import { app } from './lib/state.svelte'
   import { tour } from './lib/tour.svelte'
+  import { saving } from './lib/saving.svelte'
   import { show } from './lib/way'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
@@ -39,25 +39,15 @@
     ...(app.me?.screens ?? []).map(p => { const by = app.me?.made_by.find(m => m.plugin === p.plugin)?.name; return { name: p.name, under: by === p.name ? 'Plugin' : by, words: by, href: `#/screen/${p.plugin}/${p.id}` } }),
   ])
   const close = () => { if (shown) app.finding = false; else history.back() }
-  /** While Alcova doesn't answer, such as when it restarts, it is asked again until it does. */
-  let waits = $state<'' | 'again' | 'over'>('')
-  const look = () => { unusable = ''; later(0, 110) }
-  const later = (missed: number, ms: number) => { clearTimeout(wait); wait = window.setTimeout(() => seek(missed), ms) }
-  $effect(() => () => { turn++; clearTimeout(wait) })
-  async function seek(missed: number) {
+  const look = () => { unusable = ''; clearTimeout(wait); wait = window.setTimeout(async () => {
     const me = ++turn, text = q.trim()
-    if (!text) { hits = moments = null; problem = asked = waits = ''; return }
+    if (!text) { hits = moments = null; problem = asked = ''; return }
     // Asked together and shown together, or what comes later would push the rest away.
-    const inside = api.post<Schemas['MomentPage']>('/moments/query', { q: text, limit: 4 }).catch(e => { if (away(e)) throw e; return null })
-    try { const [r, m] = await Promise.all([api.get<Hits>('/search?limit=6&q=' + encodeURIComponent(text)), inside]); if (me === turn) { hits = r; moments = m; asked = text; problem = waits = ''; box.scrollTop = 0 } }
-    catch (e) {
-      if (me !== turn) return
-      const ms = away(e) ? next(missed) : null
-      // The first miss is often over before it can be read.
-      if (ms != null) { if (missed) { waits = 'again'; problem = '' } later(missed + 1, ms) } else { waits = away(e) ? 'over' : ''; problem = waits ? '' : (e as Error).message }
-      if (ms == null || missed) asked = text
-    }
-  }
+    const inside = api.post<Schemas['MomentPage']>('/moments/query', { q: text, limit: 4 }).catch(() => null)
+    try { const [r, m] = await Promise.all([api.get<Hits>('/search?limit=6&q=' + encodeURIComponent(text)), inside]); if (me === turn) { hits = r; moments = m; asked = text; problem = ''; box.scrollTop = 0 } } catch (e) { if (me === turn) { problem = (e as Error).message; asked = text } }
+  }, 110) }
+  // Settings and pages are known here: they show while the server is away.
+  $effect(() => { if (saving.away && asked !== q.trim()) { hits = moments = null; problem = ''; asked = q.trim() } })
   /** Leaves the search first, so that Back goes to the page before it. */
   const go = (f: () => void) => { turn++; addEventListener('popstate', () => { app.finding = false; f() }, { once: true }); history.back() }
   /** They come with the answer, though they are known at once: what is above them would push them down. One letter fits too many. */
@@ -92,9 +82,8 @@
   <!-- svelte-ignore a11y_autofocus -->
   <div class="ask"><Icon name="search" /><input id="fq" type="search" placeholder="Search everything" aria-label="Search everything" autocomplete="off" enterkeyhint="search" autofocus bind:value={q} oninput={look} /><button id="fx" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
   <div id="found" bind:this={box}>
-    {#if waits === 'again'}<p class="hint" role="status">Alcova doesn’t answer right now. Trying again…</p>
-    {:else if waits}<p class="hint" role="alert">Alcova can’t be reached.</p><div class="fts"><button class="ft" onclick={() => { waits = 'again'; later(1, 0) }}>Try again</button></div>
-    {:else if problem}<p class="hint">Couldn't search: {problem}</p>
+    {#if problem}<p class="hint">Couldn't search: {problem}</p>
+    {:else if !hits && asked}<!-- It waits for the server, which is said below -->
     {:else if !hits}<p class="hint">Type a title, a name, a tag, a page or a setting. Other names count too.</p>
     {:else if none}<p class="hint">Nothing found for “{q.trim()}”.</p>
     {:else}
