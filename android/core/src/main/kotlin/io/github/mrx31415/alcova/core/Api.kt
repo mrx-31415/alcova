@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.CookieJar
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -28,9 +29,9 @@ class Problem(val status: Int, val code: String, message: String) : IOException(
     serializersModule = SerializersModule { polymorphicDefaultDeserializer(Block::class) { Block.Unknown.serializer() }; polymorphicDefaultDeserializer(ScreenBlock::class) { ScreenBlock.Unknown.serializer() } } }
 
 /** One server, as one person. Requests name nobody: the token says who asks. */
-class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpClient(), /** The server no longer knows this device */ private val stranger: () -> Unit = {}) {
+class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpClient(), cookies: CookieJar = CookieJar.NO_COOKIES, /** The server no longer knows this device */ private val stranger: () -> Unit = {}) {
     /** Also for pictures. The token goes to this server and nowhere else. */
-    val http: OkHttpClient = shared.newBuilder().connectTimeout(8, TimeUnit.SECONDS).addInterceptor(Interceptor { chain ->
+    val http: OkHttpClient = shared.newBuilder().connectTimeout(8, TimeUnit.SECONDS).cookieJar(cookies).addInterceptor(Interceptor { chain ->
         val r = chain.request()
         val ours = r.url.scheme == base.scheme && r.url.host == base.host && r.url.port == base.port
         chain.proceed(if (!ours) r else r.newBuilder().apply { if (token != null) header("Authorization", "Bearer $token") else header("Origin", origin(base)) }.build())
@@ -70,6 +71,8 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
     /** Stars and hearts. `kind` is scene or performer. Null takes the rating away. */
     suspend fun rate(kind: String, id: Long, rating: Int?) { val at = "/me/ratings/$kind/$id"; if (rating == null) delete(at) else ask("PUT", at, json.encodeToString(Rated(rating))) }
     suspend fun like(kind: String, id: Long, on: Boolean) { ask(if (on) "PUT" else "DELETE", "/me/favorites/$kind/$id", null) }
+    /** Puts this device in a mood until the next morning, or in none. */
+    suspend fun mood(id: Long?) { ask("PUT", "/me/mood", json.encodeToString(InMood(id, id?.let { morning() }))) }
     suspend fun signOut() { ask("DELETE", "/sessions/current", null) }
 
     companion object {

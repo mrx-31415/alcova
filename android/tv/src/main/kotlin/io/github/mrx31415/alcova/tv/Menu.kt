@@ -1,5 +1,7 @@
 package io.github.mrx31415.alcova.tv
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,7 +49,7 @@ import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.round
 
-class Option(val label: String, /** The one in use */ val now: Boolean = false, val act: () -> Unit)
+class Option(val label: String, /** The one in use */ val now: Boolean = false, /** In front of it */ val icon: List<Stroked>? = null, val act: () -> Unit)
 /** A short list over the page, to choose one from. */
 class Menu(val title: String, val options: List<Option>, /** Where the focus begins */ val start: Int = options.indexOfFirst { it.now }.coerceAtLeast(0))
 class Menus { var open by mutableStateOf<Menu?>(null); /** What gets the focus once the menu is gone, if not what had it before */ var then: String? = null }
@@ -78,7 +80,7 @@ val OK = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
                     if (i == start) LaunchedEffect(m) { runCatching { first.requestFocus() } }
                     Surface({ menus.open = null; o.act() }, Modifier.fillMaxWidth().then(if (i == start) Modifier.focusRequester(first) else Modifier), shape = ClickableSurfaceDefaults.shape(round(12)), scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Ink.text, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on)) {
-                        Text((if (o.now) "✓  " else "") + o.label, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { o.icon?.let { Drawn(it, Modifier.size(20.dp)) }; Text((if (o.now) "✓  " else "") + o.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }

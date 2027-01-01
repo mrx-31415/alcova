@@ -31,6 +31,8 @@ import io.github.mrx31415.alcova.core.Lock
 import io.github.mrx31415.alcova.core.Maker
 import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
+import io.github.mrx31415.alcova.core.MoodCookie
+import io.github.mrx31415.alcova.core.Moods
 import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.MyPage
 import io.github.mrx31415.alcova.core.MyScreen
@@ -167,6 +169,10 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     }
     /** The plugin that makes lists, and how far it is. */
     var lister by mutableStateOf<Recommender?>(null); private set
+    var moods by mutableStateOf(Moods()); private set
+    /** Goes up with each change of mood. What was asked for before that is no longer wanted. */
+    private var turn = 0
+    private var ends: Job? = null
     /** Filters they saved, here or in a browser. */
     var saved by mutableStateOf<List<SavedFilter>>(emptyList()); private set
     var people by mutableStateOf<Paged<PersonCard>?>(null); private set
@@ -211,7 +217,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    private fun api(u: HttpUrl, token: String?): Api = Api(u, token, stranger = { viewModelScope.launch { if ((door as? Door.In)?.api?.token == token) { keep.token(null); forget(); door = Door.SignIn(api(u, null)) } } })
+    private fun api(u: HttpUrl, token: String?): Api = Api(u, token, cookies = MoodCookie(u, { keep.mood }, { keep.mood = it }), stranger = { viewModelScope.launch { if ((door as? Door.In)?.api?.token == token) { keep.token(null); forget(); door = Door.SignIn(api(u, null)) } } })
         .also { getApplication<AlcovaApp>().http = it.http }
 
     fun signedIn(from: Api, token: String) { keep.token(token); enter(api(from.base, token)) }
@@ -220,17 +226,49 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         door = Door.In(api); keep.entered = true
         if (!getApplication<AlcovaApp>().lists) return
         unfinished = keep.last("on"); rows = keep.last("rows") ?: emptyList()
-        newest = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), keep.last("new"), { later { keep.remember("new", it) } }) { api.post("/scenes/query", it) }
+        newest = added(api, keep.last("new"))
         scenesBy(null, SCENE_ORDERS[0]); peopleBy(null, PEOPLE_ORDERS[0])
         refresh()
         me = keep.last("me")
     }
-    private fun forget() { pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; lister = null; saved = emptyList(); people = null; compared.clear(); typed = ""; problem = null }
+    private fun added(api: Api, before: io.github.mrx31415.alcova.core.Page?) = Listing(viewModelScope, SceneQuery(sort = "created_at", limit = 30), before, remembering("new")) { api.post("/scenes/query", it) }
+    /** Keeps how a list began for the next start, unless another mood is on by then. */
+    private fun remembering(name: String): (io.github.mrx31415.alcova.core.Page) -> Unit { val t = turn; return { p -> if (t == turn) later { keep.remember(name, p) } } }
+
+    /** Everything that is listed follows. What the mood leaves out must be gone at once, also from what the next start shows first. */
+    fun mood(id: Long?) {
+        val api = (door as? Door.In)?.api ?: return
+        if (id == moods.current) return
+        viewModelScope.launch {
+            try { api.mood(id); moods = moods.copy(current = id, until = null); renew(api) }
+            // Home is where problems are told.
+            catch (e: CancellationException) { throw e } catch (e: Exception) { tab = Tab.Home; problem = say(e) }
+        }
+    }
+    private fun renew(api: Api) {
+        turn++; later { keep.clean() }
+        unfinished = null; rows = emptyList(); compared.clear(); looking?.cancel(); found = null
+        newest = added(api, null); scenesBy(sceneFilter, sceneOrder, true); peopleBy(peopleFilter, peopleOrder)
+        refresh(); search()
+    }
+    private suspend fun askMoods(api: Api) {
+        val t = turn; val now: Moods = api.get("/me/moods")
+        if (t != turn) return
+        val other = now.current != moods.current && known; known = true; moods = now
+        ends?.cancel()
+        // It may end while the app is open.
+        now.until?.let { u -> ends = viewModelScope.launch { delay((u * 1000 - System.currentTimeMillis()).coerceAtLeast(0) + 1000); try { askMoods(api) } catch (e: CancellationException) { throw e } catch (_: Exception) {} } }
+        if (other) renew(api)
+    }
+    private var known = false
+    private fun forget() { turn++; ends?.cancel(); moods = Moods(); known = false;  pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; lister = null; saved = emptyList(); people = null; compared.clear(); typed = ""; problem = null }
 
     fun refresh() {
-        val api = (door as? Door.In)?.api ?: return
+        val api = (door as? Door.In)?.api ?: return; val t = turn
+        // An older server has none.
+        viewModelScope.launch { try { askMoods(api) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         viewModelScope.launch {
-            try { val on: List<Card> = api.get("/me/continue?limit=20"); unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
+            try { val on: List<Card> = api.get("/me/continue?limit=20"); if (t != turn) return@launch; unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
         newest?.again(); for (p in pages) { if (p is Page.Some) p.list.again(); if (p is Page.Person) p.list.again(); if (p is Page.Screen) p.now.again(); if (p is Page.Compare) p.now.again() }
         if (tab == Tab.People) people?.again()
@@ -241,12 +279,13 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // What was there stays if this fails. Continue watching says that there is no connection.
             try {
-                val first = suggested(api, null, 0, ROW); lister = first.by
+                val first = suggested(api, null, 0, ROW); if (t != turn) return@launch; lister = first.by
                 // A list can be gone by the time it is asked for, and then only that one is left out.
                 val all = if (first.lanes.isEmpty()) listOf(rowed(null, "For you", first)) else first.lanes.map { l -> async {
                     try { (if (l.id == first.lane) first else suggested(api, l.id, 0, ROW)).let { rowed(l.id, l.name, it, l.about) } }
                     catch (e: CancellationException) { throw e } catch (_: Problem) { null } catch (_: Exception) { rows.find { it.id == l.id } }
                 } }.awaitAll().filterNotNull()
+                if (t != turn) return@launch
                 val full = all.filter { it.scenes.isNotEmpty() }
                 if (full != rows) { rows = full; later { keep.remember("rows", full) } }
             } catch (e: CancellationException) { throw e } catch (_: Exception) {}
@@ -261,13 +300,14 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     val sceneFilters get() = READY + saved.mapNotNull { f -> f.scenes?.let { f.name to it } }
     val peopleFilters get() = saved.filter { it.page == "performers" }.map { it.name to it.query }
     /** Null for the filter shows everything, and for the order the one the filter was saved with. */
-    fun scenesBy(filter: String?, order: Order?) {
+    fun scenesBy(filter: String?, order: Order?) = scenesBy(filter, order, false)
+    private fun scenesBy(filter: String?, order: Order?, fresh: Boolean) {
         val api = (door as? Door.In)?.api ?: return
         val own = sceneFilters.firstOrNull { it.first == filter }?.second; val by = if (own == null) order ?: SCENE_ORDERS[0] else order
         sceneFilter = filter.takeIf { own != null }; sceneOrder = by
         val q = (own ?: SceneQuery()).let { if (by == null) it else it.copy(sort = by.sort, desc = by.desc, seed = if (by.sort == "random") (1L..1_000_000L).random() else 0) }
         val usual = q == SceneQuery()
-        scenes = Listing(viewModelScope, q, if (usual) keep.last("scenes") else null, { if (usual) later { keep.remember("scenes", it) } }) { api.post("/scenes/query", it) }
+        scenes = Listing(viewModelScope, q, if (usual && !fresh) keep.last("scenes") else null, if (usual) remembering("scenes") else ({})) { api.post("/scenes/query", it) }
     }
     fun peopleBy(filter: String?, order: Order?) {
         val api = (door as? Door.In)?.api ?: return
@@ -328,7 +368,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     }
     /** The scenes with something a plugin named, or the scene itself. */
     fun open(t: Thing) { t.field?.let { if (it == "performers") person(t.id, t.name) else some(t.name, SceneQuery.with(it, t.id)) } ?: if (t.kind == "scene") go(Page.Scene(Full(t.id, t.name))) else Unit }
-    private fun later(work: () -> Unit) { viewModelScope.launch(Dispatchers.IO) { work() } }
+    /** One after another, so that what was cleared away isn't written again by something older. */
+    private val writing = Dispatchers.IO.limitedParallelism(1)
+    private fun later(work: () -> Unit) { viewModelScope.launch(writing) { work() } }
 
     private val asked = HashSet<String>()
     /** Gets covers before their cards are on the screen. Fetching and unpacking them takes a moment, which would show as empty cards. */

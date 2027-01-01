@@ -89,6 +89,8 @@ A mood is a filter for all of Alcova at once: every list, count and search follo
 4. To take another one, or none, press **Mood** again and choose. It is for this device only, until you change it or the next
    morning.
 
+On a TV, press Left from **Home**, and then OK. Moods are only chosen there, so make them in a browser first.
+
 For anything else, such as length or what you haven't watched, press **Open the filters** while you make it. Or start with a
 filter on **Scenes** and press **Save as mood**.
 
