@@ -58,7 +58,7 @@ To look into it with a script or an agent, with a key that can do everything (Se
 2. `GET /api/v1/server/timings`: `requests` is sorted by the time they took together. Look at `median_ms`, `p95_ms` and `count`, and at
    which of `waited`, `database`, `outside` (a plugin or the frame helper) and `own` has most of it. `queries` has the questions.
 3. `GET /api/v1/server/timings/recordings?request=/plugins/&at_least_ms=200&spans=true`: single requests with each step in them, by kind
-   and least time. The last 300 are kept, and the last 200 of 0.1 s or more, until the server stops.
+   and least time. One without a `status` was given up before the answer came, as when someone leaves a page; `given_up` counts them. The last 300 are kept, and the last 200 of 0.1 s or more, until the server stops.
 4. A long `work` step says that it is Alcova's own code, not which part: read the handler of that request, or use `perf`.
 
 No ids are kept, so which scene it was isn't known. What runs in the background is in the log instead.

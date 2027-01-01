@@ -22647,6 +22647,7 @@
             "type": "object",
             "required": [
               "request",
+              "given_up",
               "waited",
               "database",
               "outside",
@@ -22664,6 +22665,12 @@
               },
               "database": {
                 "$ref": "#/components/schemas/Took"
+              },
+              "given_up": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Nobody waited for the answer any more, such as after leaving the page. They aren't in the times or in `count`",
+                "minimum": 0
               },
               "outside": {
                 "$ref": "#/components/schemas/Took",
@@ -25553,8 +25560,7 @@
           "database_ms",
           "outside_ms",
           "own_ms",
-          "questions",
-          "status"
+          "questions"
         ],
         "properties": {
           "at": {
@@ -25594,8 +25600,12 @@
             "type": "string"
           },
           "status": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
+            "description": "Of the answer. Null when nobody waited for it any more, so `ms` is how long someone did",
             "minimum": 0
           },
           "waited_ms": {

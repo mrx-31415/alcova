@@ -43,7 +43,7 @@ const SEEN: Duration = Duration::from_micros(20);
 #[derive(Default)]
 pub struct Trace(Mutex<Spent>);
 #[derive(Default)]
-struct Spent { /** Its address, if that says more than the pattern */ called: Option<String>, waited: Duration, worked: Duration, /** What another program did for it */ outside: Duration, /** When it was busy with what, but for the database */ spans: Vec<(Busy, Instant, Instant)>, /** Times something was asked of the database, which can be inside each other */ database: Vec<(Instant, Instant)>, queries: Vec<(String, Instant, Instant)> }
+struct Spent { /** Its address, if that says more than the pattern */ called: Option<String>, waited: Duration, worked: Duration, /** Since when threads work for it now */ working: Vec<Instant>, /** What another program did for it */ outside: Duration, /** When it was busy with what, but for the database */ spans: Vec<(Busy, Instant, Instant)>, /** Times something was asked of the database, which can be inside each other */ database: Vec<(Instant, Instant)>, queries: Vec<(String, Instant, Instant)> }
 /// What a part of a request was.
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -105,11 +105,16 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
             OPEN.with_borrow_mut(Vec::clear);
             if let Some(t) = HERE.with_borrow_mut(Option::take) {
                 let (now, mut t) = (Instant::now(), t.0.lock().unwrap());
-                t.worked += (now - self.0).saturating_sub(STOOD.take());
-                t.span(Busy::Work, self.0, now);
+                let stood = STOOD.take();
+                // Given up in the meantime: then it was told already.
+                if let Some(i) = t.working.iter().position(|w| *w == self.0) {
+                    t.working.swap_remove(i);
+                    t.worked += (now - self.0).saturating_sub(stood);
+                    t.span(Busy::Work, self.0, now);
+                }
             }
         } }
-        { let mut t = t.0.lock().unwrap(); t.waited += began - asked; t.span(Busy::Wait, asked, began); }
+        { let mut t = t.0.lock().unwrap(); t.waited += began - asked; t.span(Busy::Wait, asked, began); t.working.push(began); }
         HERE.set(Some(t));
         let _leave = Leave(began);
         f()
@@ -118,22 +123,23 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
 /// Waits for its turn, and counts that as waiting.
 pub async fn turn<T>(f: impl Future<Output = T>) -> T {
     let Ok(t) = REQUEST.try_with(Arc::clone) else { return f.await };
-    let from = Instant::now();
-    let out = f.await;
-    let (now, mut t) = (Instant::now(), t.0.lock().unwrap());
-    t.waited += now - from;
-    t.span(Busy::Wait, from, now);
-    out
+    let _until = Until(t, Busy::Wait, Instant::now());
+    f.await
+}
+/// Counts the time until it is dropped, so also when the request is given up before that is over.
+struct Until(Arc<Trace>, Busy, Instant);
+impl Drop for Until {
+    fn drop(&mut self) {
+        let (now, mut t) = (Instant::now(), self.0.0.lock().unwrap_or_else(|e| e.into_inner()));
+        *(if self.1 == Busy::Wait { &mut t.waited } else { &mut t.outside }) += now - self.2;
+        t.span(self.1, self.2, now);
+    }
 }
 /// Waits for what another program does for this request, which isn't work of the server's own.
 pub async fn outside<T>(part: Busy, f: impl Future<Output = T>) -> T {
     let Ok(t) = REQUEST.try_with(Arc::clone) else { return f.await };
-    let from = Instant::now();
-    let out = f.await;
-    let (now, mut t) = (Instant::now(), t.0.lock().unwrap());
-    t.outside += now - from;
-    t.span(part, from, now);
-    out
+    let _until = Until(t, part, Instant::now());
+    f.await
 }
 /// Tells how long everything this connection is asked takes, or no longer.
 pub fn listen(c: &mut rusqlite::Connection, on: bool) -> rusqlite::Result<()> {
@@ -192,7 +198,7 @@ impl Times {
     }
 }
 #[derive(Default)]
-struct Kind { all: Times, waited: Times, database: Times, outside: Times, own: Times, sending: Times, bytes: u64, queries: HashMap<String, (u64, Duration, Duration)> }
+struct Kind { given_up: u64, all: Times, waited: Times, database: Times, outside: Times, own: Times, sending: Times, bytes: u64, queries: HashMap<String, (u64, Duration, Duration)> }
 #[derive(Default)]
 struct Shown { first: Times, done: Times }
 struct Kept { since: i64, /** Questions without what was put in them, by how they were asked */ plain: HashMap<String, Arc<str>>, recent: VecDeque<Arc<Recording>>, next: u64, kinds: BTreeMap<String, Kind>, pages: BTreeMap<String, Shown>, slowest: VecDeque<Arc<Recording>> }
@@ -227,51 +233,73 @@ pub async fn follow(State(a): S, req: Request, next: Next) -> Response {
     // Only the pattern of the address is kept: `/scenes/{id}`.
     let Some(path) = req.extensions().get::<MatchedPath>().map(|p| p.as_str().trim_start_matches("/api/v1").to_string()) else { return next.run(req).await };
     if path == "/events" || path.starts_with("/work/") || path.starts_with("/server/timings") { return next.run(req).await; }
-    let (method, trace, from) = (req.method().clone(), Arc::new(Trace::default()), Instant::now());
-    let mut r = REQUEST.scope(trace.clone(), next.run(req)).await;
-    let all = from.elapsed();
-    let mut s = std::mem::take(&mut *trace.0.lock().unwrap());
-    let kind = format!("{method} {}", s.called.take().unwrap_or(path));
-    let database = s.database();
-    let own = s.worked.saturating_sub(database);
-    let header = format!("wait;dur={}, db;dur={}, out;dur={}, own;dur={}, total;dur={}", ms(s.waited), ms(database), ms(s.outside), ms(own), ms(all));
+    let mut on = Underway { a, trace: Arc::new(Trace::default()), from: Instant::now(), kind: format!("{} {path}", req.method()), over: false };
+    let mut r = REQUEST.scope(on.trace.clone(), next.run(req)).await;
+    let header = on.keep(Some(r.status().as_u16()));
     if let Ok(v) = HeaderValue::from_str(&header) { r.headers_mut().insert("server-timing", v); }
-    let mut asked: HashMap<String, (u64, Duration, Duration)> = HashMap::new();
-    let many = s.queries.len();
-    for (q, f, t) in &s.queries { let (q, d) = (q.clone(), *t - *f); let e = asked.entry(q).or_default(); *e = (e.0 + 1, e.1 + d, e.2.max(d)); }
-    if all >= SLOW {
-        let most = asked.iter().max_by_key(|x| x.1.1).map(|(q, x)| (plain(q), *x));
-        let of = most.as_ref().map(|(q, (n, d, _))| format!(", most in {n} × {}: {q}", secs(*d))).unwrap_or_default();
-        let other = if s.outside.is_zero() { String::new() } else { format!("other programs {}, ", secs(s.outside)) };
-        tracing::info!("Slow: {kind} {}: waited {}, {other}database {} in {many} questions{of}, own work {}", secs(all), secs(s.waited), secs(database), secs(own));
-    }
-    {
-        let mut k = a.timings.kept.lock().unwrap();
-        let mut spans: Vec<Span> = s.spans.into_iter().map(|(part, f, t)| Span { part, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: None }).collect();
-        for (q, f, t) in s.queries {
-            if spans.len() >= SPANS { break; }
-            if t - f >= SEEN { spans.push(Span { part: Busy::Database, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: Some(k.plain(q)) }); }
-        }
-        // What goes on inside something else comes after it.
-        spans.sort_by(|a, b| a.from_ms.total_cmp(&b.from_ms).then(b.ms.total_cmp(&a.ms)));
-        let one = Arc::new(Recording { about: Slow { n: k.next, at: crate::db::now(), request: kind.clone(), ms: ms(all), waited_ms: ms(s.waited), database_ms: ms(database), outside_ms: ms(s.outside), own_ms: ms(own), questions: many, status: r.status().as_u16() }, spans });
-        k.next += 1;
-        if all >= SLOW {
-            if k.slowest.len() == SLOWEST { k.slowest.pop_front(); }
-            k.slowest.push_back(one.clone());
-        }
-        if k.recent.len() == RECENT { k.recent.pop_front(); }
-        k.recent.push_back(one);
-        let asked: Vec<_> = asked.into_iter().map(|(q, x)| (k.plain(q).to_string(), x)).collect();
-        let k = k.kinds.entry(kind.clone()).or_default();
-        k.all.add(all); k.waited.add(s.waited); k.database.add(database); k.outside.add(s.outside); k.own.add(own);
-        for (q, (n, d, w)) in asked {
-            if k.queries.len() >= 100 && !k.queries.contains_key(&q) { continue; }
-            let e = k.queries.entry(q).or_default();
-            *e = (e.0 + n, e.1 + d, e.2.max(w));
-        }
-    }
+    let (a, kind) = (on.a.clone(), std::mem::take(&mut on.kind));
     r.map(|b| Body::new(Sending { b, a, kind, busy: Duration::ZERO, bytes: 0 }))
+}
+/// A request that isn't answered yet. When nobody waits for the answer any more, such as after leaving a page, the server drops
+/// what it was doing for it, and this with it. That is kept too: it is often what took too long.
+struct Underway { a: Arc<App>, trace: Arc<Trace>, from: Instant, kind: String, over: bool }
+impl Drop for Underway { fn drop(&mut self) { if !self.over { self.keep(None); } } }
+impl Underway {
+    /// Keeps where its time went, and says it in a line for the answer. Without a status it was given up.
+    fn keep(&mut self, status: Option<u16>) -> String {
+        self.over = true;
+        let (from, all) = (self.from, self.from.elapsed());
+        let mut s = {
+            let mut s = self.trace.0.lock().unwrap_or_else(|e| e.into_inner());
+            // Work on other threads goes on until it is done; here it counts until now.
+            for began in std::mem::take(&mut s.working) { let now = Instant::now(); s.worked += now - began; s.span(Busy::Work, began, now); }
+            std::mem::take(&mut *s)
+        };
+        if let Some(c) = s.called.take() { self.kind = format!("{} {c}", self.kind.split(' ').next().unwrap_or_default()); }
+        let kind = &self.kind;
+        let database = s.database();
+        let own = s.worked.saturating_sub(database);
+        let header = format!("wait;dur={}, db;dur={}, out;dur={}, own;dur={}, total;dur={}", ms(s.waited), ms(database), ms(s.outside), ms(own), ms(all));
+        let mut asked: HashMap<String, (u64, Duration, Duration)> = HashMap::new();
+        let many = s.queries.len();
+        for (q, f, t) in &s.queries { let (q, d) = (q.clone(), *t - *f); let e = asked.entry(q).or_default(); *e = (e.0 + 1, e.1 + d, e.2.max(d)); }
+        if all >= SLOW {
+            let most = asked.iter().max_by_key(|x| x.1.1).map(|(q, x)| (plain(q), *x));
+            let of = most.as_ref().map(|(q, (n, d, _))| format!(", most in {n} × {}: {q}", secs(*d))).unwrap_or_default();
+            let other = if s.outside.is_zero() { String::new() } else { format!("other programs {}, ", secs(s.outside)) };
+            let end = if status.is_none() { ", and then nobody waited for it any more" } else { "" };
+            tracing::info!("Slow: {kind} {}{end}: waited {}, {other}database {} in {many} questions{of}, own work {}", secs(all), secs(s.waited), secs(database), secs(own));
+        }
+        {
+            let mut k = self.a.timings.kept.lock().unwrap_or_else(|e| e.into_inner());
+            let mut spans: Vec<Span> = s.spans.into_iter().map(|(part, f, t)| Span { part, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: None }).collect();
+            for (q, f, t) in s.queries {
+                if spans.len() >= SPANS { break; }
+                if t - f >= SEEN { spans.push(Span { part: Busy::Database, from_ms: fine(f.saturating_duration_since(from)), ms: fine(t - f), sql: Some(k.plain(q)) }); }
+            }
+            // What goes on inside something else comes after it.
+            spans.sort_by(|a, b| a.from_ms.total_cmp(&b.from_ms).then(b.ms.total_cmp(&a.ms)));
+            let one = Arc::new(Recording { about: Slow { n: k.next, at: crate::db::now(), request: kind.clone(), ms: ms(all), waited_ms: ms(s.waited), database_ms: ms(database), outside_ms: ms(s.outside), own_ms: ms(own), questions: many, status }, spans });
+            k.next += 1;
+            if all >= SLOW {
+                if k.slowest.len() == SLOWEST { k.slowest.pop_front(); }
+                k.slowest.push_back(one.clone());
+            }
+            if k.recent.len() == RECENT { k.recent.pop_front(); }
+            k.recent.push_back(one);
+            let asked: Vec<_> = asked.into_iter().map(|(q, x)| (k.plain(q).to_string(), x)).collect();
+            let k = k.kinds.entry(kind.clone()).or_default();
+            // How long it would have taken isn't known, so it isn't among the times of its kind.
+            if status.is_none() { k.given_up += 1; return header; }
+            k.all.add(all); k.waited.add(s.waited); k.database.add(database); k.outside.add(s.outside); k.own.add(own);
+            for (q, (n, d, w)) in asked {
+                if k.queries.len() >= 100 && !k.queries.contains_key(&q) { continue; }
+                let e = k.queries.entry(q).or_default();
+                *e = (e.0 + n, e.1 + d, e.2.max(w));
+            }
+        }
+        header
+    }
 }
 /// To a hundredth of a millisecond, for what goes on inside one request.
 fn fine(d: Duration) -> f64 { (d.as_secs_f64() * 100_000.0).round() / 100.0 }
@@ -305,6 +333,8 @@ struct Took { count: u64, median_ms: f64, /** 95 of 100 were quicker */ p95_ms: 
 struct RequestTook {
     /// Its kind, never which scene or what was searched
     #[schema(example = "GET /scenes/{id}")] request: String, #[serde(flatten)] all: Took,
+    /// Nobody waited for the answer any more, such as after leaving the page. They aren't in the times or in `count`
+    given_up: u64,
     /// For its turn, or for a free thread
     waited: Took, database: Took, /** For another program: a plugin's, or the helper that cuts frames */ outside: Took, /** Everything else the server did for it */ own: Took,
     /// Making the answer smaller and reading files, while it was sent. Not the network
@@ -316,7 +346,7 @@ struct QueryTook { /** The question, with `?` for what was put in it */ sql: Str
 struct PageTook { #[schema(example = "scenes")] page: String, /** Until something of it was there */ first: Took, /** Until it and its pictures were complete */ done: Took }
 /// One request
 #[derive(Serialize, ToSchema, Clone)]
-struct Slow { /** Its number since the timings began */ n: u64, /** Seconds since 1970 */ at: i64, request: String, ms: f64, waited_ms: f64, database_ms: f64, /** For another program: a plugin's, or the helper that cuts frames */ outside_ms: f64, own_ms: f64, /** How many the database was asked */ questions: usize, status: u16 }
+struct Slow { /** Its number since the timings began */ n: u64, /** Seconds since 1970 */ at: i64, request: String, ms: f64, waited_ms: f64, database_ms: f64, /** For another program: a plugin's, or the helper that cuts frames */ outside_ms: f64, own_ms: f64, /** How many the database was asked */ questions: usize, /** Of the answer. Null when nobody waited for it any more, so `ms` is how long someone did */ status: Option<u16> }
 fn text<Z: serde::Serializer>(s: &Option<Arc<str>>, z: Z) -> Result<Z::Ok, Z::Error> { s.as_deref().serialize(z) }
 /// What one request was busy with at some time
 #[derive(Serialize, ToSchema, Clone)]
@@ -351,7 +381,7 @@ async fn timings(State(a): S, who: Who, Query(q): Query<How>) -> R<Response> {
             let mut queries: Vec<QueryTook> = k.queries.iter().map(|(q, (n, d, w))| QueryTook { sql: q.clone(), count: *n, total_ms: ms(*d), worst_ms: ms(*w) }).collect();
             queries.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms).then_with(|| a.sql.cmp(&b.sql)));
             queries.truncate(10);
-            RequestTook { request: name.clone(), all: k.all.told(), waited: k.waited.told(), database: k.database.told(), outside: k.outside.told(), own: k.own.told(), sending: k.sending.told(), bytes: k.bytes, queries }
+            RequestTook { request: name.clone(), given_up: k.given_up, all: k.all.told(), waited: k.waited.told(), database: k.database.told(), outside: k.outside.told(), own: k.own.told(), sending: k.sending.told(), bytes: k.bytes, queries }
         }).collect();
         requests.sort_by(|a, b| b.all.total_ms.total_cmp(&a.all.total_ms));
         let mut pages: Vec<PageTook> = k.pages.iter().map(|(p, s)| PageTook { page: p.clone(), first: s.first.told(), done: s.done.told() }).collect();
@@ -548,6 +578,42 @@ mod tests {
         assert!(a.timings.on() && !a.work.settings().timings);
         assert_eq!(one.ask("PATCH", "/settings", Some(json!({"timings": false}))).await.status, 200);
         assert!(!a.timings.on());
+    }
+    #[tokio::test]
+    async fn one_nobody_waits_for_any_more_is_kept_too() {
+        let t = tempfile::tempdir().unwrap();
+        let a = timed(t.path());
+        let one = Client::signed_in(&a, "One").await;
+        let hash: String = a.db.read(|c| Ok(c.query_row("SELECT hash FROM pictures LIMIT 1", [], |r| r.get(0))?)).unwrap();
+        let all = a.drawing.clone().acquire_many_owned(a.drawing.available_permits() as u32).await.unwrap();
+        let path = format!("/pictures/{hash}?w=480");
+        // Enough for the client too, which first makes the whole server anew.
+        assert!(tokio::time::timeout(Duration::from_secs(3), one.ask("GET", &path, None)).await.is_err());
+        drop(all);
+        let list = one.ask("GET", "/server/timings/recordings?request=/pictures/&spans=true", None).await.json();
+        let (r, spans) = (&list[0], list[0]["spans"].as_array().unwrap());
+        assert!(r["status"].is_null() && r["ms"].as_f64().unwrap() >= 100.0, "{list}");
+        assert!(spans.iter().any(|s| s["part"] == "wait" && s["ms"].as_f64().unwrap() >= 100.0), "{list}");
+        let report = one.ask("GET", "/server/timings", None).await.json();
+        let kind = report["requests"].as_array().unwrap().iter().find(|k| k["request"] == "GET /pictures/{hash}").unwrap();
+        assert_eq!((&kind["given_up"], &kind["count"]), (&json!(1), &json!(0)));
+    }
+    #[tokio::test]
+    async fn work_that_goes_on_after_that_counts_until_then() {
+        let t = tempfile::tempdir().unwrap();
+        let a = timed(t.path());
+        let mut on = Underway { a: a.clone(), trace: Default::default(), from: Instant::now(), kind: "GET /long".into(), over: false };
+        let trace = on.trace.clone();
+        let work = REQUEST.scope(trace.clone(), blocking(|| std::thread::sleep(Duration::from_millis(200))));
+        assert!(tokio::time::timeout(Duration::from_millis(80), work).await.is_err());
+        on.keep(None);
+        drop(on);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert!(trace.0.lock().unwrap().worked.is_zero());
+        let k = a.timings.kept.lock().unwrap();
+        let r: Vec<_> = k.recent.iter().filter(|r| r.about.request == "GET /long").collect();
+        assert_eq!(r.len(), 1);
+        assert!((50.0..190.0).contains(&r[0].about.own_ms), "{}", r[0].about.own_ms);
     }
     #[tokio::test]
     async fn what_another_program_does_is_told_apart() {

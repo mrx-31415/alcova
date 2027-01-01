@@ -1285,8 +1285,8 @@ test('speed is measured once it is switched on, and the page shows where the tim
   // The devices share a server, and would switch it under each other, so this has answers of its own.
   let on = false, over = 0; const asked: unknown[] = []
   const took = (ms: number, count = 10) => ({ count, median_ms: ms, p95_ms: ms * 2, worst_ms: ms * 4, total_ms: ms * count })
-  const kind = (request: string, ms: number, of: { waited?: number; database?: number; outside?: number; own?: number }, count = 10) => ({ request, ...took(ms, count), waited: took(of.waited ?? 0, count), database: took(of.database ?? 0, count), outside: took(of.outside ?? 0, count), own: took(of.own ?? 0, count), sending: took(0, count), bytes: 9, queries: of.database ? [{ sql: 'SELECT title FROM scenes WHERE id=?', count, total_ms: of.database * count, worst_ms: 9 }] : [] })
-  const ones = [{ n: 3, request: 'GET /scenes/{id}', ms: 12 }, { n: 2, request: 'POST /plugins/made-up/api/next', ms: 240 }, { n: 1, request: 'GET /scenes/{id}', ms: 40 }].map(r => ({ at: 1767225600 + r.n, waited_ms: 0, database_ms: 2, outside_ms: 0, own_ms: 3, questions: 1, status: 200, ...r }))
+  const kind = (request: string, ms: number, of: { waited?: number; database?: number; outside?: number; own?: number }, count = 10) => ({ request, given_up: request.includes('frame') ? 3 : 0, ...took(ms, count), waited: took(of.waited ?? 0, count), database: took(of.database ?? 0, count), outside: took(of.outside ?? 0, count), own: took(of.own ?? 0, count), sending: took(0, count), bytes: 9, queries: of.database ? [{ sql: 'SELECT title FROM scenes WHERE id=?', count, total_ms: of.database * count, worst_ms: 9 }] : [] })
+  const ones = [{ n: 3, request: 'GET /scenes/{id}', ms: 12 }, { n: 2, request: 'POST /plugins/made-up/api/next', ms: 240 }, { n: 1, request: 'GET /scenes/{id}', ms: 40, status: null }].map(r => ({ at: 1767225600 + r.n, waited_ms: 0, database_ms: 2, outside_ms: 0, own_ms: 3, questions: 1, status: 200, ...r }))
   await page.route('**/api/v1/me', async r => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), timings: on } }) })
   await page.route('**/api/v1/settings', r => { if (r.request().method() !== 'PATCH') return r.fallback(); asked.push(r.request().postDataJSON()); on = !on; return r.fulfill({ json: {} }) })
   await page.route('**/api/v1/server/timings**', r => { if (r.request().method() === 'DELETE') { over++; return r.fulfill({ status: 204 }) } return r.fulfill({ json: { version: '1', optimized: true, system: 'linux', threads: 8, scenes: 3, since: 1767225600, until: 1767229200, pages: [{ page: 'scenes', first: took(40), done: took(180) }, { page: 'tags', first: took(30), done: took(90) }], slow: [],
@@ -1319,6 +1319,8 @@ test('speed is measured once it is switched on, and the page shows where the tim
   await expect(page.getByRole('button', { name: 'Recordings' })).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(names).toEqual(['POST /plugins/made-up/api/next'])
   await page.getByRole('searchbox', { name: 'Only with' }).fill(''); await expect.poll(async () => (await names()).length).toBe(3)
+  // One that nobody waited for says so.
+  const left = table.locator('tbody tr', { hasText: 'over 40 ms' }).getByRole('button'); await left.click(); await expect(table).toContainText('Nobody waited for the answer any more'); await left.click()
   const one = table.locator('tbody th button').first(); await one.click(); await expect(one).toHaveAttribute('aria-expanded', 'true')
   const went = page.getByRole('group', { name: 'What this request was busy with' })
   await expect(went.getByRole('button', { name: /^SELECT title/ })).toBeVisible(); await noSideScroll(page)
