@@ -376,7 +376,7 @@ pub struct RequestTook {
     /// Making the answer smaller and reading files, while it was sent. Not the network
     sending: Took, /** Sent, all together */ bytes: u64, /** What took longest in the database, at most ten */ queries: Vec<QueryTook>,
 }
-impl RequestTook { pub fn typical(&self) -> f64 { self.all.median_ms } }
+impl RequestTook { pub fn typical(&self) -> f64 { self.all.median_ms } pub fn slow(&self) -> f64 { self.all.p95_ms } }
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
 struct QueryTook { /** The question, with `?` for what was put in it */ sql: String, count: u64, total_ms: f64, worst_ms: f64 }
 #[derive(Serialize, ToSchema)]

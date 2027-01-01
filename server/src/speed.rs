@@ -22,7 +22,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(suites, add)).routes(routes!(replace, remove)).routes(routes!(run)).routes(routes!(now, stop)).routes(routes!(runs)).routes(routes!(one, forget))
+    OpenApiRouter::new().routes(routes!(suites, add)).routes(routes!(replace, remove)).routes(routes!(run)).routes(routes!(now, stop)).routes(routes!(runs)).routes(routes!(history)).routes(routes!(one, forget))
 }
 
 const MOST: usize = 50;
@@ -60,6 +60,10 @@ pub struct SpeedRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(value_type = Option<Object>)] pub body: Option<Value>,
     /// The typical time has to be this or less, or the run fails
     #[serde(default, skip_serializing_if = "Option::is_none")] pub limit_ms: Option<f64>,
+}
+impl SpeedRequest {
+    /// The same name for something else says nothing. The limit can be another.
+    fn same(&self, o: &Self) -> bool { self.name == o.name && self.method == o.method && self.path == o.path && self.body == o.body }
 }
 /// Requests that are measured together
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
@@ -365,6 +369,44 @@ async fn runs(State(a): S, who: Who, Query(q): Query<Of>) -> R<Json<Vec<SpeedRun
         Ok(Json(out))
     }).await
 }
+/// One request in one run
+#[derive(Serialize, ToSchema)]
+struct SpeedPoint { /** The number of the run */ run: i64, ms: f64, p95_ms: f64, /** Next to the last run before it that wasn't disturbed, where there is a clear change */ change: Option<SpeedChange> }
+#[derive(Serialize, ToSchema)]
+struct SpeedLine { /** As it is in the newest run */ asked: SpeedRequest, /** Oldest first. A run without an answer to it isn't there */ points: Vec<SpeedPoint> }
+/// How long the requests of a suite took over time
+#[derive(Serialize, ToSchema)]
+struct SpeedHistory { /** Whether these are runs of a release. The two kinds are never mixed */ optimized: bool, /** There are runs of the other kind too */ others: bool, /** Oldest first */ runs: Vec<SpeedRunAbout>, requests: Vec<SpeedLine> }
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Past { suite: i64, /** Runs of a release or of a development build. As the newest run if left out */ optimized: Option<bool> }
+/// How long each request of a suite took in its last 50 runs, and where that clearly changed
+#[utoipa::path(get, path = "/speed/history", tag = "Server", params(Past), responses((status = 200, body = SpeedHistory)))]
+async fn history(State(a): S, who: Who, Query(q): Query<Past>) -> R<Json<SpeedHistory>> {
+    who.must_administer()?;
+    blocking(move || {
+        let (mut optimized, mut others, mut runs) = (q.optimized, false, vec![]);
+        for id in all_runs(&a)? {
+            let about = match load::<SpeedRunAbout>(&file(&a, id)) { Ok(Some(r)) if r.suite == q.suite => r, Ok(_) => continue, Err(e) => { tracing::warn!("{e:#}"); continue } };
+            if about.optimized != *optimized.get_or_insert(about.optimized) { others = true; continue }
+            if runs.len() < 50 && let Some(r) = load::<SpeedRun>(&file(&a, id))? { runs.push(r); }
+        }
+        runs.reverse();
+        let requests = runs.last().map_or(&[][..], |r| &r.requests).iter().map(|last| {
+            let mut before: Option<&[f64]> = None;
+            let points = runs.iter().filter_map(|r| {
+                let t = r.requests.iter().find(|t| t.asked.same(&last.asked))?;
+                let took = t.took.as_ref()?;
+                let calm = !r.about.disturbed;
+                let change = before.filter(|_| calm).and_then(|b| compared(b, &t.each_ms, true)).filter(|c| c.verdict != SpeedVerdict::Same);
+                if calm { before = Some(&t.each_ms); }
+                Some(SpeedPoint { run: r.about.id, ms: took.typical(), p95_ms: took.slow(), change })
+            }).collect();
+            SpeedLine { asked: last.asked.clone(), points }
+        }).collect();
+        Ok(Json(SpeedHistory { optimized: optimized.unwrap_or(!cfg!(debug_assertions)), others, requests, runs: runs.iter().map(|r| r.about.clone()).collect() }))
+    }).await
+}
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct Next { /** The number of another run to compare it with */ to: Option<i64> }
@@ -379,8 +421,7 @@ async fn one(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Next>) 
             let other = get(to)?;
             if other.about.optimized != r.about.optimized { return Err(Problem::field("to", "A development build and a release can't be compared").into()) }
             for t in &mut r.requests {
-                // The same name for something else says nothing.
-                let Some(o) = other.requests.iter().find(|o| o.asked.name == t.asked.name && o.asked.method == t.asked.method && o.asked.path == t.asked.path && o.asked.body == t.asked.body) else { continue };
+                let Some(o) = other.requests.iter().find(|o| o.asked.same(&t.asked)) else { continue };
                 t.change = compared(&o.each_ms, &t.each_ms, !(r.about.disturbed || other.about.disturbed));
             }
         }
@@ -481,6 +522,39 @@ mod tests {
         assert_eq!(one.ask("GET", "/speed/runs/2?to=1", None).await.status, 400);
         assert_eq!((one.ask("DELETE", "/speed/runs/1", None).await.status.as_u16(), one.ask("GET", "/speed/runs/1", None).await.status.as_u16()), (204, 404));
         assert_eq!((one.ask("DELETE", "/speed/suites/1", None).await.status.as_u16(), one.ask("DELETE", "/speed/suites/1", None).await.status.as_u16()), (204, 404));
+    }
+    #[tokio::test]
+    async fn history_says_where_it_changed() {
+        let t = tempfile::tempdir().unwrap();
+        let a = library(t.path(), 5);
+        let one = Client::signed_in(&a, "One").await;
+        one.ask("POST", "/speed/suites", Some(json!({"name": "Mine", "requests": [{"name": "Tags", "method": "GET", "path": "/tags"}]}))).await;
+        assert_eq!(one.ask("GET", "/speed/history?suite=1", None).await.json()["runs"], json!([]));
+        assert_eq!(one.ask("POST", "/speed/suites/1/run", Some(json!({"times": 10}))).await.status, 202);
+        done(&one).await;
+        let first: SpeedRun = load(&file(&a, 1)).unwrap().unwrap();
+        // Runs made from the real one: as fast, disturbed, twice as fast, a release, and of another suite.
+        let made = |id: i64, ms: f64, disturbed: bool, optimized: bool, suite: i64| {
+            let mut r = first.clone();
+            (r.about.id, r.about.disturbed, r.about.optimized, r.about.suite) = (id, disturbed, optimized, suite);
+            r.requests[0].each_ms = (0..20).map(|i| ms + f64::from(i % 5) * 0.1).collect();
+            save(&file(&a, id), &r).unwrap();
+        };
+        for (id, ms, d, o, s) in [(1, 10.0, false, false, 1), (2, 10.1, false, false, 1), (3, 40.0, true, false, 1), (4, 5.0, false, false, 1), (5, 1.0, false, true, 1), (6, 1.0, false, false, 2)] { made(id, ms, d, o, s); }
+        let h = one.ask("GET", "/speed/history?suite=1&optimized=false", None).await.json();
+        let ids = |h: &Value| h["runs"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect::<Vec<_>>();
+        assert_eq!((ids(&h), &h["others"]), (vec![1, 2, 3, 4], &json!(true)));
+        let says: Vec<_> = h["requests"][0]["points"].as_array().unwrap().iter().map(|p| p["change"]["verdict"].as_str().unwrap_or("").to_string()).collect();
+        assert_eq!(says, ["", "", "", "faster"], "{h}");
+        // Left out, it is the kind of the newest run.
+        let h = one.ask("GET", "/speed/history?suite=1", None).await.json();
+        assert_eq!((ids(&h), &h["optimized"]), (vec![5], &json!(true)));
+        // Another limit is still the same request, and another address isn't.
+        let mut r: SpeedRun = load(&file(&a, 4)).unwrap().unwrap();
+        r.requests[0].asked.limit_ms = Some(9.0); save(&file(&a, 4), &r).unwrap();
+        assert_eq!(one.ask("GET", "/speed/history?suite=1&optimized=false", None).await.json()["requests"][0]["points"].as_array().unwrap().len(), 4);
+        r.requests[0].asked.path = "/studios".into(); save(&file(&a, 4), &r).unwrap();
+        assert_eq!(one.ask("GET", "/speed/history?suite=1&optimized=false", None).await.json()["requests"][0]["points"].as_array().unwrap().len(), 1);
     }
     #[tokio::test]
     async fn the_standard_one_works_and_can_be_stopped() {

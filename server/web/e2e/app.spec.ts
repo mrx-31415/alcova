@@ -1323,6 +1323,7 @@ test('a suite of requests is run again and again, and its report says what becam
     if (p === '/suites/0/run') { sent.push(r.request().postDataJSON()); left = 2; return r.fulfill({ status: 202, json: now() }) }
     if (p === '/now') { if (left && !--left) runs.unshift(run(2)); return r.fulfill({ json: left ? now() : null }) }
     if (p === '/runs') return r.fulfill({ json: runs })
+    if (p === '/history') return r.fulfill({ json: { optimized: true, others: false, runs: [], requests: [] } })
     compared.push(p + u.search)
     return r.fulfill({ json: { ...run(Number(p.split('/').pop())), requests: [tested(tags, 12, true, { before_ms: 24, percent: -50, verdict: 'faster' }), tested(list, 20, null, { before_ms: 20.1, percent: -0.5, verdict: 'same' })] } })
   })
@@ -1345,6 +1346,33 @@ test('a suite of requests is run again and again, and its report says what becam
   await form.getByRole('button', { name: 'Save', exact: true }).click(); await expect(form).toHaveCount(0)
   expect(sent[1]).toEqual({ name: 'Mine', requests: [tags, { name: '', method: 'GET', path: '/scenes/{scene}', limit_ms: 15 }] })
   await expect(page.getByRole('combobox', { name: 'Suite' })).toHaveValue('1'); await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+})
+
+test('speed tests over time say where a request became faster or slower', async ({ page }) => {
+  const at = 1767225600, run = (id: number, version: string, disturbed = false) => ({ id, suite: 0, name: 'Standard', at: at + id * 86400, took_s: 9, version, optimized: true, system: 'linux', threads: 8, scenes: 3, times: 30, disturbed, others: disturbed ? 3 : 0.1, passed: true, typical_ms: 32 })
+  const runs = [run(1, '1.0.0'), run(2, '1.0.0'), run(3, '1.0.0', true), run(4, '1.1.0'), run(5, '1.1.0'), run(6, '1.2.0')], clear = (verdict: string, percent: number) => ({ before_ms: 9, percent, verdict })
+  const line = (name: string, ms: number[], more: object = {}, changes: Record<number, object> = {}) => ({ asked: { name, method: 'GET', path: '/' + name, ...more }, points: ms.map((v, i) => ({ run: i + 1, ms: v, p95_ms: v * 2, change: changes[i] ?? null })) })
+  const release = { optimized: true, others: true, runs, requests: [line('Search', [60, 62, 190, 4.1, 4, 4.2], { limit_ms: 30 }, { 3: clear('faster', -93.4) }), line('List of tags', [11, 12, 30, 11.5, 12, 19], {}, { 5: clear('slower', 58) }), line('A plugin with a name that is rather long, its list', [0.8, 0.82, 1.9, 0.8, 0.81, 0.79])] }
+  const opened: string[] = []
+  await page.route('**/api/v1/speed/**', r => {
+    const u = new URL(r.request().url()), p = u.pathname.replace('/api/v1/speed', '')
+    if (p === '/suites') return r.fulfill({ json: [{ id: 0, name: 'Standard', requests: [{ name: 'Search', method: 'GET', path: '/search?q=an' }] }] })
+    if (p === '/now') return r.fulfill({ json: null })
+    if (p === '/runs') return r.fulfill({ json: runs.toReversed() })
+    if (p === '/history') return r.fulfill({ json: u.searchParams.get('optimized') === 'false' ? { optimized: false, others: true, runs: [run(7, '1.2.0')], requests: [] } : release })
+    opened.push(p); return r.fulfill({ json: { ...runs[4], requests: [] } })
+  })
+  await open(page); await page.goto('/#/settings/system/speed'); await page.getByRole('button', { name: 'Tests', exact: true }).click()
+  const past = page.getByRole('region', { name: 'Over time' }), row = (name: string) => past.getByRole('listitem').filter({ hasText: name })
+  await expect(row('Search')).toContainText(/−93% faster on .*, 1\.1\.0/); await expect(row('Search')).toContainText('4.2 ms'); await expect(row('List of tags')).toContainText(/\+58% slower on .*, 1\.2\.0/); await expect(row('A plugin')).not.toContainText('er on')
+  await expect(past.getByText('Disturbed, not counted')).toBeVisible(); await noSideScroll(page)
+  const end = (await past.boundingBox())!, list = (await page.getByRole('heading', { name: 'Runs', exact: true }).boundingBox())!; expect(list.y).toBeGreaterThanOrEqual(end.y + end.height)
+  if (process.env.SHOT) { await past.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/past-${test.info().project.name}.png`, fullPage: true }) }
+  // All lines show the same run: by key, and by pressing one.
+  await past.getByRole('group', { name: /^Times of each request/ }).focus(); await page.keyboard.press('ArrowLeft'); await expect(row('Search').locator('b')).toHaveText('4.0 ms'); await expect(row('List of tags').locator('b')).toHaveText('12 ms')
+  const plot = row('Search').getByRole('img'), box = (await plot.boundingBox())!; await plot.click({ position: { x: box.width * 0.41, y: 10 } }); await expect(past).toContainText('disturbed by other work'); await expect(row('List of tags').locator('b')).toHaveText('30 ms')
+  await past.getByRole('button', { name: 'Open this run' }).click(); await expect(page.getByRole('region', { name: 'Report' })).toBeVisible(); expect(opened[0]).toBe('/runs/3')
+  await past.getByRole('button', { name: 'Development' }).click(); await expect(past).toContainText('There is one run of this kind')
 })
 
 test('speed is measured once it is switched on, and the page shows where the time went', async ({ page }) => {
