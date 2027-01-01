@@ -24,6 +24,7 @@
     learning: { doing: 'is learning from answers', did: 'learned from answers', failed: "couldn't go on learning", unit: ['thing', 'things'], waits: 'to learn' },
     'exam-pictures': { doing: 'is choosing pictures for an exam', did: 'chose pictures for an exam', failed: "couldn't choose pictures for an exam", unit: ['exam', 'exams'], waits: 'to choose pictures for' },
     'better-picture': { doing: 'is making pictures sharper', did: 'made a picture sharper', failed: "couldn't make a picture sharper", unit: ['picture', 'pictures'], waits: 'to make sharper' },
+    training: { doing: 'is training its model', did: 'finished training its model', failed: "couldn't go on training its model", unit: ['training', 'trainings'], waits: 'for when nothing else has to be done' },
     trial: { doing: 'is trying how fast it is', did: 'tried how fast it is', failed: "couldn't try how fast it is", unit: ['try', 'tries'], waits: 'to do' },
     recommendations: { doing: 'is finding recommendations', did: 'found recommendations', failed: "couldn't find recommendations", unit: ['person', 'people'], waits: 'to find recommendations for' },
   }

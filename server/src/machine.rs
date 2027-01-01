@@ -228,9 +228,24 @@ impl Machine {
             let now = match self.next.take() { Some(n) => Some(n), None => Next::take(&self.s, &ids, None, &self.home)? };
             let Some(now) = now else { std::thread::sleep(WAIT); continue };
             done += 1;
+            if now.job["kind"] == crate::training::KIND && let Err(e) = self.freshen(&now) { eprintln!("looking for a newer version: {e:#}"); }
             self.one(now, jobs.is_none_or(|n| done < n));
         }
         Ok(done)
+    }
+
+    /// Training may go on for an hour, and a change since the last hello would wait that long: it asks again first. Its lease
+    /// is kept meanwhile, however long setting up takes.
+    fn freshen(&mut self, n: &Next) -> Result<()> {
+        let state = self.state.clone();
+        let w = self.hello(&state)?;
+        let id = n.job["plugin"].as_str().unwrap_or_default();
+        let Some(new) = w.plugins.into_iter().find(|w| w.id == id) else { return Ok(()) };
+        if self.ready.get(id).is_some_and(|r| r.hash == new.hash) { return Ok(()) }
+        if let Some(b) = &n.beat { b.say("Setting up its new version"); }
+        self.set_up_one(&new)?;
+        self.hello(&state)?;
+        Ok(())
     }
 
     /// Looks for the library's folders it is said to have. True if that changed what it knows.
@@ -323,26 +338,31 @@ impl Machine {
         for w in wanted {
             if self.ready.get(&w.id).is_some_and(|r| r.hash == w.hash) { continue }
             if self.failed.get(&w.id).is_some_and(|f| f.0 == w.hash && f.1.elapsed() < RETRY) { continue }
-            self.ready.remove(&w.id);
-            self.hello(&format!("Setting up {}", w.id))?;
-            // Setting up may take many minutes. Without a word meanwhile it would seem asleep.
-            let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id), folders: self.folders.clone(), not_set_up: self.not_set_up() };
-            let (done, wait) = std::sync::mpsc::channel::<()>();
-            let made = std::thread::scope(|s| {
-                let server = &self.s;
-                s.spawn(move || while wait.recv_timeout(HEARTBEAT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) { let _ = server.post("/work/hello", &hello); });
-                let made = self.set_up(w);
-                drop(done);
-                made
-            });
-            match made {
-                Ok(dir) => {
-                    self.failed.remove(&w.id);
-                    let ahead = std::fs::read_to_string(dir.join("plugin.toml")).ok().and_then(|t| crate::plugins::parse_manifest(&t).ok()).is_some_and(|m| m.ahead);
-                    self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None, coming: ahead.then(Default::default) });
-                }
-                Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), plainly(&format!("{e:#}")))); }
+            self.set_up_one(w)?;
+        }
+        Ok(())
+    }
+
+    fn set_up_one(&mut self, w: &Wanted) -> Result<()> {
+        self.ready.remove(&w.id);
+        self.hello(&format!("Setting up {}", w.id))?;
+        // Setting up may take many minutes. Without a word meanwhile it would seem asleep.
+        let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id), folders: self.folders.clone(), not_set_up: self.not_set_up() };
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let made = std::thread::scope(|s| {
+            let server = &self.s;
+            s.spawn(move || while wait.recv_timeout(HEARTBEAT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) { let _ = server.post("/work/hello", &hello); });
+            let made = self.set_up(w);
+            drop(done);
+            made
+        });
+        match made {
+            Ok(dir) => {
+                self.failed.remove(&w.id);
+                let ahead = std::fs::read_to_string(dir.join("plugin.toml")).ok().and_then(|t| crate::plugins::parse_manifest(&t).ok()).is_some_and(|m| m.ahead);
+                self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None, coming: ahead.then(Default::default) });
             }
+            Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), plainly(&format!("{e:#}")))); }
         }
         Ok(())
     }
@@ -426,7 +446,8 @@ impl Machine {
             ready.supervisor = Some(w);
         }
         let sup = ready.supervisor.as_mut().unwrap();
-        let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| beat.step(st));
+        let pause = sup.pause.clone();
+        let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| { if beat.pauses() { pause.store(true, std::sync::atomic::Ordering::Relaxed); } beat.step(st) });
         let last = if let Status::Unavailable(_) = &status { sup.last_words() } else { None };
         let (cancel, gone) = beat.stop();
         // The next try looks for the program anew.
@@ -492,7 +513,7 @@ impl Next {
 /// Says how far a job is while the plugin works, also when it is quiet, which keeps the lease.
 struct Beat { shared: Arc<Mutex<BeatState>>, thread: Option<std::thread::JoinHandle<()>> }
 #[derive(Default)]
-struct BeatState { done: f64, note: Option<String>, tracks: Option<Value>, new: bool, stop: bool, cancel: bool, gone: bool }
+struct BeatState { done: f64, note: Option<String>, tracks: Option<Value>, new: bool, stop: bool, cancel: bool, pause: bool, gone: bool }
 impl Beat {
     fn start(s: &Server, lease: &str) -> Beat {
         let shared = Arc::new(Mutex::new(BeatState { new: true, ..Default::default() }));
@@ -512,7 +533,7 @@ impl Beat {
                     sh.lock().unwrap().new = false;
                     sent = Instant::now();
                     match s.post(&path, body) {
-                        Ok(mut r) => if r.body_mut().read_json::<Value>().is_ok_and(|v| v["cancel"] == true) { sh.lock().unwrap().cancel = true },
+                        Ok(mut r) => if let Ok(v) = r.body_mut().read_json::<Value>() { let mut st = sh.lock().unwrap(); st.cancel |= v["cancel"] == true; st.pause |= v["pause"] == true; },
                         Err(e) if e.is::<Gone>() => sh.lock().unwrap().gone = true,
                         Err(e) => eprintln!("saying how far: {e:#}"),
                     }
@@ -527,6 +548,8 @@ impl Beat {
     fn waits(&self) { let mut s = self.shared.lock().unwrap(); s.note = Some("Waiting for the one before it".into()); s.new = true; }
     /// Its turn: the plugin says what it does from here.
     fn begin(&self) { let mut s = self.shared.lock().unwrap(); if s.note.take().is_some() { s.note = Some("Starting".into()); s.new = true; } }
+    /// Whether the server wants it to save and make way.
+    fn pauses(&self) -> bool { self.shared.lock().unwrap().pause }
     /// Takes a progress line; false stops the job.
     fn step(&self, st: &Step) -> bool {
         let mut s = self.shared.lock().unwrap();

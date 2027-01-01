@@ -6183,6 +6183,116 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/training": {
+      "get": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "How far a plugin's training is",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Training"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Start a plugin's training, or go on with one that was stopped. It runs when its computer has nothing else to do",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Training"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Stop a plugin's training. What it saved stays, and starting it again goes on from there",
+        "operationId": "stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It stops"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins/{id}/trial": {
       "get": {
         "tags": [
@@ -13340,7 +13450,7 @@
           },
           "task": {
             "type": "string",
-            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is"
+            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, `training` for its own model, or `trial` when it tries how fast it is"
           }
         }
       },
@@ -16706,12 +16816,17 @@
         "type": "object",
         "required": [
           "cancel",
+          "pause",
           "until"
         ],
         "properties": {
           "cancel": {
             "type": "boolean",
             "description": "Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine"
+          },
+          "pause": {
+            "type": "boolean",
+            "description": "Have the plugin save and answer that there is more to do: training makes way for other work"
           },
           "until": {
             "type": "integer",
@@ -28732,6 +28847,63 @@
             ],
             "format": "double",
             "description": "How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none"
+          }
+        }
+      },
+      "Training": {
+        "type": "object",
+        "required": [
+          "state",
+          "paused"
+        ],
+        "properties": {
+          "done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, of all of it. Kept between turns until the server starts again"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it ended, if something went wrong"
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Held",
+                "description": "Why it can't go on now, if it waits for more than its turn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The worker machine it runs on now. None is this server"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is doing"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "All work in the background is paused"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Trying",
+            "description": "`waiting` also between two turns"
           }
         }
       },

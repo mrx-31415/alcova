@@ -86,6 +86,24 @@ fn fake_portrait_plugin() {
             say(&r.to_string());
             continue
         }
+        // Asked to train: a step at a time, kept in its store, until it is asked to pause or has done as many as the setting says.
+        if input["kind"] == "training" {
+            let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            if keys != ["kind", "out", "store"] { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            let (at, all) = (store.join("step"), settings["moments"].as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
+            if all == 0 { say(&error("nothing to learn from")); continue }
+            let mut step: u64 = std::fs::read_to_string(&at).ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let end = loop {
+                if step >= all { break json!({"type": "result", "job": job, "more": false}) }
+                step += 1;
+                say(&json!({"type": "progress", "job": job, "done": step as f64 / all as f64, "note": "Learning"}).to_string());
+                let heard: Value = rx.recv_timeout(std::time::Duration::from_millis(20)).ok().and_then(|l| serde_json::from_str(&l).ok()).unwrap_or_default();
+                if heard["type"] == "cancel" { break json!({"type": "cancelled", "job": job}) }
+                if heard["type"] == "pause" && mode != "deaf" { std::fs::write(&at, step.to_string()).unwrap(); break json!({"type": "result", "job": job, "more": true}) }
+            };
+            say(&end.to_string());
+            continue
+        }
         // Asked for lists: notes who it was asked for, and hands back the file the setting describes.
         if input["kind"] == "recommendations" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
