@@ -11,6 +11,10 @@ gpu = true
 An administrator starts it under Settings, Plugins, where it also says how far it is. It is under Background work like
 any other job. Nothing starts it by itself.
 
+To train on a worker machine, the plugin has to be set to work there, and that machine has to be chosen for it. Until
+then the training waits, and its `held` says `no_machine`. The machine fetches the plugin's current files before each
+turn.
+
 ## A turn
 
 ```json

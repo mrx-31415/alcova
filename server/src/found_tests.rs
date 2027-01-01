@@ -776,6 +776,28 @@ async fn a_worker_machine_has_its_plugin_save_and_does_the_other_job() {
     assert!(home.join("plugins/finder/store/step").is_file(), "it saved on the machine");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_trains_with_the_plugin_as_it_is_now() {
+    use crate::machine::{Machine, Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    install(&a, "finder", &manifest("0.1.0").replace("adds = [", "adds = [\"training\", "));
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"on": true, "settings": {"moments": "3"}}))).await.status, StatusCode::OK);
+    let key = new_worker(&one, "finder", "Box").await;
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"place": "away"}))).await.status, StatusCode::OK);
+    let (base, home) = (served(&a).await, t.path().join("machine"));
+    let machine = { let home = home.clone(); tokio::task::spawn_blocking(move || Machine::new(&home, Server::new(&base, &key)).round(Some(1)).unwrap()) };
+    // It is set up and asks for work. Its next hello is half a minute away.
+    let state = || a.db.read(|c| Ok(c.query_row("SELECT state FROM workers", [], |r| r.get::<_, String>(0))?)).unwrap();
+    while !home.join("plugins/finder/.package").is_file() || state() != "Ready" { assert!(!machine.is_finished()); tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    std::fs::write(crate::plugins::folder(&a, "finder").join("recipe.txt"), "new").unwrap();
+    assert_eq!(one.ask("POST", "/plugins/finder/training", None).await.status, StatusCode::OK);
+    assert_eq!(machine.await.unwrap(), 1);
+    assert_eq!(std::fs::read_to_string(home.join("plugins/finder/recipe.txt")).unwrap_or_default(), "new", "it had it before it began");
+    assert_eq!((one.ask("GET", "/plugins/finder/training", None).await.json()["error"].clone(), state()), (Value::Null, "Ready".into()));
+}
+
 #[tokio::test]
 async fn a_plugin_that_does_not_pause_is_stopped() {
     let t = tempfile::tempdir().unwrap();
