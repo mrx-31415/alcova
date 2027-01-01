@@ -77,6 +77,9 @@ Use a release build and the same library for both versions. Suites and runs are 
 4. `GET /speed/history?suite=0` has the last 50 runs of a suite, oldest first, with the typical time of each request. `change` is there where
    it clearly became faster or slower than in the last run before it that wasn't disturbed. Releases and development builds come apart (`optimized`).
 
+5. `PUT /speed/plans/0` with `{"every": "night", "times": 30}` lets a suite run by itself, each night or each `week`, between 1 and 6 while
+   nothing else goes on. Such a run has `planned`, and one that was disturbed isn't kept. `DELETE` ends that.
+
 It asks inside the server, so the network and the browser aren't in it. For pages, look at Measured.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).

@@ -1321,6 +1321,7 @@ test('a suite of requests is run again and again, and its report says what becam
     if (p === '/suites' && m === 'POST') { const b = r.request().postDataJSON(); sent.push(b); suites.push({ id: 1, ...b }); return r.fulfill({ status: 201, json: suites[1] }) }
     if (p === '/suites') return r.fulfill({ json: suites })
     if (p === '/suites/0/run') { sent.push(r.request().postDataJSON()); left = 2; return r.fulfill({ status: 202, json: now() }) }
+    if (p === '/plans') return r.fulfill({ json: [] })
     if (p === '/now') { if (left && !--left) runs.unshift(run(2)); return r.fulfill({ json: left ? now() : null }) }
     if (p === '/runs') return r.fulfill({ json: runs })
     if (p === '/history') return r.fulfill({ json: { optimized: true, others: false, runs: [], requests: [] } })
@@ -1353,10 +1354,12 @@ test('speed tests over time say where a request became faster or slower', async 
   const runs = [run(1, '1.0.0'), run(2, '1.0.0'), run(3, '1.0.0', true), run(4, '1.1.0'), run(5, '1.1.0'), run(6, '1.2.0')], clear = (verdict: string, percent: number) => ({ before_ms: 9, percent, verdict })
   const line = (name: string, ms: number[], more: object = {}, changes: Record<number, object> = {}) => ({ asked: { name, method: 'GET', path: '/' + name, ...more }, points: ms.map((v, i) => ({ run: i + 1, ms: v, p95_ms: v * 2, change: changes[i] ?? null })) })
   const release = { optimized: true, others: true, runs, requests: [line('Search', [60, 62, 190, 4.1, 4, 4.2], { limit_ms: 30 }, { 3: clear('faster', -93.4) }), line('List of tags', [11, 12, 30, 11.5, 12, 19], {}, { 5: clear('slower', 58) }), line('A plugin with a name that is rather long, its list', [0.8, 0.82, 1.9, 0.8, 0.81, 0.79])] }
-  const opened: string[] = []
+  const opened: string[] = [], planned: unknown[] = []; let plans: object[] = []
   await page.route('**/api/v1/speed/**', r => {
     const u = new URL(r.request().url()), p = u.pathname.replace('/api/v1/speed', '')
     if (p === '/suites') return r.fulfill({ json: [{ id: 0, name: 'Standard', requests: [{ name: 'Search', method: 'GET', path: '/search?q=an' }] }] })
+    if (p === '/plans') return r.fulfill({ json: plans })
+    if (p === '/plans/0') { const m = r.request().method(); planned.push(m === 'PUT' ? r.request().postDataJSON() : m); plans = m === 'PUT' ? [{ suite: 0, last_at: null, missed_at: at, ...r.request().postDataJSON() }] : []; return m === 'PUT' ? r.fulfill({ json: plans[0] }) : r.fulfill({ status: 204 }) }
     if (p === '/now') return r.fulfill({ json: null })
     if (p === '/runs') return r.fulfill({ json: runs.toReversed() })
     if (p === '/history') return r.fulfill({ json: u.searchParams.get('optimized') === 'false' ? { optimized: false, others: true, runs: [run(7, '1.2.0')], requests: [] } : release })
@@ -1372,6 +1375,10 @@ test('speed tests over time say where a request became faster or slower', async 
   await past.getByRole('group', { name: /^Times of each request/ }).focus(); await page.keyboard.press('ArrowLeft'); await expect(row('Search').locator('b')).toHaveText('4.0 ms'); await expect(row('List of tags').locator('b')).toHaveText('12 ms')
   const plot = row('Search').getByRole('img'), box = (await plot.boundingBox())!; await plot.click({ position: { x: box.width * 0.41, y: 10 } }); await expect(past).toContainText('disturbed by other work'); await expect(row('List of tags').locator('b')).toHaveText('30 ms')
   await past.getByRole('button', { name: 'Open this run' }).click(); await expect(page.getByRole('region', { name: 'Report' })).toBeVisible(); expect(opened[0]).toBe('/runs/3')
+  // By itself: off until it is chosen.
+  const own = page.getByLabel('Runs by itself', { exact: true }); await expect(own).toHaveValue(''); await own.selectOption('Every night'); await expect(page.getByText(/^Each 30 times, between 1 and 6 at night/)).toContainText('The computer was too busy'); await noSideScroll(page)
+  if (process.env.SHOT) { await own.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/plan-${test.info().project.name}.png` }) }
+  await own.selectOption('Never'); await expect(page.getByText(/^Each 30 times/)).toHaveCount(0); expect(planned).toEqual([{ every: 'night', times: 30 }, 'DELETE'])
   await past.getByRole('button', { name: 'Development' }).click(); await expect(past).toContainText('There is one run of this kind')
 })
 

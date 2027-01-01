@@ -106,6 +106,11 @@ fn known_host(app: &App, host: &str) -> bool {
     name.parse::<IpAddr>().is_ok() || name.eq_ignore_ascii_case("localhost") || app.config.hosts.iter().any(|h| h.eq_ignore_ascii_case(name))
 }
 
+/// On a request the server asks itself for a person, such as in a speed test at night. Only our own code can put it there: it is
+/// no header, so nothing that comes over the network has it.
+#[derive(Clone, Copy)]
+pub struct Inside(pub i64);
+
 pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Response {
     let (path, h) = (req.uri().path().to_string(), req.headers());
     let host = h.get(header::HOST).and_then(|h| h.to_str().ok()).map(String::from).or_else(|| req.uri().authority().map(|a| a.to_string())).unwrap_or_default();
@@ -124,8 +129,8 @@ pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> 
         if !app_signs_in && from != Some(host.as_str()) { return Problem::forbidden("Changes have to come from Alcova's own pages, or with an API key").into_response(); }
     }
     let open = OPEN.contains(&path.as_str()) || APPS.contains(&path.as_str()) || path == "/api/v1/sessions" && req.method() == Method::POST;
-    let (a, headers) = (app.clone(), h.clone());
-    let who = match crate::timing::blocking(move || identify(&a, &headers)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
+    let (a, headers, inside) = (app.clone(), h.clone(), req.extensions().get::<Inside>().copied());
+    let who = match crate::timing::blocking(move || match inside { Some(Inside(id)) => a.db.read(|c| person(c, id, Scope::Admin, None)), None => identify(&a, &headers) }).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
     match who {
         None if !open => return stranger().into_response(),
         // Which of a plugin's requests change nothing is known where they are answered.
