@@ -1,0 +1,16 @@
+# What Android makes ready when the app is installed, so that nothing is slow the first time it is shown.
+HSPLio/github/mrx31415/alcova/**->**(**)**
+Lio/github/mrx31415/alcova/**;
+HSPLandroidx/compose/**->**(**)**
+Landroidx/compose/**;
+HSPLandroidx/tv/**->**(**)**
+Landroidx/tv/**;
+HSPLandroidx/collection/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/activity/**->**(**)**
+HSPLcoil3/**->**(**)**
+Lcoil3/**;
+HSPLkotlinx/**->**(**)**
+HSPLkotlin/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**

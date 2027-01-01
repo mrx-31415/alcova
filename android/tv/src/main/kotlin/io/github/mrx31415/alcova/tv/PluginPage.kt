@@ -27,7 +27,7 @@ import kotlinx.coroutines.delay
 @Composable fun PluginPage(a: Alcova, api: Api, page: Page.Plugin) = Column(Modifier.fillMaxSize().padding(top = 32.dp).testTag("plugin"), Arrangement.spacedBy(8.dp)) {
     // Its pages come and go with what it made.
     val p = a.plugins.firstOrNull { it.id == page.of.id } ?: page.of
-    val parts = listOfNotNull("For you".takeIf { p.lister }) + p.pages.map { it.name }; val at = page.part.coerceIn(0, maxOf(0, parts.size - 1))
+    val parts = listOfNotNull("Lists".takeIf { p.lister }) + p.pages.map { it.name }; val at = page.part.coerceIn(0, maxOf(0, parts.size - 1))
     Row(Modifier.fillMaxWidth().padding(horizontal = Edge), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
         Title(p.name)
         if (parts.isNotEmpty()) Pills(parts, at, { page.part = it }, page, "part")
