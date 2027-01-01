@@ -74,6 +74,9 @@ Use a release build and the same library for both versions. Suites and runs are 
 3. `GET /speed/runs/2?to=1` puts run 2 next to run 1. `change.verdict` is `faster`, `slower`, `same` or `unsure` (one of the two was
    disturbed). It counts when it is 10% and 0.1 ms or more, and too unlikely for chance. For small changes, ask 100 times, and repeat both runs. `passed` says whether all limits were kept.
 
+4. `GET /speed/history?suite=0` has the last 50 runs of a suite, oldest first, with the typical time of each request. `change` is there where
+   it clearly became faster or slower than in the last run before it that wasn't disturbed. Releases and development builds come apart (`optimized`).
+
 It asks inside the server, so the network and the browser aren't in it. For pages, look at Measured.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).

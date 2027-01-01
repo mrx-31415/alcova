@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { everything, lay, short } from './lib/flame'
   import { ago, num } from './lib/format'
   import { before, says } from './lib/speed-tests'
   import Flame from './Flame.svelte'
+  import SpeedHistory from './SpeedHistory.svelte'
   /** The same requests again and again, to tell whether something became faster or slower. `add` is one that was chosen from what was measured. */
   let { add = null, added }: { add?: Schemas['SpeedRequest'] | null; added?: () => void } = $props()
   type Row = { name: string; method: 'GET' | 'POST'; path: string; body: string; limit: string }
@@ -75,6 +77,7 @@
     {#if to != null}<p class="hint2">{r.disturbed || runs.find(x => x.id === to)?.disturbed ? 'Nothing can be said when other work went on during one of the two runs.' : 'A change counts when it is 10% or more and larger than what the times differ by themselves. For small changes, ask 100 times.'}</p>{/if}
     <h3>Where the time went</h3><Flame {blocks} of={flame.ms} label="Where the time of this run went" press={b => (zoom = b.path)} />
   </section>{/if}
+  {#if suites.length}<SpeedHistory suite={at} turn={runs} open={id => attempt(async () => { await show(id); await tick(); document.querySelector('section[aria-label=Report]')?.scrollIntoView({ block: 'start' }) })} />{/if}
   {#if runs.length}<h3>Runs</h3><div class="wide"><table aria-label="Runs"><thead><tr><th scope="col">When</th><th scope="col">Suite</th><th scope="col">Version</th><th scope="col">All together</th><th scope="col">Result</th></tr></thead>
     <tbody>{#each runs as x (x.id)}<tr class:open={report?.id === x.id}><th scope="row"><button title={ago(x.at)} onclick={() => attempt(() => show(x.id))}>{when(x.at)}</button></th><td>{x.name}</td><td>{x.version}{x.optimized ? '' : ' dev'}</td><td>{short(x.typical_ms)}</td><td class={x.passed === false ? 'bad' : ''}>{x.disturbed ? 'Disturbed' : x.passed == null ? '' : x.passed ? 'Passed' : 'Failed'}</td></tr>{/each}</tbody></table></div>{/if}
 {/if}

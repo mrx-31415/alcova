@@ -2922,6 +2922,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/speed/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long each request of a suite took in its last 50 runs, and where that clearly changed */
+        get: operations["history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/speed/now": {
         parameters: {
             query?: never;
@@ -9227,6 +9244,22 @@ export interface components {
             percent: number;
             verdict: components["schemas"]["SpeedVerdict"];
         };
+        /** @description How long the requests of a suite took over time */
+        SpeedHistory: {
+            /** @description Whether these are runs of a release. The two kinds are never mixed */
+            optimized: boolean;
+            /** @description There are runs of the other kind too */
+            others: boolean;
+            requests: components["schemas"]["SpeedLine"][];
+            /** @description Oldest first */
+            runs: components["schemas"]["SpeedRunAbout"][];
+        };
+        SpeedLine: {
+            /** @description As it is in the newest run */
+            asked: components["schemas"]["SpeedRequest"];
+            /** @description Oldest first. A run without an answer to it isn't there */
+            points: components["schemas"]["SpeedPoint"][];
+        };
         /** @enum {string} */
         SpeedMethod: "GET" | "POST";
         /** @description The run that goes on */
@@ -9240,6 +9273,19 @@ export interface components {
             /** Format: int64 */
             suite: number;
             total: number;
+        };
+        /** @description One request in one run */
+        SpeedPoint: {
+            change?: components["schemas"]["SpeedChange"] | null;
+            /** Format: double */
+            ms: number;
+            /** Format: double */
+            p95_ms: number;
+            /**
+             * Format: int64
+             * @description The number of the run
+             */
+            run: number;
         };
         /** @description One request of a suite */
         SpeedRequest: {
@@ -17146,6 +17192,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SharedTheme"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    history: {
+        parameters: {
+            query: {
+                suite: number;
+                /** @description Runs of a release or of a development build. As the newest run if left out */
+                optimized?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedHistory"];
                 };
             };
             /** @description It didn't work. `code` says why */

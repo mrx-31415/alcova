@@ -8925,6 +8925,56 @@
         }
       }
     },
+    "/api/v1/speed/history": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "How long each request of a suite took in its last 50 runs, and where that clearly changed",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "suite",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "optimized",
+            "in": "query",
+            "description": "Runs of a release or of a development build. As the newest run if left out",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeedHistory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/speed/now": {
       "get": {
         "tags": [
@@ -26251,6 +26301,59 @@
           }
         }
       },
+      "SpeedHistory": {
+        "type": "object",
+        "description": "How long the requests of a suite took over time",
+        "required": [
+          "optimized",
+          "others",
+          "runs",
+          "requests"
+        ],
+        "properties": {
+          "optimized": {
+            "type": "boolean",
+            "description": "Whether these are runs of a release. The two kinds are never mixed"
+          },
+          "others": {
+            "type": "boolean",
+            "description": "There are runs of the other kind too"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedLine"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedRunAbout"
+            },
+            "description": "Oldest first"
+          }
+        }
+      },
+      "SpeedLine": {
+        "type": "object",
+        "required": [
+          "asked",
+          "points"
+        ],
+        "properties": {
+          "asked": {
+            "$ref": "#/components/schemas/SpeedRequest",
+            "description": "As it is in the newest run"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedPoint"
+            },
+            "description": "Oldest first. A run without an answer to it isn't there"
+          }
+        }
+      },
       "SpeedMethod": {
         "type": "string",
         "enum": [
@@ -26292,6 +26395,41 @@
           "total": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "SpeedPoint": {
+        "type": "object",
+        "description": "One request in one run",
+        "required": [
+          "run",
+          "ms",
+          "p95_ms"
+        ],
+        "properties": {
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpeedChange",
+                "description": "Next to the last run before it that wasn't disturbed, where there is a clear change"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "p95_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of the run"
           }
         }
       },
