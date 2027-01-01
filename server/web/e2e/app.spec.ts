@@ -1285,12 +1285,12 @@ test('speed is measured once it is switched on, and the page shows where the tim
   // The devices share a server, and would switch it under each other, so this has answers of its own.
   let on = false, over = 0; const asked: unknown[] = []
   const took = (ms: number, count = 10) => ({ count, median_ms: ms, p95_ms: ms * 2, worst_ms: ms * 4, total_ms: ms * count })
-  const kind = (request: string, ms: number, of: { database?: number; outside?: number; own?: number }, count = 10) => ({ request, ...took(ms, count), waited: took(0, count), database: took(of.database ?? 0, count), outside: took(of.outside ?? 0, count), own: took(of.own ?? 0, count), sending: took(0, count), bytes: 9, queries: of.database ? [{ sql: 'SELECT title FROM scenes WHERE id=?', count, total_ms: of.database * count, worst_ms: 9 }] : [] })
+  const kind = (request: string, ms: number, of: { waited?: number; database?: number; outside?: number; own?: number }, count = 10) => ({ request, ...took(ms, count), waited: took(of.waited ?? 0, count), database: took(of.database ?? 0, count), outside: took(of.outside ?? 0, count), own: took(of.own ?? 0, count), sending: took(0, count), bytes: 9, queries: of.database ? [{ sql: 'SELECT title FROM scenes WHERE id=?', count, total_ms: of.database * count, worst_ms: 9 }] : [] })
   const ones = [{ n: 3, request: 'GET /scenes/{id}', ms: 12 }, { n: 2, request: 'POST /plugins/made-up/api/next', ms: 240 }, { n: 1, request: 'GET /scenes/{id}', ms: 40 }].map(r => ({ at: 1767225600 + r.n, waited_ms: 0, database_ms: 2, outside_ms: 0, own_ms: 3, questions: 1, status: 200, ...r }))
   await page.route('**/api/v1/me', async r => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), timings: on } }) })
   await page.route('**/api/v1/settings', r => { if (r.request().method() !== 'PATCH') return r.fallback(); asked.push(r.request().postDataJSON()); on = !on; return r.fulfill({ json: {} }) })
   await page.route('**/api/v1/server/timings**', r => { if (r.request().method() === 'DELETE') { over++; return r.fulfill({ status: 204 }) } return r.fulfill({ json: { version: '1', optimized: true, system: 'linux', threads: 8, scenes: 3, since: 1767225600, until: 1767229200, pages: [{ page: 'scenes', first: took(40), done: took(180) }, { page: 'tags', first: took(30), done: took(90) }], slow: [],
-    requests: [kind('POST /plugins/made-up/api/next', 240, { outside: 230, own: 10 }), kind('GET /scenes/{id}/frame', 90, { outside: 80, own: 5 }), kind('GET /scenes/{id}', 20, { database: 12, own: 8 }, 50)] } }) })
+    requests: [kind('POST /plugins/made-up/api/next', 240, { waited: 60, outside: 170, own: 10 }), kind('GET /scenes/{id}/frame', 90, { outside: 80, own: 5 }), kind('GET /scenes/{id}', 20, { database: 12, own: 8 }, 50)] } }) })
   await page.route('**/api/v1/server/timings/pages', r => r.fulfill({ status: 204 }))
   await page.route('**/api/v1/server/timings/recordings', r => r.fulfill({ json: ones }))
   await page.route('**/api/v1/server/timings/recordings/*', r => r.fulfill({ json: { ...ones.find(o => r.request().url().endsWith('/' + o.n)), spans: [{ part: 'work', from_ms: 1, ms: 10 }, { part: 'database', from_ms: 2, ms: 5, sql: 'SELECT title FROM scenes WHERE id=?' }] } }))
@@ -1301,6 +1301,8 @@ test('speed is measured once it is switched on, and the page shows where the tim
   const bar = page.getByRole('group', { name: 'Measurements' })
   await expect(bar.getByRole('link', { name: 'Save' })).toHaveAttribute('href', '/api/v1/server/timings?download=true')
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/speed-${test.info().project.name}.png`, fullPage: true })
+  // Each part has its colour, whatever else in the app is called the same.
+  for (const name of [/^Waiting,/, /^Plugin,/, /^Cutting frames,/]) { const c = await chart.getByRole('button', { name }).evaluate(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.position, s.height] }); expect(c[0]).not.toBe('rgba(0, 0, 0, 0)'); expect(c.slice(1)).toEqual(['absolute', '28px']) }
   // Closer at one kind of request, and back.
   const first = chart.getByRole('button', { name: /^GET \/scenes\/\{id\},/ }), width = async () => Math.round((await first.boundingBox())!.width), all = Math.round((await chart.boundingBox())!.width)
   expect(await width()).toBeLessThan(all / 2)
