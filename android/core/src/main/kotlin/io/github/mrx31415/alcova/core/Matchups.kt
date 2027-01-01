@@ -27,7 +27,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /** The request is this app's own name for it, so that sending it again counts once. */
 @Serializable data class NewPick(val request: String, val kind: String, val left: Long, val right: Long, val says: String, val scene: Long? = null, /** This was the final of a tournament between this many */ val cup: Int? = null)
 @Serializable data class PickKept(val id: Long)
-@Serializable data class Rung(val id: Long, val name: String, val picture: String? = null, val won: Int = 0, val lost: Int = 0, val same: Int = 0, /** Tournaments won */ val cups: Int = 0) {
+@Serializable data class Rung(val id: Long, val name: String, val picture: String? = null, val won: Int = 0, val lost: Int = 0, val same: Int = 0, /** Tournaments won */ val cups: Int = 0, /** The latest results, the newest last: w, l, or s for the same */ val last: String = "", val rating: Int? = null, val favorite: Boolean = false) {
     val picks get() = won + lost + same
     val record get() = listOfNotNull("$won won", "$lost lost", "$same the same".takeIf { same > 0 }).joinToString("  ·  ")
 }
@@ -36,16 +36,42 @@ import kotlinx.serialization.json.JsonPrimitive
     fun place(id: Long) = rungs.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(1)
 }
 
+/** How often someone won against one other. */
+@Serializable data class Met(val id: Long, val name: String, val picture: String? = null, val won: Int = 0, val lost: Int = 0, val same: Int = 0)
+/** What part of the ladder is shown. */
+enum class Show(val label: String, val fits: (Rung) -> Boolean) {
+    All("Everyone", { true }), Placed("Placed", { it.picks >= Run.PLACED }), Few("Need picks", { it.picks < Run.PLACED }), Loved("Favourites", { it.favorite }), Rated("Rated", { it.rating != null }), Cups("Trophies", { it.cups > 0 })
+}
+enum class Sort(val label: String, internal val by: Comparator<Pair<Int, Rung>>) {
+    Place("Place", compareBy { it.first }), Name("Name", compareBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }), Most("Most picks", compareByDescending { it.second.picks }),
+    Share("Share won", compareByDescending<Pair<Int, Rung>> { (_, r) -> if (r.picks == 0) 0.0 else (r.won + r.same / 2.0) / r.picks }.thenByDescending { it.second.picks }), Rating("Rating", compareByDescending { it.second.rating ?: -1 })
+}
+/** With their places, from 1. */
+fun Ladder.listed(show: Show = Show.All, sort: Sort = Sort.Place): List<Pair<Int, Rung>> = rungs.mapIndexed { i, r -> i + 1 to r }.filter { show.fits(it.second) }.sortedWith(sort.by.thenBy { it.first })
+
+/** How far someone just went on the ladder. */
+data class Moved(val id: Long, val by: Int, val first: Boolean)
+fun moves(before: Ladder, after: Ladder, t: Two): List<Moved> = listOf(t.left, t.right).mapNotNull { id -> after.place(id)?.let { now -> val was = before.place(id); Moved(id, if (was == null) 0 else was - now, was == null) } }
+/** One on the ladder, or how many are left out there. */
+data class Step(val id: Long, val more: Int = 0)
+/** The best one, and these with who is next to them. What is left out is counted, by the one before it. */
+fun around(all: List<Long>, ids: List<Long>): List<Step> {
+    if (all.size <= 9) return all.map { Step(it) }
+    val near = ids.map(all::indexOf).filter { it >= 0 }; val out = ArrayList<Step>(); var more = 0
+    fun gap(i: Int) { if (more == 1) out += Step(all[i - 1]) else if (more > 1) out += Step(all[i - more - 1], more); more = 0 }
+    all.forEachIndexed { i, id -> if (i == 0 || near.any { abs(it - i) < 2 } || near.isEmpty() && i < 7) { gap(i); out += Step(id) } else more++ }
+    gap(all.size); return out
+}
+
 enum class Says(val word: String) { Left("left"), Right("right"), Tie("tie"), Later("later") }
 data class Two(val left: Long, val right: Long) {
     /** The same for these two, whichever side they are on. */
     val key: Pair<Long, Long> get() = minOf(left, right) to maxOf(left, right)
 }
 /** What is known when the next two are chosen. */
-data class World(val all: List<Contender>, val ladder: List<Rung> = emptyList(), /** Who was picked of these two, 0 for both the same */ val met: Map<Pair<Long, Long>, Long> = emptyMap(), /** Were put off */ val later: Set<Pair<Long, Long>> = emptySet(), /** Pairs a plugin made ahead, best first */ val given: List<Two> = emptyList()) {
-    val by = all.associateBy { it.id }
-    private val place = ladder.withIndex().associate { (i, r) -> r.id to i }
-    private val picks = ladder.associate { it.id to it.picks }
+data class World(val all: List<Contender>, val ladder: List<Rung> = emptyList(), /** Who was picked of these two, 0 for both the same */ val met: Map<Pair<Long, Long>, Long> = emptyMap(), /** Were put off */ val later: Set<Pair<Long, Long>> = emptySet(), /** Pairs a plugin made ahead, best first */ val given: List<Two> = emptyList(), /** Goes along with every copy, as there can be thousands */ val by: Map<Long, Contender> = all.associateBy { it.id }) {
+    private val place by lazy(LazyThreadSafetyMode.PUBLICATION) { ladder.withIndex().associate { (i, r) -> r.id to i } }
+    private val picks by lazy(LazyThreadSafetyMode.PUBLICATION) { ladder.associate { it.id to it.picks } }
     fun picks(id: Long) = picks[id] ?: 0
     fun knows(t: Two, says: Says) = if (says == Says.Later) copy(later = later + t.key) else copy(met = met + (t.key to when (says) { Says.Left -> t.left; Says.Right -> t.right; else -> 0L }))
     /** Where someone stands, from 0 to 1: by the ladder, or guessed from the rating or favourite until they are on it. */
@@ -193,6 +219,15 @@ data class Round(val ends: Long, val answers: Int = 0, val combo: Int = 0, val b
 }
 /** Something about a pick, and whether it is a reason to celebrate. */
 data class Told(val text: String, val big: Boolean = false)
+/** A good part of the best known ones got their places with this pick. */
+fun reached(before: Ladder, after: Ladder, slots: List<Long>): Told? {
+    fun placed(l: Ladder): Int { val have = l.rungs.filter { it.picks >= Run.PLACED }.mapTo(HashSet()) { it.id }; return slots.count { it in have } }
+    val was = placed(before); val now = placed(after); val n = slots.size
+    if (n < 8 || now <= was) return null
+    return listOf(4 to "All", 3 to "Three quarters", 2 to "Half", 1 to "A quarter").firstOrNull { (q, _) -> was * 4 < q * n && now * 4 >= q * n }?.let { Told("${it.second} of your top $n placed", true) }
+}
+/** Picks in all that are worth a word. */
+fun festive(picks: Int) = picks in setOf(25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000)
 /** What is worth telling about a pick, or null. */
 fun tells(before: Ladder, after: Ladder, t: Two, says: Says): Told? {
     val (win, lose) = if (says == Says.Right) t.right to t.left else t.left to t.right
