@@ -1271,25 +1271,69 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
   await expect(page.locator('.folders')).toHaveCount(0)
 })
 
-test('while the server keeps timings, pages say how long they took, and the log saves them', async ({ page }) => {
-  const told: { page: string; first_ms: number; done_ms: number }[] = []; let over = 0
+test('while speed is measured, pages say how long they took', async ({ page }) => {
+  const told: { page: string; first_ms: number; done_ms: number }[] = []
   await page.route('**/api/v1/me', async r => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), timings: true } }) })
-  await page.route('**/api/v1/server/timings**', r => { if (r.request().method() === 'POST') told.push(r.request().postDataJSON()); else over++; return r.fulfill({ status: 204 }) })
+  await page.route('**/api/v1/server/timings/pages', r => { told.push(r.request().postDataJSON()); return r.fulfill({ status: 204 }) })
   await open(page)
   await expect.poll(() => told.map(t => t.page)).toEqual(['start scenes'])
   await page.goto('/#/tags'); await expect.poll(() => told.map(t => t.page)).toEqual(['start scenes', 'tags'])
-  await page.goto('/#/settings/system/log')
-  const bar = page.getByRole('group', { name: 'Timings' })
-  await expect(bar.getByRole('link', { name: 'Save timings' })).toHaveAttribute('href', '/api/v1/server/timings?download=true')
-  await bar.getByRole('button', { name: 'Start over' }).click()
-  await expect(bar.getByRole('status')).toHaveText('Started over'); expect(over).toBe(1)
-  await noSideScroll(page)
   for (const t of told) { expect(t.page).toMatch(/^[a-z/ -]+$/); expect(t.done_ms).toBeGreaterThanOrEqual(t.first_ms); expect(t.done_ms).toBeLessThan(15000) }
+})
+
+test('speed is measured once it is switched on, and the page shows where the time went', async ({ page }) => {
+  // The devices share a server, and would switch it under each other, so this has answers of its own.
+  let on = false, over = 0; const asked: unknown[] = []
+  const took = (ms: number, count = 10) => ({ count, median_ms: ms, p95_ms: ms * 2, worst_ms: ms * 4, total_ms: ms * count })
+  const kind = (request: string, ms: number, of: { waited?: number; database?: number; outside?: number; own?: number }, count = 10) => ({ request, ...took(ms, count), waited: took(of.waited ?? 0, count), database: took(of.database ?? 0, count), outside: took(of.outside ?? 0, count), own: took(of.own ?? 0, count), sending: took(0, count), bytes: 9, queries: of.database ? [{ sql: 'SELECT title FROM scenes WHERE id=?', count, total_ms: of.database * count, worst_ms: 9 }] : [] })
+  const ones = [{ n: 3, request: 'GET /scenes/{id}', ms: 12 }, { n: 2, request: 'POST /plugins/made-up/api/next', ms: 240 }, { n: 1, request: 'GET /scenes/{id}', ms: 40 }].map(r => ({ at: 1767225600 + r.n, waited_ms: 0, database_ms: 2, outside_ms: 0, own_ms: 3, questions: 1, status: 200, ...r }))
+  await page.route('**/api/v1/me', async r => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), timings: on } }) })
+  await page.route('**/api/v1/settings', r => { if (r.request().method() !== 'PATCH') return r.fallback(); asked.push(r.request().postDataJSON()); on = !on; return r.fulfill({ json: {} }) })
+  await page.route('**/api/v1/server/timings**', r => { if (r.request().method() === 'DELETE') { over++; return r.fulfill({ status: 204 }) } return r.fulfill({ json: { version: '1', optimized: true, system: 'linux', threads: 8, scenes: 3, since: 1767225600, until: 1767229200, pages: [{ page: 'scenes', first: took(40), done: took(180) }, { page: 'tags', first: took(30), done: took(90) }], slow: [],
+    requests: [kind('POST /plugins/made-up/api/next', 240, { waited: 60, outside: 170, own: 10 }), kind('GET /scenes/{id}/frame', 90, { outside: 80, own: 5 }), kind('GET /scenes/{id}', 20, { database: 12, own: 8 }, 50)] } }) })
+  await page.route('**/api/v1/server/timings/pages', r => r.fulfill({ status: 204 }))
+  await page.route('**/api/v1/server/timings/recordings', r => r.fulfill({ json: ones }))
+  await page.route('**/api/v1/server/timings/recordings/*', r => r.fulfill({ json: { ...ones.find(o => r.request().url().endsWith('/' + o.n)), spans: [{ part: 'work', from_ms: 1, ms: 10 }, { part: 'database', from_ms: 2, ms: 5, sql: 'SELECT title FROM scenes WHERE id=?' }] } }))
+  await open(page); await page.goto('/#/settings/system/speed')
+  const flip = page.getByRole('switch', { name: 'Measure speed' }), chart = page.getByRole('group', { name: 'Where the time went' }), table = page.locator('.wide table')
+  await expect(flip).toHaveAttribute('aria-checked', 'false'); await expect(chart).toHaveCount(0)
+  await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'true'); expect(asked).toEqual([{ timings: true }])
+  const bar = page.getByRole('group', { name: 'Measurements' })
+  await expect(bar.getByRole('link', { name: 'Save' })).toHaveAttribute('href', '/api/v1/server/timings?download=true')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/speed-${test.info().project.name}.png`, fullPage: true })
+  // Each part has its colour, whatever else in the app is called the same.
+  for (const name of [/^Waiting,/, /^Plugin,/, /^Cutting frames,/]) { const c = await chart.getByRole('button', { name }).evaluate(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.position, s.height] }); expect(c[0]).not.toBe('rgba(0, 0, 0, 0)'); expect(c.slice(1)).toEqual(['absolute', '28px']) }
+  // Closer at one kind of request, and back.
+  const first = chart.getByRole('button', { name: /^GET \/scenes\/\{id\},/ }), width = async () => Math.round((await first.boundingBox())!.width), all = Math.round((await chart.boundingBox())!.width)
+  expect(await width()).toBeLessThan(all / 2)
+  await first.click(); await expect.poll(width).toBe(all); await expect(chart.getByRole('button', { name: /^SELECT title/ })).toBeVisible()
+  await chart.getByRole('button', { name: /^Everything,/ }).click(); await expect.poll(width).toBeLessThan(all / 2)
+  // The table goes by what is pressed, and the other way when pressed again.
+  const names = () => table.locator('tbody th').allTextContents(), by = (name: string) => table.locator('thead').getByRole('button', { name, exact: true })
+  expect(await names()).toEqual(['POST /plugins/made-up/api/next', 'GET /scenes/{id}', 'GET /scenes/{id}/frame'])
+  await by('Typical').click(); await expect.poll(names).toEqual(['POST /plugins/made-up/api/next', 'GET /scenes/{id}/frame', 'GET /scenes/{id}'])
+  await by('Typical').click(); await expect.poll(names).toEqual(['GET /scenes/{id}', 'GET /scenes/{id}/frame', 'POST /plugins/made-up/api/next'])
+  await expect(table.locator('thead th').nth(2)).toHaveAttribute('aria-sort', 'ascending')
+  // A kind leads to its recordings, and one of those to what it was busy with.
+  await table.getByRole('button', { name: 'POST /plugins/made-up/api/next', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Recordings' })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(names).toEqual(['POST /plugins/made-up/api/next'])
+  await page.getByRole('searchbox', { name: 'Only with' }).fill(''); await expect.poll(async () => (await names()).length).toBe(3)
+  const one = table.locator('tbody th button').first(); await one.click(); await expect(one).toHaveAttribute('aria-expanded', 'true')
+  const went = page.getByRole('group', { name: 'What this request was busy with' })
+  await expect(went.getByRole('button', { name: /^SELECT title/ })).toBeVisible(); await noSideScroll(page)
+  // All of it is in sight, also where the table is wider than the screen.
+  for (const g of [chart, went]) { const box = (await g.boundingBox())!; for (const b of await g.getByRole('button').all()) { const x = (await b.boundingBox())!; expect(x.x + x.width).toBeLessThanOrEqual(box.x + box.width + 1) } expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width) }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/one-${test.info().project.name}.png`, fullPage: true })
+  await one.click(); await expect(went).toHaveCount(0)
+  await page.getByRole('button', { name: 'Pages', exact: true }).click(); await expect.poll(names).toEqual(['scenes', 'tags'])
+  await bar.getByRole('button', { name: 'Start over' }).click(); await expect.poll(() => over).toBe(1)
+  await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'false'); await expect(chart).toHaveCount(0)
 })
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'help', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'help', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log', 'system/speed']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()

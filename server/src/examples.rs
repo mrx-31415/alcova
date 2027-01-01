@@ -106,7 +106,7 @@ async fn add(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<NewExampl
         Ok((who, b, path))
     }).await?;
     let frame = Frame { at: b.seconds, exact: true, near: false, width: 1280, pts: None, part: None };
-    let jpeg = a.frames.get(&path, &frame).await.ok().flatten().ok_or_else(|| Problem::field("seconds", "The video has no picture there"))?;
+    let jpeg = crate::timing::outside(crate::timing::Busy::Frame, a.frames.get(&path, &frame)).await.ok().flatten().ok_or_else(|| Problem::field("seconds", "The video has no picture there"))?;
     blocking(move || keep(&a, &who, id, &jpeg, Some((b.scene, b.seconds)), b.shows, note(b.note.as_deref())?)).await.map(|e| (StatusCode::CREATED, Json(e)))
 }
 

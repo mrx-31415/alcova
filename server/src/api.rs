@@ -206,7 +206,7 @@ async fn me(State(a): S, who: Who) -> R<Json<Me>> {
         let (made_by, screens) = crate::plugins::makers(&a)?;
         let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
         let setup = if who.admin { a.db.read(crate::guide::now)? } else { None };
-        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, timings: a.config.timings, setup }))?))
+        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, timings: a.timings.on(), setup }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]

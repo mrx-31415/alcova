@@ -2696,7 +2696,7 @@ export interface paths {
         };
         /**
          * Where the time of requests goes
-         * @description Only there when the server was started with `--timings`, or `timings = true` is in `config.toml`. It says which kinds of
+         * @description Only there while the setting `timings` is on, or when the server was started with `--timings`. It says which kinds of
          *     requests there were and how long they took, and nothing about what is in the library but how many scenes it has.
          */
         get: operations["timings"];
@@ -2720,6 +2720,43 @@ export interface paths {
         put?: never;
         /** Say how long a page took to show, as the web app does by itself while timings are on */
         post: operations["page"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server/timings/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Single requests: the last 300, and the last 200 that took 0.1 s or more. Newest first
+         * @description To look for what is slow, ask for example for `?request=/plugins/&at_least_ms=200&spans=true`.
+         */
+        get: operations["recordings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server/timings/recordings/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one request was busy with, and when */
+        get: operations["recording"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4258,6 +4295,11 @@ export interface components {
             error?: string | null;
             name: string;
         };
+        /**
+         * @description What a part of a request was.
+         * @enum {string}
+         */
+        Busy: "wait" | "work" | "database" | "plugin" | "frame";
         /** @description Whose work it is, when a plugin does it. */
         By: {
             name: string;
@@ -7786,6 +7828,10 @@ export interface components {
             plugin: string;
             state: components["schemas"]["Lists"];
         };
+        Recording: components["schemas"]["Slow"] & {
+            /** @description In the order they began, at most 250. One can lie inside another, as a question does in the work it was asked for */
+            spans: components["schemas"]["Span"][];
+        };
         Ref: {
             /** Format: int64 */
             id: number;
@@ -7819,6 +7865,8 @@ export interface components {
              */
             bytes: number;
             database: components["schemas"]["Took"];
+            /** @description For another program: a plugin's, or the helper that cuts frames */
+            outside: components["schemas"]["Took"];
             /** @description Everything else the server did for it */
             own: components["schemas"]["Took"];
             /** @description What took longest in the database, at most ten */
@@ -8836,6 +8884,11 @@ export interface components {
              */
             sprites: boolean;
             /**
+             * @description Keep how long requests and pages take, for finding what is slow
+             * @default false
+             */
+            timings: boolean;
+            /**
              * @description Files that can go may be moved to a trash folder. While it is off, no video file is ever touched
              * @default false
              */
@@ -8927,6 +8980,7 @@ export interface components {
             name: string;
             password: string;
         };
+        /** @description One request */
         Slow: {
             /**
              * Format: int64
@@ -8937,8 +8991,20 @@ export interface components {
             database_ms: number;
             /** Format: double */
             ms: number;
+            /**
+             * Format: int64
+             * @description Its number since the timings began
+             */
+            n: number;
+            /**
+             * Format: double
+             * @description For another program: a plugin's, or the helper that cuts frames
+             */
+            outside_ms: number;
             /** Format: double */
             own_ms: number;
+            /** @description How many the database was asked */
+            questions: number;
             request: string;
             /** Format: int32 */
             status: number;
@@ -8981,6 +9047,19 @@ export interface components {
             tags: number;
             /** @description Getting them now */
             working: boolean;
+        };
+        /** @description What one request was busy with at some time */
+        Span: {
+            /**
+             * Format: double
+             * @description Since the request came in
+             */
+            from_ms: number;
+            /** Format: double */
+            ms: number;
+            part: components["schemas"]["Busy"];
+            /** @description The question, with `?` for what was put in it */
+            sql?: string | null;
         };
         /**
          * @example {
@@ -16318,6 +16397,77 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    recordings: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only kinds of requests with this in their name, in small or capital letters
+                 * @example /plugins/
+                 */
+                request?: string;
+                /**
+                 * @description Only those that took this many milliseconds or more
+                 * @example 200
+                 */
+                at_least_ms?: number;
+                /** @description Also what each was busy with, and when */
+                spans?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listed"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    recording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recording"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

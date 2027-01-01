@@ -27,7 +27,7 @@ pub struct Config {
     pub folders: crate::folders::Places,
     /// Tell the network that Alcova is here, for the apps: see announce.rs.
     pub announce: bool,
-    /// Keep where the time of each request goes: see timing.rs.
+    /// Keep where the time of each request goes from the start, whatever the setting says: see timing.rs.
     pub timings: bool,
 }
 impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default(), announce: true, timings: false } } }
@@ -102,10 +102,10 @@ impl App {
             std::fs::create_dir_all(data).with_context(|| format!("making {}", data.display()))?;
             crate::system::only_for_me(data)?;
         }
-        let mut db = db::Db::open(&path)?;
-        if config.timings { db.time()?; }
+        let db = db::Db::open(&path)?;
         let work = work::Work::new(&db)?;
         let (config_file, settings) = crate::config::open(data, &db)?;
+        let timed = config.timings || settings.timings;
         *work.settings.lock().unwrap() = settings;
         let sign_in: Option<bool> = db.setting("sign_in")?;
         let setup = (sign_in.is_none() || set_up_again).then(auth::secret);
@@ -116,6 +116,7 @@ impl App {
         // Until it is set up nobody gets in, so sign-in counts as on.
         let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
             passwords: Semaphore::new(2), pairings: Default::default(), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
+        app.timings.switch(&app, timed);
         crate::stash_pictures::changed(&app)?;
         Ok(app)
     }
@@ -160,7 +161,7 @@ pub fn router(app: Arc<App>) -> Router {
             r
         }));
     // Around everything else, so waiting to be let in counts too.
-    let r = if app.config.timings { r.layer(axum::middleware::from_fn_with_state(app.clone(), crate::timing::follow)) } else { r };
+    let r = r.layer(axum::middleware::from_fn_with_state(app.clone(), crate::timing::follow));
     r.with_state(app)
 }
 
@@ -205,7 +206,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
     let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => crate::config::read(&t).with_context(|| format!("reading {}", file.display()))?.0, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
     if let Some(l) = listen { config.listen = l; }
     config.timings |= timings;
-    if config.timings { tracing::info!("Keeping where the time of each request goes: see Settings, System, Log"); }
+    if config.timings { tracing::info!("Keeping where the time of each request goes: see Settings, System, Speed"); }
     let t = Instant::now();
     crate::system::give_memory_back();
     let app = App::open(data, config, set_up_again)?;

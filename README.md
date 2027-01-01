@@ -199,14 +199,13 @@ listen = "0.0.0.0:8600"                  # who can reach it; only this computer 
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
 announce = false                         # not found by the apps; it tells your network the computer's name and port if left out
-timings = true                           # keeps how long requests take, to find what is slow; see below
 
 [folders]                                 # where the files Alcova makes are kept, if not in its own folder
 all = '/path/to/another/disk'             # or one for each: previews, small, pictures, vectors, archive
 ```
 
-With `timings`, Settings, System, Log has **Save timings**: a file with how long each kind of request and page took. It has no
-names, titles, search words or addresses in it, so it can go with a report that something is slow.
+If something is slow, switch on **Measure speed** under Settings, System, Speed. The page shows where the time goes, and **Save** there
+makes a file without names, titles, search words or addresses in it, so it can go with a report.
 
 Everything else is in the app, under Settings. On Windows, write folders in single quotes: `'D:\Videos'`.
 </details>
