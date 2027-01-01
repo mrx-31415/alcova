@@ -252,7 +252,10 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e } catch (_: Exception) {}
         }
         // While someone looks at Home, the first screens of Scenes get ready.
-        viewModelScope.launch { delay(400); scenes?.let { it.again(); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) } }
+        viewModelScope.launch { delay(400); scenes?.let { it.again(); snapshotFlow { it[0] }.first { c -> c != null }; ahead(it, 0..15) }
+            // Then those of Performers.
+            people?.let { it.need(0); snapshotFlow { it[0] }.first { c -> c != null }; for (i in 0 until 18) it[i]?.picture?.let(::ahead) }
+        }
     }
     /** Filters to choose from: a few that everyone has use for, and their own. */
     val sceneFilters get() = READY + saved.mapNotNull { f -> f.scenes?.let { f.name to it } }
@@ -331,12 +334,11 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     /** Gets covers before their cards are on the screen. Fetching and unpacking them takes a moment, which would show as empty cards. */
     fun ahead(l: Listing, places: IntRange) = ahead(places) { l[it] }
     fun ahead(places: IntRange, card: (Int) -> Card?) {
-        val api = (door as? Door.In)?.api ?: return
-        val app = getApplication<Application>()
-        for (i in places) card(i)?.cover?.let { if (asked.add(it)) SingletonImageLoader.get(app).enqueue(ImageRequest.Builder(app).data(api.picture(it, 480)).size(Size.ORIGINAL).build()) }
+        for (i in places) card(i)?.cover?.let(::ahead)
         // By then the first ones have left the memory, and are asked for again if someone comes back.
         if (asked.size > 400) asked.clear()
     }
+    private fun ahead(picture: String) { val api = (door as? Door.In)?.api ?: return; val app = getApplication<Application>(); if (asked.add(picture)) SingletonImageLoader.get(app).enqueue(ImageRequest.Builder(app).data(api.picture(picture, 480)).size(Size.ORIGINAL).build()) }
 
     fun go(p: Page) { pages += p }
     /** False if there is nothing to go back to. */
