@@ -89,6 +89,7 @@ import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Round
 import io.github.mrx31415.alcova.shared.Tight
 import io.github.mrx31415.alcova.shared.Versus
+import io.github.mrx31415.alcova.shared.ready
 import io.github.mrx31415.alcova.shared.round
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -190,6 +191,7 @@ private fun who(a: Alcova, m: Matching, menus: Menus) {
         }
     }
     LaunchedEffect(lit) { if (lit.isNotEmpty()) { delay(700); lit = emptySet() } }
+    LaunchedEffect(m.coming) { ready(context, api, m.coming) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { at.put("page", it) }.testTag("compare")) {
         Glow(m.chosen, round?.takeIf { !it.done }?.times ?: 1)
         if (p == null && !m.loading && m.problem == null) Ended(a, api, page, v, m)

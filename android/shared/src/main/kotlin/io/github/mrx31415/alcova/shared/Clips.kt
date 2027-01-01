@@ -1,6 +1,7 @@
 package io.github.mrx31415.alcova.shared
 
 import android.view.TextureView
+import android.content.Context
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +28,23 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Size
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
+import io.github.mrx31415.alcova.core.Pair2
+import io.github.mrx31415.alcova.core.Soon
 import io.github.mrx31415.alcova.core.films
 import kotlinx.coroutines.delay
+
+/** Gets the pictures of who may come next, and the clips for the two likeliest. In a quick round there is hardly a second for it, so the pictures don’t wait. The clips do, for the two that are there. */
+suspend fun ready(context: Context, api: Api, coming: List<Pair2>) {
+    val sides = coming.flatMap { listOf(it.left, it.right) }
+    for (p in sides.flatMap { s -> s.scenes.take(4).mapNotNull { it.cover } + listOfNotNull(s.picture) }.distinct()) SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(api.picture(p, 480)).size(Size.ORIGINAL).build())
+    delay(800); Soon.fetch(context, api, sides.take(4).flatMap { s -> s.scenes.take(4).filter { it.preview }.map { "/api/v1/scenes/${it.id}/preview" } })
+}
 
 /** The previews of these scenes, one after another and without sound. Until one moves, and for those without, their covers. */
 @Composable fun Clips(api: Api, scenes: List<Card>, on: Boolean, modifier: Modifier = Modifier, /** Until the films begin */ wait: Long = 0) {

@@ -121,6 +121,8 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
     private class Said(val pair: Pair2, val says: Says, /** What it was asked in, for Undo */ val run: Run, val met: Long?, val round: Minute?, val n: Int) { val request = UUID.randomUUID().toString(); var id: Long? = null }
     private val ready = LinkedHashMap<Pair<Long, Long>, Pair2>()
     private val jobs = ArrayDeque<Said>(); private val done = ArrayDeque<Said>()
+    /** Who may come next, the likelier ones first. */
+    var coming by mutableStateOf<List<Pair2>>(emptyList()); private set
     /** What comes after each answer to these two. */
     private var ahead: Pair<Two, Map<Says, Two?>>? = null
     private var going: Job? = null; private var sending: Job? = null; private var clock: Job? = null; private var undoing = false; private var gave = 0L; private var since = 0L
@@ -191,7 +193,7 @@ class Matching(private val scope: CoroutineScope, private val api: Api, private 
         if (ended) cheer = Cheer(confetti = true)
         // If this fails, it is asked for once more when it is needed.
         val x = t ?: return; val w = world!!
-        try { val l = withContext(Dispatchers.Default) { Says.entries.associateWith { s -> val k = w.knows(x, s); now.after(k, x, s).ask(k) } }; ahead = x to l; fetch(l.values.toList()) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        try { val l = withContext(Dispatchers.Default) { Says.entries.associateWith { s -> val k = w.knows(x, s); now.after(k, x, s).ask(k) } }; ahead = x to l; fetch(l.values.toList()); coming = l.values.mapNotNull { n -> n?.let { ready[it.key] } }.distinct() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
     private fun now() = System.nanoTime() / 1_000_000
 
