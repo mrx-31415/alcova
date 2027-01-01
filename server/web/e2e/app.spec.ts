@@ -3604,6 +3604,24 @@ async function lister(page: Page, start: 'off' | 'ready', empty = false) {
   return asked
 }
 
+test('a plugin trains its own model when nothing else waits', async ({ page }) => {
+  await open(page)
+  const asks = { adds: ['training'], reads: [], store: null, sites: [], gpu: true }; let step = 0
+  const training = (x: object) => ({ state: 'no', done: null, note: null, held: null, paused: false, machine: null, error: null, ...x })
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'learner', name: 'Learner', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings: {}, help: {}, choices: {}, trial: false, scans: null, selection: null, media: 0, media_bytes: 0, store_bytes: 0, place: 'away', workers: [], source: null, before: null, runtime: null }] }))
+  await page.route('**/api/v1/plugin-sources', route => route.fulfill({ json: { file: 'plugins.toml', problem: null, sources: [] } }))
+  await page.route('**/api/v1/plugins/learner/training', route => {
+    if (route.request().method() === 'DELETE') { step = 9; return route.fulfill({ status: 204 }) }
+    if (route.request().method() === 'POST') step = 1; else if (step && step < 3) step++
+    return route.fulfill({ json: !step ? training({}) : step < 3 ? training({ state: 'waiting', done: 0.3 }) : step === 3 ? training({ state: 'running', done: 0.42, note: 'Step 420 of 1,000', machine: 'A worker machine with a rather long name' }) : training({ error: 'It ran out of memory' }) })
+  })
+  await page.goto('/#/settings/plugins/learner..training')
+  const row = page.locator('[id="s-learner..training"]')
+  await expect(row).toContainText('It only runs while its computer has nothing else to do'); await row.getByRole('button', { name: 'Start' }).click()
+  await expect(row.getByRole('status')).toHaveText('It waits for its turn, 30%'); await expect(row.getByRole('status')).toHaveText('Step 420 of 1,000 on A worker machine with a rather long name, 42%'); await noSideScroll(page)
+  await row.getByRole('button', { name: 'Stop' }).click(); await expect(row).toContainText('It ended early: It ran out of memory'); await expect(row.getByRole('button', { name: 'Start' })).toBeVisible()
+})
+
 test('a plugin tries what suits the hardware, and one press uses it', async ({ page }) => {
   await open(page)
   const asks = { adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: true }, choices = { model: ['Fast', 'Accurate', 'Large'], look_every: ['10 seconds', '5 seconds', '2 seconds', '1 second'] }

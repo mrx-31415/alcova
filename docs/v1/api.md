@@ -200,6 +200,7 @@ Built. For whoever may edit; services for administrators only.
 | `GET /plugin-sources`, `POST /plugin-sources/look` | Where plugins come from and what is there, as read last; and reading it again ([sources](plugin-sources.md)) |
 | `POST /plugins/{id}/install`, `POST /plugins/{id}/back` | Install or update a plugin from a source, with a yes to what it newly asks for; and go back to the version before |
 | `GET`, `POST`, `DELETE /plugins/{id}/trial` | Try how fast a plugin is with each choice of its settings, where it runs; read the times and its suggestion; or stop the try. Changes no setting |
+| `GET`, `POST`, `DELETE /plugins/{id}/training` | How far the training of a plugin's own model is; start it, or go on with it; or stop it. It makes way for other work: see [plugin-training.md](plugin-training.md) |
 | `GET /plugins/{id}/labels`, `PUT /plugins/{id}/labels` | The words a plugin has used for what it found, and the tag each one adds. The administrator changes them: `{"jump": 12, "run": null}` |
 | `PUT /scenes/{id}/intro` | Says where the intro ends in a scene, `0` for none, `null` for what the plugin says. For those who may edit |
 | `GET /moments/results` | Every scene the plugin that finds moments went through, those it looked at last first: its line of what is on when, what was added, refused or waits, and why it failed if it did. `show` is `all`, `waiting`, `added`, `nothing` or `failed`, `label` keeps those with one of its words. For those who may edit |

@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ pub struct Limits {
     pub deadline: Duration,
     /// After a cancel, how long the worker has to say `cancelled` before it is killed.
     pub grace: Duration,
+    /// After a pause, how long it has to save what it learned.
+    pub save: Duration,
     pub max_line: usize,
     pub max_messages: usize,
     /// Starts allowed within `window`; past that the worker is left off until the window has passed.
@@ -36,7 +39,7 @@ pub struct Limits {
 }
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { ready: Duration::from_secs(10), idle: Duration::from_secs(60), deadline: Duration::from_secs(600), grace: Duration::from_secs(2),
+        Limits { ready: Duration::from_secs(10), idle: Duration::from_secs(60), deadline: Duration::from_secs(600), grace: Duration::from_secs(2), save: Duration::from_secs(120),
             max_line: 64 << 10, max_messages: 10_000, starts: 4, window: Duration::from_secs(60) }
     }
 }
@@ -94,6 +97,8 @@ pub struct Worker {
     used: Instant,
     /// The job after the one it works on, for a program that likes to read ahead. Said once, as soon as it is here.
     pub coming: Arc<Mutex<Option<Value>>>,
+    /// Set while a job runs to have it save, and answer that there is more to do. Looked at after each progress line.
+    pub pause: Arc<AtomicBool>,
 }
 
 fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
@@ -115,7 +120,7 @@ impl Worker {
     /// `dir` is where the program starts. It gets no environment and no arguments but `args`.
     pub fn new(program: &Path, args: &[String], dir: &Path, limits: Limits) -> Worker {
         Worker { program: program.into(), args: args.to_vec(), dir: dir.into(), limits, running: None, next: 1, ended: VecDeque::new(), started: VecDeque::new(), hears: None,
-            stderr: Default::default(), starts: 0, used: Instant::now(), coming: Default::default() }
+            stderr: Default::default(), starts: 0, used: Instant::now(), coming: Default::default(), pause: Default::default() }
     }
 
     /// Stops the program and whatever it started.
@@ -221,6 +226,7 @@ impl Worker {
         self.next += 1;
         // What was coming is this job, or won't come at all.
         *self.coming.lock().unwrap() = None;
+        self.pause.store(false, Relaxed);
         let status = self.work(&id, input, settings, progress);
         if self.ended.len() >= 1000 { self.ended.pop_front(); }
         self.ended.push_back(id);
@@ -238,8 +244,10 @@ impl Worker {
         let (began, mut heard, mut messages, mut last) = (Instant::now(), Instant::now(), 0, 0.0);
         // Set once a cancel is sent: why, and until when the worker may answer.
         let mut cancelling: Option<(Status, Instant)> = None;
+        // Set once a pause is sent: until when it may save.
+        let mut pausing: Option<Instant> = None;
         loop {
-            let until = match &cancelling { Some((_, until)) => *until, None => (heard + l.idle).min(began + l.deadline) };
+            let until = match &cancelling { Some((_, until)) => *until, None => (heard + l.idle).min(began + l.deadline).min(pausing.unwrap_or(began + l.deadline)) };
             let coming = self.coming.lock().unwrap().take().filter(|_| cancelling.is_none());
             if let Some(Value::Object(mut soon)) = coming {
                 soon.insert("type".into(), "soon".into());
@@ -255,7 +263,7 @@ impl Worker {
                 Err(RecvTimeoutError::Timeout) => match cancelling.take() {
                     Some((why, _)) => { self.stop("it didn't stop when cancelled"); return why }
                     None => {
-                        let why = if Instant::now() >= began + l.deadline { "It took too long" } else { "It stopped answering" };
+                        let why = if Instant::now() >= began + l.deadline { "It took too long" } else if pausing.is_some_and(|p| Instant::now() >= p) { "It didn't pause in time" } else { "It stopped answering" };
                         self.send(json!({"type": "cancel", "job": id}));
                         cancelling = Some((Status::TimedOut(why), Instant::now() + l.grace));
                         continue
@@ -285,6 +293,9 @@ impl Worker {
                     if !progress(&Step { done, note: note.as_deref(), picture: picture.as_deref(), tracks: tracks.as_ref() }) {
                         self.send(json!({"type": "cancel", "job": id}));
                         cancelling = Some((Status::Cancelled, Instant::now() + l.grace));
+                    } else if pausing.is_none() && self.pause.load(Relaxed) {
+                        self.send(json!({"type": "pause", "job": id}));
+                        pausing = Some(Instant::now() + l.save);
                     }
                 }
                 Message::Result { .. } => {

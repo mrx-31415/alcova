@@ -167,14 +167,14 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { held: AtomicBool, /** Where the last looks found the videos */ pub trees: crate::tree::Trees, wake: (Mutex<u64>, Condvar), /** Where what outlives a job runs, once the server does */ pub on: std::sync::OnceLock<tokio::runtime::Handle>, /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, /** Nor what to do with details for new files */ pub asks_nobody: AtomicBool, pub events: broadcast::Sender<Event> }
+pub struct Work { held: AtomicBool, /** Where the last looks found the videos */ pub trees: crate::tree::Trees, wake: (Mutex<u64>, Condvar), /** Where what outlives a job runs, once the server does */ pub on: std::sync::OnceLock<tokio::runtime::Handle>, /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** How far a plugin's training was when its last turn ended, from 0 to 1 */ pub trained: Mutex<HashMap<String, f64>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, /** Nor what to do with details for new files */ pub asks_nobody: AtomicBool, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             INSERT OR IGNORE INTO unreadable SELECT f.id,'other',j.error,unixepoch() FROM jobs j JOIN files f ON f.id=j.item WHERE j.kind='read' AND j.state='failed';
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { held: Default::default(), trees: Default::default(), wake: Default::default(), on: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), asks_nobody: AtomicBool::new(db.read(crate::guide::asks_nobody)?), events: broadcast::channel(64).0 })
+        Ok(Self { held: Default::default(), trees: Default::default(), wake: Default::default(), on: Default::default(), skipped: Default::default(), now: Default::default(), trained: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), asks_nobody: AtomicBool::new(db.read(crate::guide::asks_nobody)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -197,6 +197,11 @@ pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.he
 pub const FOR_LATER: &str = "(json_extract(jobs.options,'$.kind')='frame-embeddings' OR json_extract(jobs.options,'$.kind')='picture-answers' AND json_extract(jobs.options,'$.scenes') IS NOT NULL)";
 /// With ?4: a job of a plugin that can't start on this server now.
 const HELD: &str = "kind='plugin' AND json_extract(options,'$.plugin') IN (SELECT value FROM json_each(?4))";
+/// Whether training on this server should make way: another plugin job could begin here, or all work is paused.
+pub fn others_wait(a: &App) -> bool {
+    let (busy, cant) = (playing(a) || a.vision.busy(), a.plugins.holds.on(None));
+    a.work.settings().paused || a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind='plugin' AND json_extract(options,'$.kind') IS NOT 'training' AND run_after<=?1 AND NOT ({FOR_WORKERS}) AND NOT (?2 AND {FOR_LATER}) AND NOT ({})", HELD.replace("?4", "?3")))?.exists(params![now(), busy, cant])?)).unwrap_or(false)
+}
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
     if s.paused || kind == "pictures" && (!a.folders.can_make() || a.work.choosing.load(Relaxed)) || kind == "lookup" && a.work.asks_nobody.load(Relaxed) { return Ok(None); }
@@ -245,7 +250,22 @@ fn put_back(a: &App, j: &Job, e: &crate::holds::CantStart) -> Result<()> {
     Ok(())
 }
 
+/// A turn of a training is over, and there is more to learn: it waits for the next, and how often it was taken says nothing.
+fn next_turn(a: &App, j: &Job) -> Result<()> {
+    let plugin = crate::plugins::kind_plugin(&j.options);
+    if let Some(d) = a.work.now.lock().unwrap().remove(&j.id).and_then(|n| n.done) { a.work.trained.lock().unwrap().insert(plugin, d); }
+    a.db.write(|c| {
+        let stopped = a.work.stops.lock().unwrap().remove(&j.id);
+        if stopped || c.execute("UPDATE OR IGNORE jobs SET state='waiting',attempts=0,error=NULL WHERE id=?1", [j.id])? == 0 { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
+        Ok(())
+    })?;
+    a.work.changed();
+    Ok(())
+}
+
 fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>) -> Result<()> {
+    if done.as_ref().is_err_and(|e| e.is::<crate::training::More>()) { return next_turn(a, j) }
+    if j.kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::training::KIND { a.work.trained.lock().unwrap().remove(&crate::plugins::kind_plugin(&j.options)); }
     if let Err(e) = &done && let Some(e) = e.downcast_ref() { return put_back(a, j, e) }
     let kind = j.kind;
     let mut n = a.work.now.lock().unwrap().remove(&j.id).unwrap_or_else(|| Now::new(kind, only.clone(), j.item));

@@ -426,7 +426,8 @@ impl Machine {
             ready.supervisor = Some(w);
         }
         let sup = ready.supervisor.as_mut().unwrap();
-        let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| beat.step(st));
+        let pause = sup.pause.clone();
+        let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| { if beat.pauses() { pause.store(true, std::sync::atomic::Ordering::Relaxed); } beat.step(st) });
         let last = if let Status::Unavailable(_) = &status { sup.last_words() } else { None };
         let (cancel, gone) = beat.stop();
         // The next try looks for the program anew.
@@ -492,7 +493,7 @@ impl Next {
 /// Says how far a job is while the plugin works, also when it is quiet, which keeps the lease.
 struct Beat { shared: Arc<Mutex<BeatState>>, thread: Option<std::thread::JoinHandle<()>> }
 #[derive(Default)]
-struct BeatState { done: f64, note: Option<String>, tracks: Option<Value>, new: bool, stop: bool, cancel: bool, gone: bool }
+struct BeatState { done: f64, note: Option<String>, tracks: Option<Value>, new: bool, stop: bool, cancel: bool, pause: bool, gone: bool }
 impl Beat {
     fn start(s: &Server, lease: &str) -> Beat {
         let shared = Arc::new(Mutex::new(BeatState { new: true, ..Default::default() }));
@@ -512,7 +513,7 @@ impl Beat {
                     sh.lock().unwrap().new = false;
                     sent = Instant::now();
                     match s.post(&path, body) {
-                        Ok(mut r) => if r.body_mut().read_json::<Value>().is_ok_and(|v| v["cancel"] == true) { sh.lock().unwrap().cancel = true },
+                        Ok(mut r) => if let Ok(v) = r.body_mut().read_json::<Value>() { let mut st = sh.lock().unwrap(); st.cancel |= v["cancel"] == true; st.pause |= v["pause"] == true; },
                         Err(e) if e.is::<Gone>() => sh.lock().unwrap().gone = true,
                         Err(e) => eprintln!("saying how far: {e:#}"),
                     }
@@ -527,6 +528,8 @@ impl Beat {
     fn waits(&self) { let mut s = self.shared.lock().unwrap(); s.note = Some("Waiting for the one before it".into()); s.new = true; }
     /// Its turn: the plugin says what it does from here.
     fn begin(&self) { let mut s = self.shared.lock().unwrap(); if s.note.take().is_some() { s.note = Some("Starting".into()); s.new = true; } }
+    /// Whether the server wants it to save and make way.
+    fn pauses(&self) -> bool { self.shared.lock().unwrap().pause }
     /// Takes a progress line; false stops the job.
     fn step(&self, st: &Step) -> bool {
         let mut s = self.shared.lock().unwrap();

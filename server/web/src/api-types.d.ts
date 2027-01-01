@@ -2015,6 +2015,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/training": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far a plugin's training is */
+        get: operations["get"];
+        put?: never;
+        /** Start a plugin's training, or go on with one that was stopped. It runs when its computer has nothing else to do */
+        post: operations["start"];
+        /** Stop a plugin's training. What it saved stays, and starting it again goes on from there */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plugins/{id}/trial": {
         parameters: {
             query?: never;
@@ -4414,7 +4433,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, `training` for its own model, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -5679,6 +5698,8 @@ export interface components {
         Heard: {
             /** @description Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */
             cancel: boolean;
+            /** @description Have the plugin save and answer that there is more to do: training makes way for other work */
+            pause: boolean;
             /** Format: int64 */
             until: number;
         };
@@ -10052,6 +10073,24 @@ export interface components {
              * @description How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none
              */
             upto?: number | null;
+        };
+        Training: {
+            /**
+             * Format: double
+             * @description From 0 to 1, of all of it. Kept between turns until the server starts again
+             */
+            done?: number | null;
+            /** @description Why it ended, if something went wrong */
+            error?: string | null;
+            held?: components["schemas"]["Held"] | null;
+            /** @description The worker machine it runs on now. None is this server */
+            machine?: string | null;
+            /** @description What it is doing */
+            note?: string | null;
+            /** @description All work in the background is paused */
+            paused: boolean;
+            /** @description `waiting` also between two turns */
+            state: components["schemas"]["Trying"];
         };
         Trash: {
             /** @description The last one first */
@@ -15075,6 +15114,95 @@ export interface operations {
             };
             /** @description It didn't start */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Training"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Training"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

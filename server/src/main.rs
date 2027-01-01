@@ -78,6 +78,7 @@ mod timing;
 mod trash;
 mod unreadable;
 mod tree;
+mod training;
 mod trial;
 mod work;
 mod worker;

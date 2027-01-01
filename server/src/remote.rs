@@ -480,9 +480,10 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();
             let taken = a.db.write(|c| {
-                // In their order, passing over videos that this machine would have to have copied.
-                let mut q = c.prepare_cached(&format!("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND {}) AND j.run_after<=?2 AND p.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY j.priority DESC,j.id", work::FOR_LATER.replace("jobs.", "j.")))?;
-                let mut rows = q.query(params![wid, now(), has, busy, cant])?;
+                // In their order, passing over videos that this machine would have to have copied. Training is never the
+                // next one while another job runs: something more important may come before its turn.
+                let mut q = c.prepare_cached(&format!("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND {}) AND NOT (?6 AND json_extract(j.options,'$.kind') IS 'training') AND j.run_after<=?2 AND p.id NOT IN (SELECT value FROM json_each(?5)) ORDER BY j.priority DESC,j.id", work::FOR_LATER.replace("jobs.", "j.")))?;
+                let mut rows = q.query(params![wid, now(), has, busy, cant, !kept.is_empty()])?;
                 let mut next = None;
                 while let Some(r) = rows.next()? {
                     let (id, item, options): (i64, i64, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
@@ -578,7 +579,7 @@ struct WorkProgress {
     #[serde(default)] #[schema(value_type = Option<Object>)] tracks: Option<Value>,
 }
 #[derive(Serialize, ToSchema)]
-struct Heard { /** Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
+struct Heard { /** Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, /** Have the plugin save and answer that there is more to do: training makes way for other work */ pause: bool, until: i64 }
 /// Say how far the job is. This keeps the lease
 #[utoipa::path(post, path = "/work/{lease}/progress", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkProgress, responses((status = 200, body = Heard), (status = 410, description = "The lease is gone")))]
 async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkProgress>) -> R<Json<Heard>> {
@@ -590,9 +591,9 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
             finish(&a, l, Err(anyhow!("{why}")))?;
             return Err(Problem::field("done", why).into());
         }
-        if plugins::stopped(&a, l.job.id) { finish(&a, l, Ok(()))?; return Ok(Json(Heard { cancel: true, until: now() })) }
+        if plugins::stopped(&a, l.job.id) { finish(&a, l, Ok(()))?; return Ok(Json(Heard { cancel: true, pause: false, until: now() })) }
         let wanted: bool = a.db.read(|c| Ok(c.query_row("SELECT state='on' AND place<>'here' AND EXISTS(SELECT 1 FROM plugin_workers WHERE plugin=p.id AND worker=?2) FROM plugins p WHERE id=?1", params![l.plugin, wid], |r| r.get(0)).optional()?.unwrap_or(false)))?;
-        if !wanted { finish(&a, l, Err(anyhow!("It was cancelled")))?; return Ok(Json(Heard { cancel: true, until: now() })) }
+        if !wanted { finish(&a, l, Err(anyhow!("It was cancelled")))?; return Ok(Json(Heard { cancel: true, pause: false, until: now() })) }
         let until = now() + LEASE;
         a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=?2,done=?3 WHERE token=?1", params![token, until, b.done])?))?;
         if let Some(n) = a.work.now.lock().unwrap().get_mut(&l.job.id) {
@@ -600,9 +601,12 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
             if b.done > 0.0 { n.far(b.done); }
             if let Some(note) = &b.note { n.say(note); }
         }
+        // For a job this machine took already, so it isn't asked in vain for one the machine can't do.
+        let pause = l.kind == crate::training::KIND && (a.work.settings().paused || now() - l.since >= crate::training::TURN_S
+            || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM job_leases WHERE worker_id=?1 AND token<>?2")?.exists(params![wid, token])?))?);
         if let Some(t) = &b.tracks && l.kind == crate::found::MOMENTS { crate::tracks::so_far(&a, l.job.id, l.job.item, t); }
         if b.note.is_some() { let _ = a.work.events.send(work::Event::Work); }
-        Ok(Json(Heard { cancel: false, until }))
+        Ok(Json(Heard { cancel: false, pause, until }))
     }).await
 }
 
@@ -616,7 +620,7 @@ async fn result(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): J
         let dir = results(&a, &l);
         std::fs::create_dir_all(&dir)?;
         let taken = if b.is_object() { plugins::accept(&a, &l.plugin, l.job.item, &l.kind, &l.ctx, &b, &dir) } else { Err(anyhow!("Its result isn't an object")) };
-        let why = taken.as_ref().err().map(|e| format!("{e:#}"));
+        let why = taken.as_ref().err().filter(|e| !e.is::<crate::training::More>()).map(|e| format!("{e:#}"));
         a.plugins.holds.started(&l.plugin, Some(wid));
         finish(&a, l, taken)?;
         match why { None => Ok(StatusCode::NO_CONTENT), Some(w) => Err(Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "refused", w).into()) }

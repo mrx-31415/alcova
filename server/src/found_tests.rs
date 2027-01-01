@@ -1,5 +1,5 @@
 //! Moments a plugin finds: the same fake plugin program as in `plugin_tests`, playing one that looks at videos.
-use crate::plugin_tests::{claim, failures, install, new_worker, run};
+use crate::plugin_tests::{claim, failures, install, new_worker, run, served};
 use crate::tests::{Client, library};
 use crate::{App, found, plugins};
 use axum::http::StatusCode;
@@ -669,4 +669,123 @@ async fn unsure_ones_come_word_by_word_and_a_single_yes_is_taken_back() {
     // Another file: what was found in the one before isn't about it.
     a.db.write(|c| Ok(c.execute("UPDATE files SET size=size+1 WHERE id=5", [])?)).unwrap();
     assert_eq!(list("?scene=5").await.0, 0);
+}
+
+#[tokio::test]
+async fn training_makes_way_for_other_work_and_goes_on_after_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let ask = async |how: &str| one.ask(how, "/plugins/finder/training", None).await;
+    // One that has nothing to train has none.
+    assert_eq!(ask("POST").await.status, StatusCode::NOT_FOUND);
+    install(&a, "finder", &manifest("0.1.0").replace("adds = [", "adds = [\"training\", "));
+    assert_eq!(ask("POST").await.json()["error"]["message"], "Turn it on first");
+    let steps = async |n: &str| { let r = one.ask("PUT", "/plugins/finder", Some(json!({"on": true, "settings": {"moments": n}}))).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); };
+    steps("3").await;
+    assert_eq!(two.ask("POST", "/plugins/finder/training", None).await.status, StatusCode::FORBIDDEN);
+    // With nothing else to do it learns everything in one turn.
+    assert_eq!(ask("POST").await.json()["state"], "waiting");
+    assert_eq!((ask("POST").await.status, count(&a, "SELECT count(*) FROM jobs")), (StatusCode::OK, 1), "asked twice is one training");
+    run(&a);
+    assert_eq!((failures(&a), ask("GET").await.json()["state"].clone()), (vec![], json!("no")));
+    // Something else waits: it saves after a step, and is after it in the queue. That isn't a try that failed.
+    steps("100000").await;
+    ask("POST").await;
+    assert_eq!(one.ask("POST", "/scenes/1/found/look", None).await.status, StatusCode::OK);
+    a.db.write(|c| Ok(c.execute("UPDATE jobs SET priority=0 WHERE json_extract(options,'$.kind')='moments'", [])?)).unwrap();
+    assert!(crate::work::one(&a, "plugin"));
+    let got = ask("GET").await.json();
+    assert_eq!((&got["state"], got["done"].as_f64().is_some_and(|d| d > 0.0), &got["error"]), (&json!("waiting"), true, &Value::Null));
+    assert_eq!(count(&a, "SELECT attempts FROM jobs WHERE json_extract(options,'$.kind')='training'"), 0);
+    a.db.write(|c| Ok(c.execute("UPDATE jobs SET priority=60 WHERE json_extract(options,'$.kind')='moments'", [])?)).unwrap();
+    assert!(crate::work::one(&a, "plugin"));
+    assert_eq!(count(&a, "SELECT count(*) FROM jobs WHERE json_extract(options,'$.kind')='moments' AND state='waiting'"), 0, "the other work goes first");
+    // It goes on where it was, and someone who stops it has it stopped.
+    let saved: u64 = std::fs::read_to_string(plugins::folder(&a, "finder").join("store/step")).unwrap().parse().unwrap();
+    assert!(saved >= 1);
+    assert_eq!(ask("DELETE").await.status, StatusCode::NO_CONTENT);
+    assert_eq!((ask("GET").await.json()["state"].clone(), count(&a, "SELECT count(*) FROM jobs WHERE json_extract(options,'$.kind')='training'")), (json!("no"), 0));
+    // What goes wrong is said, and gone when it is started again.
+    steps("0").await;
+    ask("POST").await; run(&a);
+    assert_eq!(ask("GET").await.json()["error"], "nothing to learn from");
+    assert_eq!(ask("POST").await.json()["error"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_worker_machine_is_told_to_pause_training_once_it_took_something_else() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    install(&a, "finder", &manifest("0.1.0").replace("adds = [", "adds = [\"training\", "));
+    says(&one, json!([])).await;
+    let key = new_worker(&one, "finder", "Box").await;
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"place": "away"}))).await.status, StatusCode::OK);
+    let w = Client::new(&a);
+    let post = async |path: &str, body: Value| w.as_worker(&key, "POST", path, Some(body.to_string().into_bytes())).await;
+    one.ask("POST", "/plugins/finder/training", None).await;
+    let job = claim(&w, &key).await;
+    assert_eq!((&job["kind"], &job["input"]), (&json!("training"), &json!({"kind": "training"})));
+    let lease = job["lease"].as_str().unwrap().to_string();
+    let far = async |done: f64| post(&format!("/work/{lease}/progress"), json!({"done": done, "note": "Learning"})).await.json()["pause"].clone();
+    assert_eq!(far(0.1).await, false);
+    assert_eq!(one.ask("GET", "/plugins/finder/training", None).await.json()["machine"], "Box");
+    // Waiting isn't enough, as this machine may not be able to do it: it has to have taken it.
+    look(&a, &one, 1).await;
+    assert_eq!(far(0.2).await, false);
+    let next = post("/work/claim", json!({"holding": [lease]})).await.json();
+    assert_eq!((&next["kind"], far(0.3).await), (&json!("moments"), json!(true)));
+    assert_eq!(post(&format!("/work/{lease}/result"), json!({"more": true})).await.status, StatusCode::NO_CONTENT);
+    let got = one.ask("GET", "/plugins/finder/training", None).await.json();
+    assert_eq!((&got["state"], &got["done"]), (&json!("waiting"), &json!(0.3)));
+    // While the machine does that, training isn't what it gets ready for.
+    let other = next["lease"].as_str().unwrap().to_string();
+    assert_eq!(post("/work/claim", json!({"holding": [other]})).await.status, StatusCode::NO_CONTENT);
+    post(&format!("/work/{other}/result"), json!({"moments": []})).await;
+    let job = claim(&w, &key).await;
+    assert_eq!(job["kind"], "training");
+    // All work in the background is paused, and that is a reason too.
+    let lease = job["lease"].as_str().unwrap().to_string();
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"paused": true}))).await.status, StatusCode::OK);
+    assert_eq!(post(&format!("/work/{lease}/progress"), json!({"done": 0.4})).await.json()["pause"], true);
+    // One that doesn't say whether there is more broke the rules.
+    assert_eq!(post(&format!("/work/{lease}/result"), json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_has_its_plugin_save_and_does_the_other_job() {
+    use crate::machine::{Machine, Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    install(&a, "finder", &manifest("0.1.0").replace("adds = [", "adds = [\"training\", "));
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"on": true, "settings": {"moments": "100000"}}))).await.status, StatusCode::OK);
+    let key = new_worker(&one, "finder", "Box").await;
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"place": "away"}))).await.status, StatusCode::OK);
+    one.ask("POST", "/plugins/finder/training", None).await;
+    let (base, home) = (served(&a).await, t.path().join("machine"));
+    let machine = { let home = home.clone(); tokio::task::spawn_blocking(move || Machine::new(&home, Server::new(&base, &key)).round(Some(2)).unwrap()) };
+    let training = async || one.ask("GET", "/plugins/finder/training", None).await.json();
+    while training().await["note"] != "Learning" { assert!(!machine.is_finished()); tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    assert_eq!(one.ask("POST", "/scenes/1/found/look", None).await.status, StatusCode::OK);
+    assert_eq!(machine.await.unwrap(), 2);
+    let got = training().await;
+    assert_eq!((&got["state"], got["done"].as_f64().is_some_and(|d| d > 0.0)), (&json!("waiting"), true), "{got}");
+    assert_eq!(count(&a, "SELECT count(*) FROM jobs WHERE json_extract(options,'$.kind')='moments' AND state IN ('waiting','running')"), 0);
+    assert!(home.join("plugins/finder/store/step").is_file(), "it saved on the machine");
+}
+
+#[tokio::test]
+async fn a_plugin_that_does_not_pause_is_stopped() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    install(&a, "finder", &manifest("0.1.0").replace("adds = [", "adds = [\"training\", ").replace("moments = \"\"", "moments = \"100000\"\nmode = \"deaf\""));
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"on": true}))).await.status, StatusCode::OK);
+    one.ask("POST", "/plugins/finder/training", None).await;
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    a.db.write(|c| Ok(c.execute("UPDATE jobs SET priority=0 WHERE json_extract(options,'$.kind')='moments'", [])?)).unwrap();
+    assert!(crate::work::one(&a, "plugin"));
+    assert_eq!(one.ask("GET", "/plugins/finder/training", None).await.json()["error"], "It didn't pause in time");
 }

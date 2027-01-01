@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, better, found, pages, plugin_api, recommend, screens, sources, trial, vision, visual, work};
+use crate::{App, better, found, pages, plugin_api, recommend, screens, sources, training, trial, vision, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -27,7 +27,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const CONTRACT: u32 = 1;
 const READS: [&str; 10] = [crate::groups::READ, crate::examples::READ, vision::PICTURES, vision::READ, "performer.photo", better::READS, found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 9] = [PORTRAIT, vision::KIND, better::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
+const ADDS: [&str; 10] = [training::KIND, PORTRAIT, vision::KIND, better::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
 /// What needs no jobs, and so no command.
 const WITHOUT_JOBS: [&str; 2] = [screens::KIND, plugin_api::KIND];
 
@@ -391,10 +391,10 @@ impl Place {
 }
 
 /// A plugin that is on and adds something of the same kind. One provider per slot: two plugins making portraits would
-/// fight over the same place. Vectors and pages have no such place: each has its own.
+/// fight over the same place. Vectors, pages and training have no such place: each has its own.
 fn rival(c: &Connection, found: &[(String, Result<Manifest, String>)], id: &str, asks: &Permissions) -> Result<Option<String>> {
     let on: Vec<String> = c.prepare("SELECT id FROM plugins WHERE state='on' AND id<>?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| k != visual::KIND && !WITHOUT_JOBS.contains(&k.as_str()) && asks.adds.contains(k))))))
+    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| ![visual::KIND, training::KIND].contains(&k.as_str()) && !WITHOUT_JOBS.contains(&k.as_str()) && asks.adds.contains(k))))))
 }
 
 /// Refuses a version that asks for more than was allowed, for a plugin that is on: it would be off after the update.
@@ -585,13 +585,13 @@ impl Running {
 /// Looking through a whole video takes longer than drawing a portrait, and says more.
 pub(crate) fn limits_of(m: &Manifest) -> worker::Limits {
     let l = limits();
-    if m.permissions.adds.iter().any(|k| [found::MOMENTS, recommend::KIND, visual::KIND, vision::KIND].contains(&k.as_str())) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
+    if m.permissions.adds.iter().any(|k| [found::MOMENTS, recommend::KIND, visual::KIND, vision::KIND, training::KIND].contains(&k.as_str())) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
 }
 #[cfg(not(test))]
 pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }
 #[cfg(test)]
 pub(crate) fn limits() -> worker::Limits {
-    worker::Limits { ready: Duration::from_secs(3), idle: Duration::from_millis(1500), grace: Duration::from_millis(300), deadline: Duration::from_secs(20), max_messages: 1000, starts: 100, ..Default::default() }
+    worker::Limits { ready: Duration::from_secs(3), idle: Duration::from_millis(1500), grace: Duration::from_millis(300), save: Duration::from_secs(2), deadline: Duration::from_secs(20), max_messages: 1000, starts: 100, ..Default::default() }
 }
 
 #[cfg(not(test))]
@@ -726,11 +726,11 @@ pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwra
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), better::KIND => better::job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), vision::KIND => vision::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), better::KIND => better::job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), vision::KIND => vision::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), training::KIND => training::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), better::KIND => better::result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND if !ctx["points"].is_null() => crate::visual_points::result(a, item, ctx, result, dir), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), vision::KIND => vision::result(a, plugin, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), better::KIND => better::result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND if !ctx["points"].is_null() => crate::visual_points::result(a, item, ctx, result, dir), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), vision::KIND => vision::result(a, plugin, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), training::KIND => training::result(result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.
@@ -792,6 +792,9 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     // Turned off while it works: the job is cancelled at its next step.
     let on = |a: &App| !a.plugins.is_changing(&id) && a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false) && (!lists || recommend::agreed(a, &id, item));
     let mut shown: Option<std::time::Instant> = None;
+    // Training makes way for other work, which is looked for at most once a second.
+    let trains = (kind_of(options) == training::KIND).then(|| (w.pause.clone(), std::time::Instant::now()));
+    let mut looked = std::time::Instant::now();
     // Stopped while it got ready, or while the plugin was busy with another.
     if stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     let status = w.run(input, &settings, &mut |s| {
@@ -808,6 +811,10 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         if let Some(t) = s.tracks && kind_of(options) == found::MOMENTS { crate::tracks::so_far(a, job, item, t); }
         // Pages look again for what they show; a bare number they read with the next look.
         if s.note.is_some() || s.picture.is_some() { let _ = a.work.events.send(work::Event::Work); }
+        if let Some((pause, began)) = &trains && looked.elapsed() >= LOOK_EVERY {
+            looked = std::time::Instant::now();
+            if began.elapsed().as_secs() as i64 >= training::TURN_S || work::others_wait(a) { pause.store(true, std::sync::atomic::Ordering::Relaxed); }
+        }
         !stopped(a, job) && on(a)
     });
     let last = if let Status::Unavailable(_) = &status { w.last_words() } else { None };
@@ -828,6 +835,8 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     kept
 }
 
+/// How often training looks whether something else waits.
+const LOOK_EVERY: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_secs(1) };
 /// How often a worker's progress picture is taken, and how large its file may be.
 const GLIMPSE_EVERY: Duration = Duration::from_millis(300);
 const GLIMPSE_BYTES: u64 = 8 << 20;
