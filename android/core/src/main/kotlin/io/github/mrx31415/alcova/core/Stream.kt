@@ -1,5 +1,6 @@
 package io.github.mrx31415.alcova.core
 
+import android.content.Context
 import android.media.MediaCodecList
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -8,6 +9,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -17,7 +24,14 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /** What this device decodes beyond H.264 and AAC, asked of the device itself. */
 fun can(): Can {
@@ -37,7 +51,21 @@ fun source(api: Api, p: Playback): MediaSource {
 
 /** Short clips, by their addresses on the server. */
 @OptIn(UnstableApi::class)
-fun films(api: Api, paths: List<String>): List<MediaSource> { val f = ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(api.http)); return paths.map { f.createMediaSource(MediaItem.fromUri(api.at(it).toString())) } }
+fun films(api: Api, paths: List<String>): List<MediaSource> { val f = ProgressiveMediaSource.Factory(Soon.from(api)); return paths.map { f.createMediaSource(MediaItem.fromUri(api.at(it).toString())) } }
+
+/** Short clips that are probably shown next. They are kept until the app starts again, as the server may make new ones. */
+@OptIn(UnstableApi::class)
+object Soon {
+    private const val MOST = 200L * 1024 * 1024
+    @Volatile private var kept: Cache? = null
+    internal fun from(api: Api): DataSource.Factory { val http = OkHttpDataSource.Factory(api.http); val c = kept ?: return http; return CacheDataSource.Factory().setCache(c).setUpstreamDataSourceFactory(http).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR) }
+    @Synchronized private fun open(context: Context) { if (kept != null) return; val dir = File(context.cacheDir, "clips"); val list = StandaloneDatabaseProvider(context.applicationContext); SimpleCache.delete(dir, list); kept = SimpleCache(dir, LeastRecentlyUsedCacheEvictor(MOST), list) }
+    /** Two at a time, the first ones first. Stops when nobody waits for it any more. One that can't be had is asked for again when it is shown. */
+    suspend fun fetch(context: Context, api: Api, paths: List<String>) = withContext(Dispatchers.IO) {
+        open(context); val from = from(api) as? CacheDataSource.Factory ?: return@withContext; val two = Semaphore(2)
+        for (p in paths.distinct()) launch { two.withPermit { try { runInterruptible { CacheWriter(from.createDataSource(), DataSpec(Uri.parse(api.at(p).toString())), null, null).cache() } } catch (_: IOException) {} } }
+    }
+}
 
 /** ExoPlayer asks for places in a file by byte. The bytes of a stream that is made on the way aren't known, so the upper half of
  *  that number is the time instead, in milliseconds, and the lower half what was read from there. */

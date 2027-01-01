@@ -1,5 +1,9 @@
 package io.github.mrx31415.alcova.tv
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -191,7 +195,7 @@ import kotlinx.coroutines.flow.first
 }
 
 @Composable private fun Home(a: Alcova, api: Api, page: Page, open: (Card) -> Unit) {
-  val list = rememberLazyListState(); val any = !a.unfinished.isNullOrEmpty()
+  val list = rememberLazyListState(); val any = !a.unfinished.isNullOrEmpty(); val built = maxOf(built(page, "new-", 1), built(page, "row-", 1))
   // What comes in above would stay out of sight. Someone further down, or coming back to there, stays.
   LaunchedEffect(any) { if (any && listOf("new-", "row-").none { page.focus?.startsWith(it) == true }) list.scrollToItem(0) }
   LazyColumn(state = list, contentPadding = PaddingValues(top = 10.dp, bottom = Edge), verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -199,11 +203,11 @@ import kotlinx.coroutines.flow.first
     val on = a.unfinished.orEmpty()
     if (on.isNotEmpty()) item("on") { Shelf("Continue watching") { itemsIndexed(on, { _, c -> c.id }) { _, c -> SceneCard(api, c, Modifier.width(248.dp).remembered(page, "on-${c.id}"), open) } } }
     val new = a.newest
-    if (new != null) item("new") { Shelf("Added last") {
+    if (new != null && built > 1) item("new") { Shelf("Added last") {
         items(minOf(new.total ?: 5, new.query.limit), { it }) { i -> LaunchedEffect(i, new[i] != null) { a.ahead(new, i + 4..i + 9) }; SceneCard(api, new[i], Modifier.width(248.dp).remembered(page, "new-$i"), open) }
     } }
     // The row is part of the key, as a scene can be in several.
-    for (r in a.rows) item("row-${r.id}") { Shelf(r.name) {
+    for (r in a.rows.take(maxOf(0, built - 2))) item("row-${r.id}") { Shelf(r.name) {
         itemsIndexed(r.scenes, { _, c -> c.id }) { i, c -> LaunchedEffect(i) { a.ahead(i + 4..i + 9) { r.scenes.getOrNull(it) } }; SceneCard(api, c, Modifier.width(248.dp).remembered(page, "row-${r.id}-${c.id}"), open, r.why[c.id]) }
         if (r.total > r.scenes.size) item("all") { Press("All %,d".format(r.total), { a.all(r) }, Modifier.padding(top = 50.dp).remembered(page, "row-${r.id}-all")) }
     } }
@@ -216,6 +220,14 @@ import kotlinx.coroutines.flow.first
     LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), content = content)
 }
 
+/** How many of these to draw by now: one row more with every frame. All at once would hold up the screen, such as the light that moves along the menu.
+ *  Someone who comes back to one of them finds everything where it was. */
+@Composable fun built(page: Page, key: String, row: Int): Int {
+    var n by remember { mutableIntStateOf(if (page.focus?.startsWith(key) == true) Int.MAX_VALUE else row) }
+    LaunchedEffect(Unit) { while (n < 8 * row) { withFrameNanos {}; n += row }; n = Int.MAX_VALUE }
+    return n
+}
+
 /** The name of a list, with a filter and an order to choose. */
 @Composable private fun Above(name: String, count: Int?, page: Page, key: String, filters: List<String>, filter: String?, orders: List<Order>, order: Order?, by: (String?, Order?) -> Unit) = Row(Modifier.padding(horizontal = Edge, vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
     val menus = LocalMenus.current
@@ -226,11 +238,12 @@ import kotlinx.coroutines.flow.first
 }
 
 @Composable private fun People(a: Alcova, l: Paged<PersonCard>, api: Api, page: Page) = key(l) {
+    val built = built(page, "people-", 6)
     LaunchedEffect(l) { l.need(0) }
     l.problem?.let { Row(Modifier.padding(horizontal = Edge, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", { l.need(0) }) } }
     if (l.total == 0) Dim("Nobody here.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
     LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxWidth().testTag("people"), contentPadding = PaddingValues(start = Edge, end = Edge, top = 12.dp, bottom = Edge), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(l.total ?: if (l.problem == null) 12 else 0, { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i) }; val p = l[i]
+        items(minOf(built, l.total ?: if (l.problem == null) 12 else 0), { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i) }; val p = l[i]
             PictureCard(p?.name ?: "", p?.let { listOfNotNull("♥\uFE0E".takeIf { _ -> it.my.favorite }, it.my.rating?.let { r -> "★ ${outOfTen(r)}" }, many(it.scenes)).joinToString("  ") } ?: "", Modifier.remembered(page, "people-$i"), 2f / 3, { p?.let { a.person(it.id, it.name, it.picture) } }) { if (p != null) p.picture?.let { AsyncImage(api.picture(it, 480), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Initials(p.name, 40) }
         }
     }
@@ -238,10 +251,11 @@ import kotlinx.coroutines.flow.first
 fun many(scenes: Int) = if (scenes == 1) "1 scene" else "%,d scenes".format(scenes)
 
 @Composable fun Grid(a: Alcova, l: Listing, api: Api, page: Page, name: String, none: String, open: (Card) -> Unit, first: Boolean = false) = key(l) {
+    val built = built(page, "$name-", 4)
     LaunchedEffect(l) { l.need(0) }
     l.problem?.let { Row(Modifier.padding(horizontal = Edge, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text("$it.", color = Ink.bad); Press("Try again", { l.need(0) }) } }
     if (l.total == 0) Dim("$none.", Modifier.padding(horizontal = Edge, vertical = 16.dp))
     LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().testTag(name), contentPadding = PaddingValues(start = Edge, end = Edge, top = 12.dp, bottom = Edge), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        items(l.total ?: if (l.problem == null) 8 else 0, { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 12..i + 23) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i", first && i == 0), open) } }
+        items(minOf(built, l.total ?: if (l.problem == null) 8 else 0), { it }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 12..i + 23) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "$name-$i", first && i == 0), open) } }
     }
 }

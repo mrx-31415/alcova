@@ -50,7 +50,7 @@ import io.github.mrx31415.alcova.shared.round
 class Option(val label: String, /** The one in use */ val now: Boolean = false, val act: () -> Unit)
 /** A short list over the page, to choose one from. */
 class Menu(val title: String, val options: List<Option>, /** Where the focus begins */ val start: Int = options.indexOfFirst { it.now }.coerceAtLeast(0))
-class Menus { var open by mutableStateOf<Menu?>(null) }
+class Menus { var open by mutableStateOf<Menu?>(null); /** What gets the focus once the menu is gone, if not what had it before */ var then: String? = null }
 val LocalMenus = staticCompositionLocalOf { Menus() }
 
 val OK = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
@@ -60,7 +60,7 @@ val OK = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
     val m = menus.open
     var under by remember { mutableStateOf<Pair<Page, String?>?>(null) }
     // The page gets the focus back where it was. Meanwhile Android may have given it to something else on it, such as after the lock.
-    LaunchedEffect(m) { if (m != null) under = page to page.focus else under?.let { (p, was) -> under = null; p.focus = was; p.returning++ } }
+    LaunchedEffect(m) { if (m != null) { under = page to page.focus; menus.then = null } else under?.let { (p, was) -> under = null; p.focus = menus.then ?: was; menus.then = null; p.returning++ } }
     if (m == null) return
     BackHandler { menus.open = null }
     val start = m.start; val first = remember(m) { FocusRequester() }
