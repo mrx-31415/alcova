@@ -32,7 +32,7 @@ pub enum Scope { Read, Edit, Admin }
 
 /// The person asking, and how they came in.
 #[derive(Clone, Debug)]
-pub struct Who { pub id: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<i64> }
+pub struct Who { pub id: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<crate::moods::In> }
 impl Who {
     pub fn must_administer(&self) -> R<()> {
         if self.admin && self.scope == Scope::Admin { Ok(()) } else { Err(Problem::forbidden("Only an administrator can do this")) }
@@ -87,19 +87,22 @@ fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
     if let Some(token) = cookie(h) && let Some(who) = of_session(app, &token, now)? { return Ok(Some(who)); }
     if app.sign_in.load(Relaxed) { return Ok(None); }
     let who = app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; person(c, one, Scope::Admin, None) })?;
-    Ok(who.map(|w| Who { mood: in_cookie(h, MOOD).and_then(|m| m.parse().ok()), ..w }))
+    Ok(who.map(|w| Who { mood: in_cookie(h, MOOD).and_then(|m| crate::moods::In::read(&m)), ..w }))
 }
 fn of_session(app: &App, token: &str, now: i64) -> Result<Option<Who>> {
     let token = hash(token);
-    let found: Option<(i64, i64, Option<i64>)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at,mood_id FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
-    let Some((id, used, mood)) = found else { return Ok(None) };
+    let found: Option<(i64, i64, Option<i64>, Option<i64>)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at,mood_id,mood_until FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
+    let Some((id, used, mood, until)) = found else { return Ok(None) };
     if now - used > 3600 { app.db.write(|c| Ok(c.execute("UPDATE sessions SET used_at=?2,expires_at=?3 WHERE hash=?1", (&token, now, now + SESSION))?))?; }
-    Ok(app.db.read(|c| person(c, id, Scope::Admin, Some(token)))?.map(|w| Who { mood, ..w }))
+    Ok(app.db.read(|c| person(c, id, Scope::Admin, Some(token)))?.map(|w| Who { mood: crate::moods::In::new(mood, until), ..w }))
 }
 fn cookie(h: &HeaderMap) -> Option<String> { in_cookie(h, COOKIE) }
 /// The mood of a browser while sign-in is off, as it has no session then.
 const MOOD: &str = "alcova_mood";
-pub fn mood_cookie(id: Option<i64>, secure: bool) -> String { format!("{MOOD}={}; HttpOnly; SameSite=Lax; Path=/; Max-Age={}{}", id.unwrap_or_default(), if id.is_some() { SESSION } else { 0 }, if secure { "; Secure" } else { "" }) }
+pub fn mood_cookie(mood: Option<crate::moods::In>, secure: bool) -> String {
+    let (value, age) = mood.map_or((String::new(), 0), |m| (m.write(), m.until.map_or(SESSION, |u| u - db::now())));
+    format!("{MOOD}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={age}{}", if secure { "; Secure" } else { "" })
+}
 fn in_cookie(h: &HeaderMap, name: &str) -> Option<String> {
     h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('=').map(Into::into))
 }
@@ -143,7 +146,9 @@ pub async fn gate(State(app): State<Arc<App>>, req: Request, next: Next) -> Resp
 /// Lists follow the mood the device is in. One thing that was asked for is shown anyway if it doesn't fit, and the answer says so.
 async fn in_mood(app: Arc<App>, mut who: Who, path: String, mut req: Request, next: Next) -> Response {
     use crate::moods::{self, Reach};
-    let reach = if who.mood.is_some() { moods::reach(req.method(), &path["/api/v1/".len()..]) } else { Reach::Whole };
+    // A page that makes moods has to find what the current one leaves out. That is fine, as a mood is a choice and not a lock.
+    let without = req.headers().get(moods::HEADER).is_some_and(|v| v == "none");
+    let reach = if who.mood.is_some() && !without { moods::reach(req.method(), &path["/api/v1/".len()..]) } else { Reach::Whole };
     let whole = who.viewer.clone();
     #[cfg(test)]
     { let only = app.only.lock().unwrap().clone(); if let Some(f) = only { who.viewer.within = Some(moods::within(&app, &who.viewer, &f, true).unwrap()); } }
@@ -159,7 +164,7 @@ async fn in_mood(app: Arc<App>, mut who: Who, path: String, mut req: Request, ne
     let first = crate::timing::for_person(next.clone().run(req)).await;
     if first.status() != StatusCode::NOT_FOUND { return first }
     let mut r = crate::timing::for_person(next.run(again)).await;
-    if r.status() != StatusCode::NOT_FOUND { r.headers_mut().insert(moods::OUTSIDE, header::HeaderValue::from_static("outside")); }
+    if r.status() != StatusCode::NOT_FOUND { r.headers_mut().insert(moods::HEADER, header::HeaderValue::from_static("outside")); }
     r
 }
 

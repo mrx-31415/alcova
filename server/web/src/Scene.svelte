@@ -11,7 +11,7 @@
   import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
-  import { api, only, poster, type Schemas } from './lib/api'
+  import { api, only, outside, poster, type Schemas } from './lib/api'
   import { keep } from './lib/saving.svelte'
   import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
@@ -31,6 +31,8 @@
   import ExampleEditor from './ExampleEditor.svelte'
   import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
+  import Empty from './Empty.svelte'
+  import { moods } from './lib/moods.svelte'
   import Photo from './Photo.svelte'
   import PlayOn from './PlayOn.svelte'
   import type { Row } from './lib/acts'
@@ -39,17 +41,23 @@
   import SceneCard from './SceneCard.svelte'
   let { id }: { id: number } = $props()
   type S = Schemas['Scene']
+  /** Asked for, but not in the mood this device is in: shown when they say so */ let outsider = $state<S | null>(null)
   let s = $state<S | null>(null), problem = $state(''), rest = $state<Schemas['Card'][]>([]), now = $state(-1), long = $state(false), view = $state.raw<Player | null>(null)
   let ended = $state<Schemas['In'] | null>(null)
   let sheet = $state<{ w: number; h: number } | null>(null)
   const back = () => (history.length > 1 ? history.back() : (location.hash = '#/scenes'))
   
   $effect(() => { load(id) })
+  let anyway = 0
+  // Another mood, or none, can have it after all.
+  let turned = moods.turn
+  $effect(() => { const t = moods.turn; untrack(() => { if (t === turned) return; turned = t; if (outsider) void load(id) }) })
   async function load(i: number) {
-    s = null; rest = []; problem = ''; sheet = null; intro = null; finding = null; kept = null
+    s = null; outsider = null; rest = []; problem = ''; sheet = null; intro = null; finding = null; kept = null
     try {
       const x = await ask<S>('/scenes/' + i)
       if (i !== id) return
+      if (outside.has(x) && anyway !== i) { outsider = x; return }
       s = x
       // The page doesn't wait for the sheet of small pictures: the player gets it when it is here.
       if (x.sprites) new Promise<{ w: number; h: number } | null>(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth / 9, h: im.naturalHeight / 9 }); im.onerror = () => ok(null); im.src = x.sprites! })
@@ -180,6 +188,7 @@
 </script>
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding && !document.querySelector('dialog[open]')) back() }} />
 {#if problem}<p class="end">Couldn't load this page: {problem}</p>
+{:else if outsider}<Empty text="Not in this mood"><button class="do" onclick={() => { anyway = id; void load(id) }}>Show anyway</button><button class="do" onclick={back}>Go back</button></Empty>
 {:else if s}
   {#key s.id}
   <Wash hash={s.cover} />

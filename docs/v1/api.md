@@ -124,12 +124,14 @@ A mood is a filter with a name that applies to everything that is listed, instea
 | | |
 |---|---|
 | `GET`, `POST /me/moods`, `PATCH`, `DELETE /me/moods/{id}` | My moods: `name`, `filter` as for `/scenes/query`, and how many `scenes` fit. `current` is the one this device is in |
-| `PUT /me/mood` | Put this device in one with `id`, or in none with `null`. It goes with the sign-in, or with a cookie while sign-in is off. A key belongs to no device, so it has no mood |
+| `POST /me/moods/count` | How many scenes a `filter` would leave as a mood, before it is saved |
+| `PUT /me/mood` | Put this device in one with `id`, or in none with `null`. `until` (Unix seconds) ends it by itself, as the web app does the next morning. It goes with the sign-in, or with a cookie while sign-in is off. A key belongs to no device, so it has no mood |
 
 - **Lists follow it:** scenes, moments, performers, studios, tags, their counts, the filter lists, search, what to go on
   with, suggestions, and what plugins ask for someone. A tag or performer without a scene left isn't there either.
 - **One thing** that is asked for by its number is shown anyway. If it isn't in the mood, the answer has the header
-  `alcova-mood: outside`.
+  `alcova-mood: outside`. A question with the header `alcova-mood: none` is answered as if no mood was on, which a page
+  that makes moods needs.
 - **Looking after the library** ignores it: duplicates, merging, scans, Stash, jobs and the like, and everything that
   changes something. A tag would look unused there and be deleted. `WHOLE` in `moods.rs` names them; a new list
   follows the mood unless it is added there.
