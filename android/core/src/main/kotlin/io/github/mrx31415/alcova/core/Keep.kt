@@ -13,7 +13,7 @@ class Keep(context: Context) {
     val token: String? get() = p.getString("token", null)
     /** It was in before, so the next start needn't wait for the server's answer. */
     var entered: Boolean get() = p.getBoolean("entered", false); set(v) { p.edit().putBoolean("entered", v).apply() }
-    fun server(u: HttpUrl?) { val (t, l) = theme to light; val look = lookForNew; folder.deleteRecursively(); p.edit().clear().putString("theme", t).putBoolean("light", l).putBoolean("look", look).apply { if (u != null) putString("server", u.toString()) }.apply() }
+    fun server(u: HttpUrl?) { val (t, l) = theme to light; val look = lookForNew; val holds = Held.entries.associateWith { p.getString("hold-${it.name}", null) }; folder.deleteRecursively(); p.edit().clear().putString("theme", t).putBoolean("light", l).putBoolean("look", look).apply { for ((h, v) in holds) putString("hold-${h.name}", v); if (u != null) putString("server", u.toString()) }.apply() }
     fun token(t: String?) { if (t == null) { folder.deleteRecursively(); entered = false; mood = null }; p.edit().apply { if (t == null) remove("token") else putString("token", t) }.apply() }
 
     /** The mood this device is in, as the server wants to be told while signing in is off. */
@@ -24,6 +24,10 @@ class Keep(context: Context) {
     /** How this device looks. It stays when the server changes. */
     var theme: String? get() = p.getString("theme", null); set(v) { p.edit().putString("theme", v).apply() }
     var light: Boolean get() = p.getBoolean("light", false); set(v) { p.edit().putBoolean("light", v).apply() }
+
+    /** What the buttons of the remote do when held during a video. It stays too. */
+    fun hold(h: Held) = Hold.entries.firstOrNull { it.name == p.getString("hold-${h.name}", null) } ?: h.usual
+    fun hold(h: Held, does: Hold) { p.edit().putString("hold-${h.name}", does.name).apply() }
 
     /** Whether the app asks once a day if there is a newer one. */
     var lookForNew: Boolean get() = p.getBoolean("look", true); set(v) { p.edit().putBoolean("look", v).apply() }

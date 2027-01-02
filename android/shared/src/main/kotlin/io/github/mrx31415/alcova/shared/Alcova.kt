@@ -25,6 +25,8 @@ import io.github.mrx31415.alcova.core.Agree
 import io.github.mrx31415.alcova.core.Api
 import io.github.mrx31415.alcova.core.Card
 import io.github.mrx31415.alcova.core.Hits
+import io.github.mrx31415.alcova.core.Held
+import io.github.mrx31415.alcova.core.Hold
 import io.github.mrx31415.alcova.core.Keep
 import io.github.mrx31415.alcova.core.Listing
 import io.github.mrx31415.alcova.core.Lock
@@ -403,6 +405,10 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(Theme.of(keep.theme)); private set
     var light by mutableStateOf(keep.light); private set
     fun wear(t: Theme = theme, l: Boolean = light) { theme = t; light = l; keep.theme = t.id; keep.light = l; Ink.wear(t, l) }
+
+    /** What holding a button of the remote does during a video. */
+    var holds by mutableStateOf(Held.entries.associateWith(keep::hold)); private set
+    fun hold(h: Held, does: Hold) { keep.hold(h, does); holds = holds + (h to does) }
 
     val update = Update(app as AlcovaApp, keep, viewModelScope)
 

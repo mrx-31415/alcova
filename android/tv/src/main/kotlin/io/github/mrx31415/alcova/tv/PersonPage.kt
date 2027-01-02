@@ -43,13 +43,14 @@ import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Round
 import io.github.mrx31415.alcova.shared.Tight
 import io.github.mrx31415.alcova.shared.heading
+import io.github.mrx31415.alcova.shared.rememberSparks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** One performer: who they are, and their scenes. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun PersonPage(a: Alcova, api: Api, page: Page.Person) {
-    val p = page.known; val l = page.list; val menus = LocalMenus.current; val scope = rememberCoroutineScope()
+    val p = page.known; val l = page.list; val menus = LocalMenus.current; val scope = rememberCoroutineScope(); val liked = rememberSparks(api, performer = page.id)
     var problem by remember { mutableStateOf<String?>(null) }; var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(tries) { try { page.known = api.get("/performers/${page.id}"); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) } }
     /** Shows at once. If the server doesn't get it, it is as it was. */
@@ -66,19 +67,22 @@ import kotlinx.coroutines.launch
                 p?.disambiguation?.let { Dim(it, lines = 1) }
                 p?.also?.ifEmpty { null }?.let { Dim("Also $it", lines = 1) }
                 Text((p?.quick.orEmpty() + many(p?.scenes ?: l.total ?: 0)).joinToString("  ·  "), fontSize = 16.sp, maxLines = 1)
-                Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Press(if (p?.my?.favorite == true) "♥\uFE0E  Favourite" else "♡\uFE0E  Favourite", { p?.let { mine(it.my.copy(favorite = !it.my.favorite)) { api.like("performer", it.id, !it.my.favorite) } } }, Modifier.remembered(page, "like", true), strong = p?.my?.favorite == true)
                     Press(p?.my?.rating?.let { "★  ${outOfTen(it)}" } ?: "☆  Rate", { p?.let { x ->
                         fun rate(r: Int?) = mine(x.my.copy(rating = r)) { api.rate("performer", x.id, r) }
                         val now = x.my.rating; val half = now?.let { (it + 2) / 5 * 5 }
                         menus.open = ((100 downTo 10 step 5).map { r -> Option(outOfTen(r), r == half) { rate(r) } } + if (now != null) listOf(Option("Take the rating away") { rate(null) }) else emptyList()).let { all -> Menu("Your rating of ${x.name}", all, all.indexOfFirst { it.now }.takeIf { it >= 0 } ?: 6) }
                     } }, Modifier.remembered(page, "rate"))
+                    SparkPress(liked, p?.my?.sparks ?: 0, page)
                 }
+                liked.problem?.let { Text("$it.", color = Ink.bad) }
                 problem?.let { Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("$it.", color = Ink.bad); if (p == null) Press("Try again", { tries++ }, Modifier.remembered(page, "again")) } }
                 p?.facts?.ifEmpty { null }?.let { all -> FlowRow(horizontalArrangement = Arrangement.spacedBy(26.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxLines = 2) { for ((k, v) in all) Column { Dim(k); Text(v, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 1) } } }
                 p?.details?.let { Dim(it, lines = 3) }
             }
         } }
+        if (liked.places.isNotEmpty()) item("sparks", { GridItemSpan(maxLineSpan) }) { Column { Heading("Sparks"); SparkRow(a, api, page, liked.places, edge = 4.dp) } }
         item("scenes", { GridItemSpan(maxLineSpan) }) { l.problem.let { why -> if (why == null) Heading("Scenes") else Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Text("$why.", color = Ink.bad); Press("Try again", { l.need(0) }, Modifier.remembered(page, "more")) } } }
         items(l.total ?: if (l.problem == null) 4 else 0, { "s$it" }) { i -> LaunchedEffect(i, l[i] != null) { l.need(i); a.ahead(l, i + 8..i + 15) }; Box { SceneCard(api, l[i], Modifier.remembered(page, "s-$i"), { a.go(Page.Scene(it.asScene())) }) } }
     }

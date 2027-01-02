@@ -68,6 +68,8 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
     }
     suspend inline fun <reified B, reified T> put(path: String, body: B): T = read(ask("PUT", path, json.encodeToString(body)))
     suspend fun delete(path: String) { ask("DELETE", path, null) }
+    /** Changes something, where the answer says nothing. */
+    suspend inline fun <reified B> change(path: String, body: B) { ask("PUT", path, json.encodeToString(body)) }
     /** Stars and hearts. `kind` is scene or performer. Null takes the rating away. */
     suspend fun rate(kind: String, id: Long, rating: Int?) { val at = "/me/ratings/$kind/$id"; if (rating == null) delete(at) else ask("PUT", at, json.encodeToString(Rated(rating))) }
     suspend fun like(kind: String, id: Long, on: Boolean) { ask(if (on) "PUT" else "DELETE", "/me/favorites/$kind/$id", null) }

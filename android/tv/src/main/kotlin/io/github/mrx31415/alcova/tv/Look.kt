@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
@@ -105,11 +106,11 @@ val Edge = 48.dp
     return focusRequester(me).onFocusChanged { if (it.isFocused) { if (page?.wanted == null) page?.focus = key; page?.held = true } }
 }
 
-@Composable fun Press(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, strong: Boolean = false) = Surface(
+@Composable fun Press(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, strong: Boolean = false, icon: List<Stroked>? = null) = Surface(
     onClick = onClick, modifier = modifier, shape = ClickableSurfaceDefaults.shape(round(12)), scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     colors = ClickableSurfaceDefaults.colors(containerColor = if (strong) Ink.up else Ink.panel, contentColor = Ink.text, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on),
     border = ClickableSurfaceDefaults.border(border = Border(BorderStroke(1.dp, Ink.line), shape = round(12)), focusedBorder = Border.None),
-) { Text(label, Modifier.padding(horizontal = 18.dp, vertical = 9.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+) { Row(Modifier.padding(horizontal = 18.dp, vertical = 9.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { icon?.let { Drawn(it, Modifier.size(18.dp)) }; Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) } }
 
 /** What a card has around it once it has the focus. */
 @Composable private fun around() = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Ink.accent), inset = 0.dp, shape = Round))

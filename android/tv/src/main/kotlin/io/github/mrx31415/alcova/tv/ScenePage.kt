@@ -63,6 +63,7 @@ import io.github.mrx31415.alcova.shared.Page
 import io.github.mrx31415.alcova.shared.Strip
 import io.github.mrx31415.alcova.shared.Tight
 import io.github.mrx31415.alcova.shared.heading
+import io.github.mrx31415.alcova.shared.rememberSparks
 import io.github.mrx31415.alcova.shared.rememberTracks
 import io.github.mrx31415.alcova.shared.round
 import io.github.mrx31415.alcova.shared.small
@@ -74,7 +75,7 @@ import kotlinx.coroutines.CancellationException
     var tries by remember { mutableStateOf(0) }
     LaunchedEffect(tries) { try { s = api.get("/scenes/${page.scene.id}"); page.scene = s; whole = true; problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) } }
     val x = s
-    val tracks = rememberTracks(a, api, x.id, false)
+    val tracks = rememberTracks(a, api, x.id, false); val liked = rememberSparks(api, scene = x.id)
     BoxWithConstraints(Modifier.fillMaxSize()) { val high = maxHeight
         // It fades into the painting, whatever that is there.
         if (x.cover != null) {
@@ -105,9 +106,11 @@ import kotlinx.coroutines.CancellationException
                         if (on <= 0 && page.focus == "start") page.focus = "play"
                         if (on > 0) { Press("Continue at ${time(on)}", { a.go(Page.Play(x.id, on)) }, Modifier.remembered(page, "play", true), strong = true); Press("From the start", { a.go(Page.Play(x.id, 0.0)) }, Modifier.remembered(page, "start")) }
                         else Press("Play", { a.go(Page.Play(x.id, 0.0)) }, Modifier.remembered(page, "play", true), strong = true)
+                        SparkPress(liked, x.my.sparks, page)
                         a.seeker?.let { Press(it.name, { a.go(Page.Seen(x)) }, Modifier.remembered(page, "seen")) }
                     }
                 }
+                liked.problem?.let { Text("$it.", color = Ink.bad) }
                 problem?.let { Text("$it.", color = Ink.bad); Press("Try again", { tries++ }, Modifier.remembered(page, "again", true)) }
             }
             if (!x.missing && x.moments.isNotEmpty()) {
@@ -115,10 +118,11 @@ import kotlinx.coroutines.CancellationException
                 Row(Modifier.padding(start = Edge, top = 14.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Heading("Moments"); holding(a.me, "moment")?.let { Dim(it) } }
                 LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     itemsIndexed(x.moments, { _, m -> m.id }) { _, m ->
-                        PictureCard(m.title, time(m.seconds), Modifier.width(180.dp).remembered(page, "moment-${m.id}"), 16f / 9, { a.go(Page.Play(x.id, m.seconds)) }, offered(a, "moment", m.title) { SceneTime.of(x.id, m.seconds, m.end) }?.let { o -> { menus.open = o } }) { MomentPicture(api, m.id, x.sprites, (m.seconds / (x.duration ?: 1.0)).toFloat()) }
+                        PlaceCard(a, api, page, "moment-${m.id}", m.title, time(m.seconds), 180.dp, m.picture, m.clip, { a.go(Page.Play(x.id, m.seconds)) }, offered(a, "moment", m.title) { SceneTime.of(x.id, m.seconds, m.end) }?.let { o -> { menus.open = o } }, x.sprites, (m.seconds / (x.duration ?: 1.0)).toFloat())
                     }
                 }
             }
+            if (!x.missing && liked.places.isNotEmpty()) { Heading("Sparks", Modifier.padding(start = Edge, top = 14.dp)); SparkRow(a, api, page, liked.places, x.cast, x.sprites, x.duration) }
         }
     }
 }
