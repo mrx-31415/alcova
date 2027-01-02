@@ -118,6 +118,25 @@ A query is a tree, and also what a saved filter stores:
 | `GET /me/history`, `GET /me/continue` | What I watched, and what I can resume |
 | `/me/filters` | Personal filters by page (Moments uses `markers`). POST with `create_only: true` to avoid replacing a name, or with `id` to update one. Omit the query with an ID to change only the name. Without either, the same name is replaced. Optional `editor` keeps the editable choices alongside the query. DELETE `/me/filters/{id}` removes one. |
 
+### Moods
+A mood is a filter with a name that applies to everything that is listed, instead of to one page.
+
+| | |
+|---|---|
+| `GET`, `POST /me/moods`, `PATCH`, `DELETE /me/moods/{id}` | My moods: `name`, `filter` as for `/scenes/query`, and how many `scenes` fit. `current` is the one this device is in |
+| `PUT /me/mood` | Put this device in one with `id`, or in none with `null`. It goes with the sign-in, or with a cookie while sign-in is off. A key belongs to no device, so it has no mood |
+
+- **Lists follow it:** scenes, moments, performers, studios, tags, their counts, the filter lists, search, what to go on
+  with, suggestions, and what plugins ask for someone. A tag or performer without a scene left isn't there either.
+- **One thing** that is asked for by its number is shown anyway. If it isn't in the mood, the answer has the header
+  `alcova-mood: outside`.
+- **Looking after the library** ignores it: duplicates, merging, scans, Stash, jobs and the like, and everything that
+  changes something. A tag would look unused there and be deleted. `WHOLE` in `moods.rs` names them; a new list
+  follows the mood unless it is added there.
+- **Tags mean more in a mood.** Below a `not`, `tags` is any trace of one: on the scene, on a moment, on a performer in it,
+  or found by a plugin while nobody answered (not with `guesses: false`). Elsewhere it is on the scene or a moment for
+  sure. So a guess can hide a scene, but never let one in.
+
 ## Playing
 | | |
 |---|---|
@@ -265,5 +284,6 @@ Its answers to one person only contain what that person may see.
 ## Tests that guard this
 - Two people and a private library: walk **every** endpoint as the other person and look for anything from it,
   including counts, suggestions, events, pictures and errors. New endpoints fail the test until they're in it.
+- The same walk as someone who may see every library but is limited to some scenes, which is how a mood leaves things out.
 - The in-memory index against SQLite with random filters, as now, for two people with different access.
 - The generated description compared with the last release, so nothing disappears by accident.

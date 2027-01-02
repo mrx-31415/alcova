@@ -18,7 +18,7 @@ fn the_helper() {
 }
 pub fn ffmpeg(args: &[&str]) { assert!(std::process::Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).stdin(std::process::Stdio::null()).status().unwrap().success(), "{args:?}"); }
 
-const PIC: [&str; 2] = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"];
+pub(crate) const PIC: [&str; 2] = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"];
 
 /// Two libraries, the second only for person 1. Everything that is only in there is called "hidden".
 pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
@@ -83,7 +83,7 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
 
 /// What a filter means, written as SQL. Slower and simpler than the index, and made without looking at it.
 /// For moments (`m`), tags are the moment's own and everything else is its scene's.
-fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> String {
+pub(crate) fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> String {
     let mut arg = |x: Sql| { args.push(x); format!("?{}", args.len()) };
     if let Some(l) = v["all"].as_array() { return format!("(1{})", l.iter().map(|x| format!(" AND {}", sql(x, person, m, args))).collect::<String>()); }
     if let Some(l) = v["any"].as_array() { return format!("(0{})", l.iter().map(|x| format!(" OR {}", sql(x, person, m, args))).collect::<String>()); }
@@ -163,7 +163,7 @@ fn choice(f: &str) -> String {
     let own = format!("nullif(lower(trim(coalesce(f.{f},''))),'')");
     if f == "audio_codec" { format!("coalesce({own},iif({},'none',NULL))", choice("video_codec") + " IS NOT NULL") } else { own }
 }
-fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
+pub(crate) fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
     if depth < 3 && r.random_bool(0.45) {
         let parts: Vec<Value> = (0..r.random_range(0..4)).map(|_| filter(r, depth + 1, m)).collect();
         return match r.random_range(0..3) { 0 => json!({"all": parts}), 1 => json!({"any": parts}), _ => json!({"not": filter(r, depth + 1, m)}) };
@@ -206,7 +206,7 @@ fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
 }
 
 /// The made-up library with values missing here and there, and some that nearly fit: other spelling, a folder with a similar name.
-fn uneven(dir: &std::path::Path) -> Arc<App> {
+pub(crate) fn uneven(dir: &std::path::Path) -> Arc<App> {
     let a = library(dir, 300);
     a.db.write(|c| Ok(c.execute_batch("UPDATE files SET video_codec=CASE id%6 WHEN 0 THEN 'HEVC' WHEN 1 THEN 'hevc ' WHEN 2 THEN NULL WHEN 3 THEN '' WHEN 4 THEN 'av1' ELSE 'h264' END,
         audio_codec=CASE id%4 WHEN 0 THEN NULL WHEN 1 THEN ' ' WHEN 2 THEN 'AAC' ELSE 'opus' END,container=iif(id%3,'mp4',NULL),width=nullif(id%60,7),frame_rate=nullif(id%50,3)+0.5*(id%2),bit_rate=nullif(id%40,5);
@@ -236,7 +236,7 @@ fn the_index_agrees_with_sql_for_two_people() {
     let (mut some, mut performers) = (0, 0);
     for round in 0..2000 {
         let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false };
+        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false, within: None };
         if round % 25 == 5 {
             // Scenes that change and new ones, read again in place.
             let s = r.random_range(1..300);
@@ -308,7 +308,7 @@ async fn moments_and_pages_agree_with_sql_for_two_people() {
     let mut some = 0;
     for round in 0..1000 {
         let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false };
+        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false, within: None };
         let f = filter(r, 0, true);
         a.db.read(|c| {
             let mut args = vec![];
@@ -350,7 +350,7 @@ fn how_long_filters_take() {
         INSERT INTO history(person_id,scene_id,what,at) SELECT person_id,scene_id+k,what,at FROM history,n WHERE scene_id<=300;
         INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT scene_id+k,seconds,end_seconds,title,tag_id,created_at FROM markers,n WHERE scene_id<=300")?)).unwrap();
     a.index.load(&a.db).unwrap();
-    let who = Viewer { person: 2, libraries: Some(vec![1]), edits: false };
+    let who = Viewer { person: 2, libraries: Some(vec![1]), edits: false, within: None };
     let is = |field: &str, op: &str, value: Value| json!({"field": field, "op": op, "value": value});
     let mut slow = json!([]); for i in 0..12 { slow.as_array_mut().unwrap().push(json!({"any": [is("duration", "gt", json!(i * 7)), {"not": is("tags", "any", json!([i + 1]))}, {"performer": {"age": [20 + i, null]}}]})); }
     println!("{:<34}{:>8}{:>10}{:>10}  (ms)", "", "found", "median", "slowest");
@@ -376,7 +376,7 @@ fn ages_and_orders() {
     assert_eq!((age("1990-05-10", "2020-05-09"), age("1990-05-10", "2020-05-10"), age("1990", "2020-02"), age("", "2020")), (Some(29.0), Some(30.0), Some(30.0), None));
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
-    let who = Viewer { person: 1, libraries: None, edits: false };
+    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
     a.db.read(|c| {
         for (sort, col) in [("date", "s.date"), ("my.rating", "(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id=1)"), ("title", "lower(coalesce(s.title,f.name))")] {
             for desc in [false, true] {
@@ -394,7 +394,7 @@ fn ages_and_orders() {
 fn stash_conditions_become_the_same_question() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
-    let who = Viewer { person: 1, libraries: None, edits: false };
+    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
     let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
     let none = |f: &str| json!({"field": f, "op": "is_null"});
     let not = |v: Value| json!({"not": v});
@@ -452,7 +452,7 @@ fn text_services_ages_and_what_is_missing() {
         INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,iif(id%2,'https://one.example','https://two.example'),'x'||id FROM scenes WHERE id%3=0;").unwrap();
     drop(c);
     let a = App::open(t.path(), serve::Config::default(), false).unwrap();
-    let who = Viewer { person: 1, libraries: None, edits: false };
+    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
     let year = "CAST(substr(s.date,1,4) AS INT)-CAST(substr(p.birthdate,1,4) AS INT)-(substr(iif(length(s.date)=4,s.date||'-01-01',s.date),6)<substr(p.birthdate,6))";
     let aged = |w: &str| format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id AND {year} {w})");
     let table = [
@@ -519,7 +519,7 @@ impl Client<'_> {
 }
 
 /// One call for every operation in the description. `S` becomes a scene, `P` a picture, `X` the number of something.
-const CALLS: &[(&str, &str, &str, &str)] = &[
+pub(crate) const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/tags/{id}/look-up", "/tags/X/look-up", "{}"),
     ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
     ("post", "/sessions/app", "", r#"{"name":"x","password":"y","device":"TV"}"#), ("post", "/pairings", "", r#"{"device":"TV"}"#), ("post", "/pairings/claim", "", r#"{"secret":"none"}"#), ("get", "/pairings/{code}", "/pairings/none", ""), ("post", "/pairings/{code}/confirm", "/pairings/none/confirm", ""),
@@ -528,6 +528,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/me/picks", "", ""), ("get", "/me/ladder/record", "/me/ladder/record?kind=tag&id=X", ""), ("post", "/me/picks", "", r#"{"request":"a","kind":"tag","left":X,"right":2,"says":"left"}"#), ("delete", "/me/picks", "/me/picks?kind=studio", ""), ("delete", "/me/picks/{id}", "/me/picks/999", ""), ("get", "/me/pairs", "/me/pairs?kind=tag", ""), ("post", "/me/pairs/from", "", r#"{"kind":"tag"}"#), ("post", "/me/pairs/show", "", r#"{"kind":"tag","pairs":[[X,2]]}"#), ("post", "/me/pairs/skip", "", r#"{"kind":"tag","left":X,"right":2}"#), ("get", "/me/ladder", "/me/ladder?kind=tag", ""), ("get", "/me/ladder/ratings", "/me/ladder/ratings?kind=tag", ""), ("post", "/me/ladder/ratings", "", r#"{"kind":"tag","changes":[{"id":X,"now":null,"rating":50}]}"#), ("delete", "/me/ladder/ratings", "/me/ladder/ratings?kind=tag", ""), ("put", "/me/ladder/follow", "", r#"{"kind":"tag","on":true}"#),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
+    ("get", "/me/moods", "", ""), ("post", "/me/moods", "", r#"{"name":"m","filter":{"field":"organized","op":"eq","value":true}}"#), ("patch", "/me/moods/{id}", "/me/moods/999", "{}"), ("delete", "/me/moods/{id}", "/me/moods/999", ""), ("put", "/me/mood", "", r#"{"id":null}"#),
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/scenes/filter-lists", "", r#"{"lists":[{"list":"tags","limit":7}]}"#), ("post", "/moments/filter-lists", "", r#"{"lists":[{"list":"folder","limit":7}]}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
@@ -573,7 +574,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/work/{lease}/progress", "/work/none/progress", r#"{"done":0.5}"#), ("post", "/work/{lease}/result", "/work/none/result", "{}"),
     ("post", "/work/{lease}/error", "/work/none/error", r#"{"message":"x"}"#),
 ];
-fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
+pub(crate) fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
     let fill = |s: &str| s.replace('S', &scene.to_string()).replace('P', PIC[(scene % 5 == 0) as usize]).replace('X', if scene % 5 == 0 { "11" } else { "1" }).replace('M', &(scene * 10).to_string());
     (fill(if c.2.is_empty() { c.1 } else { c.2 }), (!c.3.is_empty()).then(|| serde_json::from_str(&fill(c.3)).unwrap()))
 }

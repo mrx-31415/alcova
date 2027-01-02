@@ -55,7 +55,7 @@ async fn next(State(a): S, who: Who, Query(q): Query<Ask>) -> R<Json<PairsNext>>
         // Several plugins may have the same pair.
         let mut had = HashSet::new();
         all.retain(|(l, r, _)| had.insert((*l.min(r), *l.max(r))));
-        if who.viewer.libraries.is_some() {
+        if !who.viewer.sees_all() {
             let ids: HashSet<i64> = all.iter().flat_map(|p| [p.0, p.1]).collect();
             let known = a.index.known(c, &who.viewer, q.kind.names(), &ids);
             all.retain(|p| known.contains(&p.0) && known.contains(&p.1) && p.2.is_none_or(|s| a.index.can_see(&who.viewer, s)));

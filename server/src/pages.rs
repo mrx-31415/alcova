@@ -199,7 +199,7 @@ impl Names {
         }
         let mut names = HashMap::new();
         for (kind, mut ids) in want {
-            if who.libraries.is_some() { ids = a.index.known(c, who, kind.plural(), &ids); }
+            if !who.sees_all() { ids = a.index.known(c, who, kind.plural(), &ids); }
             let mut q = c.prepare_cached(match kind { Kind::Performer => "SELECT name FROM performers WHERE id=?1", Kind::Studio => "SELECT name FROM studios WHERE id=?1", Kind::Tag => "SELECT name FROM tags WHERE id=?1" })?;
             for id in ids { if let Some(n) = q.query_row([id], |r| r.get(0)).optional()? { names.insert((kind, id), n); } }
         }

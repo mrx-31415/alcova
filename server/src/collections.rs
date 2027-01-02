@@ -332,7 +332,7 @@ pub(crate) fn did(c: &Connection, run: i64) -> Result<Vec<Did>> {
 pub(crate) fn list_of(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
 /// Whether someone sees every scene a run moved in or out of collections, and every collection it changed: only then it is theirs to look at or undo.
 pub(crate) fn theirs(a: &App, c: &Connection, who: &Who, did: &[Did]) -> Result<bool> {
-    if who.viewer.libraries.is_none() { return Ok(true); }
+    if who.viewer.sees_all() { return Ok(true); }
     for d in did {
         let (b, f) = (list_of(if d.field == "gone" { &d.before["scenes"] } else { &d.before }), list_of(&d.after));
         // Those it only left where they were don't matter.

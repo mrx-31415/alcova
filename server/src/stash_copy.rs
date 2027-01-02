@@ -325,7 +325,7 @@ pub(crate) fn read(a: &Arc<App>, job: i64, saved: &Saved, dir: &Path, sync: bool
 fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let saved: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
     ensure!(a.db.read(|c| copied(c, &saved.id))?.is_none(), "Stash is copied already. Undo that copy under Changes to copy it again.");
-    let viewer = Viewer { person: o.who, libraries: o.libraries.clone(), edits: false };
+    let viewer = Viewer { person: o.who, libraries: o.libraries.clone(), edits: false, within: None };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let _archive = a.folders.hold(crate::folders::Kind::Archive)?;
     let staged = match take_ahead(a, &saved)? {

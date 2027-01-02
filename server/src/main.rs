@@ -40,6 +40,8 @@ mod measure;
 mod media;
 mod merge;
 mod moments;
+mod moods;
+#[cfg(test)] mod mood_tests;
 mod news;
 mod phash;
 mod pictures;

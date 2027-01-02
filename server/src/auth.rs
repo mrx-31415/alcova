@@ -32,7 +32,7 @@ pub enum Scope { Read, Edit, Admin }
 
 /// The person asking, and how they came in.
 #[derive(Clone, Debug)]
-pub struct Who { pub id: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>> }
+pub struct Who { pub id: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<i64> }
 impl Who {
     pub fn must_administer(&self) -> R<()> {
         if self.admin && self.scope == Scope::Admin { Ok(()) } else { Err(Problem::forbidden("Only an administrator can do this")) }
@@ -69,7 +69,7 @@ pub(crate) fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<
     // Administrators too: a library that isn't for them stays out of sight until they are added to it.
     let seen: Vec<i64> = c.prepare_cached("SELECT id FROM libraries l WHERE everyone OR EXISTS(SELECT 1 FROM library_people WHERE library_id=l.id AND person_id=?1)")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let all: i64 = c.prepare_cached("SELECT count(*) FROM libraries")?.query_row([], |r| r.get(0))?;
-    Ok(Some(Who { id, admin, can_edit, viewer: Viewer { person: id, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit }, scope, session }))
+    Ok(Some(Who { id, admin, can_edit, viewer: Viewer { person: id, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit, within: None }, scope, session, mood: None }))
 }
 
 fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
@@ -86,17 +86,22 @@ fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
     }
     if let Some(token) = cookie(h) && let Some(who) = of_session(app, &token, now)? { return Ok(Some(who)); }
     if app.sign_in.load(Relaxed) { return Ok(None); }
-    app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; person(c, one, Scope::Admin, None) })
+    let who = app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; person(c, one, Scope::Admin, None) })?;
+    Ok(who.map(|w| Who { mood: in_cookie(h, MOOD).and_then(|m| m.parse().ok()), ..w }))
 }
 fn of_session(app: &App, token: &str, now: i64) -> Result<Option<Who>> {
     let token = hash(token);
-    let found: Option<(i64, i64)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
-    let Some((id, used)) = found else { return Ok(None) };
+    let found: Option<(i64, i64, Option<i64>)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at,mood_id FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
+    let Some((id, used, mood)) = found else { return Ok(None) };
     if now - used > 3600 { app.db.write(|c| Ok(c.execute("UPDATE sessions SET used_at=?2,expires_at=?3 WHERE hash=?1", (&token, now, now + SESSION))?))?; }
-    app.db.read(|c| person(c, id, Scope::Admin, Some(token)))
+    Ok(app.db.read(|c| person(c, id, Scope::Admin, Some(token)))?.map(|w| Who { mood, ..w }))
 }
-fn cookie(h: &HeaderMap) -> Option<String> {
-    h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('=').map(Into::into))
+fn cookie(h: &HeaderMap) -> Option<String> { in_cookie(h, COOKIE) }
+/// The mood of a browser while sign-in is off, as it has no session then.
+const MOOD: &str = "alcova_mood";
+pub fn mood_cookie(id: Option<i64>, secure: bool) -> String { format!("{MOOD}={}; HttpOnly; SameSite=Lax; Path=/; Max-Age={}{}", id.unwrap_or_default(), if id.is_some() { SESSION } else { 0 }, if secure { "; Secure" } else { "" }) }
+fn in_cookie(h: &HeaderMap, name: &str) -> Option<String> {
+    h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('=').map(Into::into))
 }
 
 /// Another website can make a browser believe its name belongs to this computer. It can't do that with a bare address,
@@ -106,7 +111,7 @@ fn known_host(app: &App, host: &str) -> bool {
     name.parse::<IpAddr>().is_ok() || name.eq_ignore_ascii_case("localhost") || app.config.hosts.iter().any(|h| h.eq_ignore_ascii_case(name))
 }
 
-pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Response {
+pub async fn gate(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
     let (path, h) = (req.uri().path().to_string(), req.headers());
     let host = h.get(header::HOST).and_then(|h| h.to_str().ok()).map(String::from).or_else(|| req.uri().authority().map(|a| a.to_string())).unwrap_or_default();
     if !known_host(&app, &host) {
@@ -130,10 +135,32 @@ pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> 
         None if !open => return stranger().into_response(),
         // Which of a plugin's requests change nothing is known where they are answered.
         Some(w) if w.scope == Scope::Read && !reads && !READING.iter().any(|p| path.ends_with(p)) && !(path.starts_with("/api/v1/plugins/") && path.contains("/api/") && path.matches('/').count() == 6) => return Problem::forbidden("This key can only read").into_response(),
-        Some(w) => { req.extensions_mut().insert(w); }
+        Some(w) => return in_mood(app, w, path, req, next).await,
         None => {}
     }
     crate::timing::for_person(next.run(req)).await
+}
+/// Lists follow the mood the device is in. One thing that was asked for is shown anyway if it doesn't fit, and the answer says so.
+async fn in_mood(app: Arc<App>, mut who: Who, path: String, mut req: Request, next: Next) -> Response {
+    use crate::moods::{self, Reach};
+    let reach = if who.mood.is_some() { moods::reach(req.method(), &path["/api/v1/".len()..]) } else { Reach::Whole };
+    let whole = who.viewer.clone();
+    #[cfg(test)]
+    { let only = app.only.lock().unwrap().clone(); if let Some(f) = only { who.viewer.within = Some(moods::within(&app, &who.viewer, &f, true).unwrap()); } }
+    if reach != Reach::Whole {
+        let w = who.clone();
+        match crate::timing::blocking(move || moods::of(&app, &w)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => who.viewer.within = w, Err(e) => return Problem::from(e).into_response() }
+    }
+    if reach != Reach::One || who.viewer.within.is_none() { req.extensions_mut().insert(who); return crate::timing::for_person(next.run(req)).await }
+    let mut again = Request::new(axum::body::Body::empty());
+    (*again.method_mut(), *again.uri_mut(), *again.headers_mut(), *again.extensions_mut()) = (req.method().clone(), req.uri().clone(), req.headers().clone(), req.extensions().clone());
+    again.extensions_mut().insert(Who { viewer: whole, ..who.clone() });
+    req.extensions_mut().insert(who);
+    let first = crate::timing::for_person(next.clone().run(req)).await;
+    if first.status() != StatusCode::NOT_FOUND { return first }
+    let mut r = crate::timing::for_person(next.run(again)).await;
+    if r.status() != StatusCode::NOT_FOUND { r.headers_mut().insert(moods::OUTSIDE, header::HeaderValue::from_static("outside")); }
+    r
 }
 
 /// Slows down guessing: after five wrong passwords, each further try for that name from that address waits longer.
@@ -176,7 +203,7 @@ pub fn app_session(c: &Connection, person: i64, device: &str) -> Result<String> 
 fn keep(c: &Connection, token: &str, person: i64, device: &str) -> Result<()> {
     let now = db::now();
     c.execute("DELETE FROM sessions WHERE expires_at<?1", [now])?;
-    c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?4,?4,?5)", (hash(token), person, device.chars().take(80).collect::<String>(), now, now + SESSION))?;
+    c.execute("INSERT INTO sessions(hash,person_id,device,created_at,used_at,expires_at) VALUES(?1,?2,?3,?4,?4,?5)", (hash(token), person, device.chars().take(80).collect::<String>(), now, now + SESSION))?;
     Ok(())
 }
 /// "Firefox on Android", from what the browser says about itself.

@@ -1,0 +1,199 @@
+//! Moods: filters someone gave a name, each of which can apply to all of Alcova at once (docs/v1/api.md#moods). The scenes that
+//! fit are worked out once and put on the `Viewer` of each request that lists something, so every list, count and search
+//! below it leaves out the rest by itself.
+use crate::api::{S, blocking, named};
+use crate::auth::Who;
+use crate::index::{Viewer, Within};
+use crate::problem::{Json, Path, Problem, R};
+use crate::{App, auth, db};
+use anyhow::Result;
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::extract::State;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(moods, make)).routes(routes!(change, remove)).routes(routes!(choose)) }
+
+// Which scenes fit --------------------------------------------------------------------------------
+
+/// What a set of scenes was worked out from: the library, what the person did, and what plugins found.
+type Stamp = (u64, u64, u64);
+/// Whose, what they may see, and the filter.
+type Key = (i64, Option<Vec<i64>>, String);
+/// The scenes of each mood that was asked for, until something they were worked out from changes.
+#[derive(Default)]
+pub struct Kept { sets: Mutex<HashMap<Key, (Stamp, Arc<Within>)>>, /** Goes up when plugins found something or someone answered */ finds: AtomicU64 }
+impl Kept { pub fn found(&self) { self.finds.fetch_add(1, Relaxed); } }
+/// More than this many at once are old ones.
+const MOST: usize = 50;
+
+/// The filter as a mood means it. To leave a tag out any trace of it is enough, as the video would still play what only isn't
+/// marked. To ask for one, the scene or one of its moments must have it: a plugin's guess can hide a scene, never let one in.
+fn meant(f: &Value, guesses: bool, out: bool) -> Value {
+    let Some(o) = f.as_object() else { return f.clone() };
+    for key in ["all", "any"] { if let Some(l) = o.get(key).and_then(Value::as_array) { let l: Vec<Value> = l.iter().map(|x| meant(x, guesses, out)).collect(); return json!({key: l}) } }
+    if let Some(x) = o.get("not") { return json!({"not": meant(x, guesses, !out)}) }
+    if o.get("field").and_then(Value::as_str) != Some("tags") || o.get("op").and_then(Value::as_str) != Some("any") { return f.clone() }
+    let at = |field: &str| { let mut o = o.clone(); o.insert("field".into(), field.into()); Value::Object(o) };
+    if !out { return at("tags.anywhere") }
+    let any: Vec<Value> = ["tags.anywhere", "performers.tags"].into_iter().chain(guesses.then_some("tags.found")).map(at).collect();
+    json!({"any": any})
+}
+/// The scenes that fit, of those this person may see.
+pub fn within(a: &App, who: &Viewer, filter: &Value, guesses: bool) -> Result<Arc<Within>> {
+    let filter = meant(filter, guesses, false);
+    let key = (who.person, who.libraries.clone(), filter.to_string());
+    // Read before the scenes: if something changes meanwhile, they are worked out again next time.
+    let stamp = (a.revision.load(Relaxed), a.mine_revision(who.person), a.moods.finds.load(Relaxed));
+    if let Some((s, w)) = a.moods.sets.lock().unwrap().get(&key) && *s == stamp { return Ok(w.clone()) }
+    // What waits for an answer only leaves scenes out here, so it is no secret from those who may not edit.
+    let all = Viewer { edits: true, within: None, ..who.clone() };
+    let w = Arc::new(Within::new(a.db.read(|c| a.index.query(c, &all, Some(&filter), "", "id", false))?));
+    let mut sets = a.moods.sets.lock().unwrap();
+    if sets.len() >= MOST { sets.clear(); }
+    sets.insert(key, (stamp, w.clone()));
+    Ok(w)
+}
+
+// Where it applies --------------------------------------------------------------------------------
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Reach { /** What is listed fits the mood */ Lists, /** One thing that was asked for: shown even if it doesn't fit */ One, /** Looking after the library, or changing something */ Whole }
+/// What is for looking after the library, and what has nothing to do with scenes. A tag would otherwise look unused there and
+/// be deleted. Anything else that is read follows the mood, so a new list does too until it is named here.
+const WHOLE: &[&str] = &["better-pictures", "config", "custom", "duplicates", "events", "fields", "files", "folders", "jobs", "libraries", "link-icon", "log", "matches", "me/filters", "me/keys", "me/moods", "media", "new-scenes", "pairings",
+    "performers/doubles", "performers/find-details", "pictures", "plugin-sources", "runs", "scans", "scenes/find-details", "server", "services", "sessions", "settings", "shared-themes", "speed", "stash", "status", "tags/categories", "tags/tidy", "trash", "visual/frames",
+    "visual/indexing", "visual/profiles", "workers", "moments/clips", "moments/scan"];
+/// The POSTs that list something. All others change something, also what isn't in the mood.
+const LISTING: &[&str] = &["/query", "/facets", "/places", "/scenes/folders", "/moments/folders", "/filter-lists", "/visual/search", "/visual/vectors", "/me/pairs/from", "/me/pairs/show"];
+/// `path` is what comes after `/api/v1/`.
+pub fn reach(method: &Method, path: &str) -> Reach {
+    let parts: Vec<&str> = path.split('/').collect();
+    if *method == Method::POST {
+        let lists = LISTING.iter().any(|p| format!("/{path}").ends_with(p)) || parts.len() == 4 && parts[0] == "plugins" && parts[2] == "api";
+        return if lists { Reach::Lists } else { Reach::Whole };
+    }
+    if *method != Method::GET && *method != Method::HEAD || path == "me" || WHOLE.iter().any(|w| path.strip_prefix(w).is_some_and(|r| r.is_empty() || r.starts_with('/'))) { return Reach::Whole }
+    match parts.iter().position(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
+        None if parts[0] == "plugins" => Reach::Whole,
+        None => Reach::Lists,
+        // `scenes/5` and `collections/5/scenes`. Its pictures and the rest belong to a page that is open already.
+        Some(i) if i + 1 == parts.len() || parts[0] == "collections" => Reach::One,
+        Some(_) => Reach::Whole,
+    }
+}
+/// Says that what was asked for isn't in the mood.
+pub const OUTSIDE: &str = "alcova-mood";
+/// The scenes of the mood this device is in. None without one, or if it was removed meanwhile.
+pub fn of(a: &App, who: &Who) -> Result<Option<Arc<Within>>> {
+    let Some(mood) = who.mood else { return Ok(None) };
+    let row: Option<(String, bool)> = a.db.read(|c| Ok(c.prepare_cached("SELECT filter,guesses FROM moods WHERE id=?1 AND person_id=?2")?.query_row([mood, who.id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+    row.map(|(f, g)| within(a, &who.viewer, &serde_json::from_str(&f)?, g)).transpose()
+}
+
+// Requests ----------------------------------------------------------------------------------------
+
+#[derive(Serialize, ToSchema)]
+struct Mood { id: i64, #[schema(example = "Something light")] name: String, /** As for `/scenes/query` */ #[schema(value_type = Object)] filter: Value, /** What a plugin found and nobody answered yet also leaves a scene out */ guesses: bool,
+    /** How many scenes fit. Nothing if the filter no longer works, such as after a field it uses went */ scenes: Option<u64> }
+#[derive(Serialize, ToSchema)]
+struct Moods { /** The one this device is in */ current: Option<i64>, moods: Vec<Mood> }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"name": "Something light", "filter": {"all": [{"field": "duration", "op": "lte", "value": 1200}, {"not": {"field": "tags", "op": "any", "value": [12], "children": true}}]}}))]
+struct NewMood { name: String, #[schema(value_type = Object)] filter: Value, #[serde(default = "yes")] #[schema(default = true)] guesses: bool }
+fn yes() -> bool { true }
+/// What is left out stays as it is
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct ChangeMood { name: Option<String>, #[schema(value_type = Option<Object>)] filter: Option<Value>, guesses: Option<bool> }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct ChooseMood { /** None for no mood */ id: Option<i64> }
+
+/// A filter that doesn't work would show an error everywhere, so it isn't saved. It is tried as written, for what this person may
+/// ask, and as it is meant.
+fn works(a: &App, who: &Who, filter: &Value) -> Result<()> {
+    if !filter.is_object() { return Err(Problem::field("filter", "Expected an object").into()) }
+    let tried = a.db.read(|c| a.index.query(c, &who.viewer, Some(filter), "", "id", false)).and_then(|_| within(a, &who.viewer, filter, true));
+    tried.map(|_| ()).map_err(|e| Problem::field("filter", format!("{e:#}")).into())
+}
+fn mood(a: &App, who: &Who, (id, name, filter, guesses): (i64, String, String, bool)) -> Result<Mood> {
+    let filter: Value = serde_json::from_str(&filter)?;
+    let scenes = within(a, &who.viewer, &filter, guesses).ok().map(|w| w.len());
+    Ok(Mood { id, name, filter, guesses, scenes })
+}
+const COLUMNS: &str = "id,name,filter,guesses";
+fn row(r: &rusqlite::Row) -> rusqlite::Result<(i64, String, String, bool)> { Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)) }
+fn taken(c: &rusqlite::Connection, who: i64, name: &str, but: Option<i64>) -> Result<()> {
+    if c.prepare_cached("SELECT 1 FROM moods WHERE person_id=?1 AND name=?2 AND id IS NOT ?3")?.exists(params![who, name, but])? { return Err(Problem::field("name", "You already have a mood with this name").into()) }
+    Ok(())
+}
+
+/// My moods, and the one this device is in
+#[utoipa::path(get, path = "/me/moods", tag = "Me", responses((status = 200, body = Moods)))]
+async fn moods(State(a): S, who: Who) -> R<Json<Moods>> {
+    blocking(move || {
+        let rows = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {COLUMNS} FROM moods WHERE person_id=?1 ORDER BY name"))?.query_map([who.id], row)?.collect::<rusqlite::Result<Vec<_>>>()?))?;
+        let moods = rows.into_iter().map(|r| mood(&a, &who, r)).collect::<Result<Vec<_>>>()?;
+        Ok(Json(Moods { current: who.mood.filter(|m| moods.iter().any(|x| x.id == *m)), moods }))
+    }).await
+}
+/// Make a mood
+#[utoipa::path(post, path = "/me/moods", tag = "Me", request_body = NewMood, responses((status = 201, body = Mood)))]
+async fn make(State(a): S, who: Who, Json(b): Json<NewMood>) -> R<(StatusCode, Json<Mood>)> {
+    let name = named(&b.name)?;
+    blocking(move || {
+        works(&a, &who, &b.filter)?;
+        let r = a.db.write(|c| {
+            taken(c, who.id, &name, None)?;
+            Ok(c.query_row(&format!("INSERT INTO moods(person_id,name,filter,guesses,created_at) VALUES(?1,?2,?3,?4,?5) RETURNING {COLUMNS}"), params![who.id, name, b.filter.to_string(), b.guesses, db::now()], row)?)
+        })?;
+        Ok((StatusCode::CREATED, Json(mood(&a, &who, r)?)))
+    }).await
+}
+/// Change a mood. Devices that are in it follow with their next request
+#[utoipa::path(patch, path = "/me/moods/{id}", tag = "Me", params(("id" = i64, Path)), request_body = ChangeMood, responses((status = 200, body = Mood)))]
+async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<ChangeMood>) -> R<Json<Mood>> {
+    let name = b.name.as_deref().map(named).transpose()?;
+    blocking(move || {
+        if let Some(f) = &b.filter { works(&a, &who, f)?; }
+        let r = a.db.write(|c| {
+            if let Some(n) = &name { taken(c, who.id, n, Some(id))?; }
+            Ok(c.query_row(&format!("UPDATE moods SET name=coalesce(?3,name),filter=coalesce(?4,filter),guesses=coalesce(?5,guesses) WHERE id=?1 AND person_id=?2 RETURNING {COLUMNS}"),
+                params![id, who.id, name, b.filter.as_ref().map(Value::to_string), b.guesses], row).optional()?.ok_or_else(Problem::not_found)?)
+        })?;
+        Ok(Json(mood(&a, &who, r)?))
+    }).await
+}
+/// Remove a mood. Devices that are in it are in none then
+#[utoipa::path(delete, path = "/me/moods/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
+async fn remove(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
+    blocking(move || {
+        if a.db.write(|c| Ok(c.execute("DELETE FROM moods WHERE id=?1 AND person_id=?2", [id, who.id])?))? == 0 { return Err(Problem::not_found().into()) }
+        Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+/// Put this device in a mood, or in none
+///
+/// It belongs to the sign-in, so other devices stay as they are. While sign-in is off it is a cookie. A key belongs to no device.
+#[utoipa::path(put, path = "/me/mood", tag = "Me", request_body = ChooseMood, responses((status = 204, description = "From the next request on")))]
+async fn choose(State(a): S, who: Who, h: HeaderMap, Json(b): Json<ChooseMood>) -> R<Response> {
+    if who.session.is_none() && h.contains_key(header::AUTHORIZATION) { return Err(Problem::field("id", "A mood belongs to a device, and a key to none")) }
+    blocking(move || {
+        a.db.write(|c| {
+            if let Some(id) = b.id && !c.prepare_cached("SELECT 1 FROM moods WHERE id=?1 AND person_id=?2")?.exists([id, who.id])? { return Err(Problem::not_found().into()) }
+            if let Some(s) = &who.session { c.execute("UPDATE sessions SET mood_id=?2 WHERE hash=?1", params![s, b.id])?; }
+            Ok(())
+        })?;
+        if who.session.is_some() { return Ok(StatusCode::NO_CONTENT.into_response()) }
+        Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, auth::mood_cookie(b.id, auth::secure(&h)))]).into_response())
+    }).await
+}

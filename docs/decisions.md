@@ -96,6 +96,8 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - What someone may not see must not show anywhere: lists, counts, suggestions, performers and tags found
   only there, covers, jobs, plugins' answers. So access is applied in one place, below every query. In the
   index it is one more bitmap per library.
+- **A mood uses the same place.** It is a filter that someone gave a name, and the scenes that fit go on the `Viewer` with the
+  libraries. It is a choice, not a lock: it limits what is listed, while one thing that is asked for is still shown.
 - A scene with files in several libraries is visible to anyone who can see one of them.
 - The in-memory index keeps personal columns per person, and cached results are per person.
 - **People** sign in with a password (stored with Argon2id) and get a session that can be ended. A TV shows

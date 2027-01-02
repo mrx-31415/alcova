@@ -43,7 +43,7 @@ async fn ladder(State(a): S, who: Who, Query(q): Query<LadderOf>) -> R<Json<Ladd
         let (rungs, k) = (rungs(&a, c, &who, q.kind)?, q.kind.word());
         let from = match q.kind { PickKind::Studio => "SELECT DISTINCT studio_id FROM scenes WHERE studio_id IS NOT NULL".into(), _ => format!("SELECT DISTINCT {k}_id FROM scene_{k}s") };
         let all: HashSet<i64> = c.prepare_cached(&from)?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        let of = if who.viewer.libraries.is_some() { a.index.known(c, &who.viewer, q.kind.names(), &all).len() } else { all.len() };
+        let of = if !who.viewer.sees_all() { a.index.known(c, &who.viewer, q.kind.names(), &all).len() } else { all.len() };
         let ours = ours(c, who.id, q.kind)?;
         let rated = rungs.iter().filter(|r| r.rating.is_some() && ours.get(&r.id).map(|o| o.1) == r.rating).count();
         Ok(Ladder { of: of.max(rungs.len()), rungs, rated, follows: is_on(c, who.id, q.kind)? })
@@ -70,7 +70,7 @@ fn rungs(a: &App, c: &Connection, who: &Who, kind: PickKind) -> Result<Vec<Ladde
         }
     }
     let ids: HashSet<i64> = at.keys().copied().collect();
-    let seen = if who.viewer.libraries.is_some() { a.index.known(c, &who.viewer, kind.names(), &ids) } else { ids };
+    let seen = if !who.viewer.sees_all() { a.index.known(c, &who.viewer, kind.names(), &ids) } else { ids };
     let mut q = c.prepare_cached(&format!("SELECT x.name,x.picture,r.rating,EXISTS(SELECT 1 FROM favorites f WHERE f.person_id=?2 AND f.kind=?3 AND f.item=x.id) FROM {k}s x LEFT JOIN ratings r ON r.person_id=?2 AND r.kind=?3 AND r.item=x.id WHERE x.id=?1"))?;
     let mut all = vec![];
     for id in seen {
