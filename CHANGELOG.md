@@ -1,5 +1,91 @@
 # Changelog
 
+## [0.5.0](https://github.com/mrx-31415/alcova/compare/v0.4.0...v0.5.0) (2027-01-02)
+
+
+### Features
+
+* a frame can be cut to a part of the picture, for a plugin's buttons too ([#289](https://github.com/mrx-31415/alcova/issues/289)) ([87cb717](https://github.com/mrx-31415/alcova/commit/87cb7170258f5b427a11b81a3eb5a951220c7ab6))
+* a list of plugins can have a package for each system, and empty lists leave the simple order ([#354](https://github.com/mrx-31415/alcova/issues/354)) ([4665485](https://github.com/mrx-31415/alcova/commit/4665485210df0acf2a38db71c39101a523cd1bdf))
+* a nearly certain answer on a review page is only confirmed ([#300](https://github.com/mrx-31415/alcova/issues/300)) ([12dea84](https://github.com/mrx-31415/alcova/commit/12dea84c936ebeb73ff617d1dfd6047615178256))
+* a new item in a plugin's list becomes a tag in Alcova ([#282](https://github.com/mrx-31415/alcova/issues/282)) ([652db86](https://github.com/mrx-31415/alcova/commit/652db8655e40fd8be5ed4807a1ffa0ea5f5dda9a))
+* a page that shows what is slow, switched on and off in Settings ([#396](https://github.com/mrx-31415/alcova/issues/396)) ([4850db0](https://github.com/mrx-31415/alcova/commit/4850db04be2bbb250ddd9504a47245cedfee267c))
+* a page to choose between two performers, studios or tags ([#388](https://github.com/mrx-31415/alcova/issues/388)) ([88e6995](https://github.com/mrx-31415/alcova/commit/88e6995c695a540ebd243ea3296899c15efc2711))
+* a plugin can ask for exact moments without making them ([#296](https://github.com/mrx-31415/alcova/issues/296)) ([16ef680](https://github.com/mrx-31415/alcova/commit/16ef680fef8c12e8ad4f494f0651af5af6bc265e))
+* a plugin can ask which scenes are from the same studios ([#319](https://github.com/mrx-31415/alcova/issues/319)) ([b5ab793](https://github.com/mrx-31415/alcova/commit/b5ab7935d43be6a79598c1a814d326439f22e80f))
+* a plugin can hear of its next job early, to read ahead ([#279](https://github.com/mrx-31415/alcova/issues/279)) ([d0df6a3](https://github.com/mrx-31415/alcova/commit/d0df6a3d15dfd6932d1ed5b57d94138ed757a02c))
+* a plugin can show its list and what was answered before, to look through and change ([#293](https://github.com/mrx-31415/alcova/issues/293)) ([dc7640e](https://github.com/mrx-31415/alcova/commit/dc7640efaa0f76c00275709e67e9ee2a27cefc29))
+* a plugin page to learn from answers and take a blind exam ([#323](https://github.com/mrx-31415/alcova/issues/323)) ([0004258](https://github.com/mrx-31415/alcova/commit/0004258bdfd8e21d6f376a1706fbcefa181ad824))
+* a plugin's list can go with the tags and their tree ([#273](https://github.com/mrx-31415/alcova/issues/273)) ([c83e568](https://github.com/mrx-31415/alcova/commit/c83e568988587320e20cd637877b66d4e50e3c58))
+* a plugin's review page has pictures on its buttons and says how far it is ([#288](https://github.com/mrx-31415/alcova/issues/288)) ([b7cd65f](https://github.com/mrx-31415/alcova/commit/b7cd65ff2494201c19d66ff96fb2e3e745b2a814))
+* a plugin's review page offers what is probably in each picture ([#286](https://github.com/mrx-31415/alcova/issues/286)) ([2b8bbd0](https://github.com/mrx-31415/alcova/commit/2b8bbd046564d3ffa34c8913bf0a80bd060082f3))
+* a review page can offer another order for what comes next ([#274](https://github.com/mrx-31415/alcova/issues/274)) ([68ce884](https://github.com/mrx-31415/alcova/commit/68ce884f343ae84a41d77f70d4838cc9d17c2550))
+* a review page says where it begins, and can look under chosen tags first ([#281](https://github.com/mrx-31415/alcova/issues/281)) ([6708acd](https://github.com/mrx-31415/alcova/commit/6708acd65fc5d8d6ec060a780d0928f65c34ad32))
+* a vision model says how sure it is ([#294](https://github.com/mrx-31415/alcova/issues/294)) ([e8739b4](https://github.com/mrx-31415/alcova/commit/e8739b46c2de1cd690aa7a0e2d054927f75db9af))
+* Alcova opens like an app from a phone's Home Screen ([#391](https://github.com/mrx-31415/alcova/issues/391)) ([bcb38f4](https://github.com/mrx-31415/alcova/commit/bcb38f4d6cda2750637d7f323eed566ab33b2e76))
+* an app for Android phones, and a TV app that looks like the web app ([#386](https://github.com/mrx-31415/alcova/issues/386)) ([e026ffc](https://github.com/mrx-31415/alcova/commit/e026ffc715c9ef83cb654698177374e5ade5d426))
+* an app for Android TV ([#382](https://github.com/mrx-31415/alcova/issues/382)) ([3d9da4b](https://github.com/mrx-31415/alcova/commit/3d9da4b8d0760b02eb1550feebf66f6957dd37e8))
+* apps can sign in, and a TV does it with a code ([#380](https://github.com/mrx-31415/alcova/issues/380)) ([8bcbb83](https://github.com/mrx-31415/alcova/commit/8bcbb8314cb769291295dd5c01f8e176a57a5654))
+* calmer and softer backdrops, and a Sprout with depth ([#353](https://github.com/mrx-31415/alcova/issues/353)) ([1563c3c](https://github.com/mrx-31415/alcova/commit/1563c3c5bc264cdb6a8531d60ac4193b95a6a2ef))
+* card layouts no longer follow the theme, and themes are in groups ([#366](https://github.com/mrx-31415/alcova/issues/366)) ([f6d5bb6](https://github.com/mrx-31415/alcova/commit/f6d5bb6e7d5c3cb71d53218913de9f6283866c54))
+* choose the picture on a button while answering ([#290](https://github.com/mrx-31415/alcova/issues/290)) ([7862dac](https://github.com/mrx-31415/alcova/commit/7862dacafe3b87e96fd11de3905fc6375c66e7fc))
+* every page says when saving takes a moment or doesn't work ([#389](https://github.com/mrx-31415/alcova/issues/389)) ([9fb46be](https://github.com/mrx-31415/alcova/commit/9fb46bef3f2c04d7680c84d045fcb4f0fcbf6835))
+* groups on a review page open as a wheel around the finger ([#299](https://github.com/mrx-31415/alcova/issues/299)) ([59a27a1](https://github.com/mrx-31415/alcova/commit/59a27a1b67a8c0f3d72d969f731a531fa33c339c))
+* Help is a button at the bottom of the menu ([#394](https://github.com/mrx-31415/alcova/issues/394)) ([4f1e947](https://github.com/mrx-31415/alcova/commit/4f1e947cb79055a97e36af4ddacd0e0410d24ec8))
+* keep which of two someone would rather see more of ([#376](https://github.com/mrx-31415/alcova/issues/376)) ([e713ec6](https://github.com/mrx-31415/alcova/commit/e713ec639c7b9e8d489ad8a5f6039667ce6de29b))
+* lengths side by side for a match, the tag first in a moment, and help in the scene editor ([#374](https://github.com/mrx-31415/alcova/issues/374)) ([dd5a0ea](https://github.com/mrx-31415/alcova/commit/dd5a0ea06d927ca024b55b716f0ddde09ef3a9a4))
+* Matchups on the TV reacts to every pick, and has a full ladder ([#403](https://github.com/mrx-31415/alcova/issues/403)) ([721f51c](https://github.com/mrx-31415/alcova/commit/721f51c0b21b009c8bd804a6e48f47b653373337))
+* moods can be chosen in the TV app ([#409](https://github.com/mrx-31415/alcova/issues/409)) ([4fbde84](https://github.com/mrx-31415/alcova/commit/4fbde845f25a04e0609538694cc1b1e94b162a1d))
+* moods on web and phone ([#407](https://github.com/mrx-31415/alcova/issues/407)) ([f1a7b7a](https://github.com/mrx-31415/alcova/commit/f1a7b7a4ddb5298f03424918c8c7edbef153f4ae))
+* moods, filters that apply to everything that is listed ([#406](https://github.com/mrx-31415/alcova/issues/406)) ([ed8166c](https://github.com/mrx-31415/alcova/commit/ed8166c7d6a51316cdbad08af13ccd767c7ebc44))
+* painted backdrops for every theme, and ten new themes ([#360](https://github.com/mrx-31415/alcova/issues/360)) ([9b226c9](https://github.com/mrx-31415/alcova/commit/9b226c9c218d107f9946ff419a411570df601027))
+* people can add to a plugin's list from its page ([#271](https://github.com/mrx-31415/alcova/issues/271)) ([32e33eb](https://github.com/mrx-31415/alcova/commit/32e33eb5d3153cca4ca73352cd51da648a0cccf2))
+* performers who are there twice become one, and new ones are asked about ([#378](https://github.com/mrx-31415/alcova/issues/378)) ([d3b83be](https://github.com/mrx-31415/alcova/commit/d3b83be4723b0760db10bc943d57db6a84b71f3a))
+* performers, saved filters and plugins' interactive pages in the TV app ([#393](https://github.com/mrx-31415/alcova/issues/393)) ([930f42f](https://github.com/mrx-31415/alcova/commit/930f42fa39f0ceeb0bf3c86fada987585e87d0c0))
+* pictures that show what a tag means ([#280](https://github.com/mrx-31415/alcova/issues/280)) ([c52a8cb](https://github.com/mrx-31415/alcova/commit/c52a8cbb5982041b77765742e630a46594c8a552))
+* plugins can add interactive pages and actions ([#260](https://github.com/mrx-31415/alcova/issues/260)) ([92e0a77](https://github.com/mrx-31415/alcova/commit/92e0a7770ba8c0779540be1fd71f31e4a5ba82b3))
+* plugins can add pages to answer about pictures ([#269](https://github.com/mrx-31415/alcova/issues/269)) ([32e77df](https://github.com/mrx-31415/alcova/commit/32e77dfb0a5dcfeef4bd40efb98fb3683bbf6feb))
+* plugins can answer requests of their own ([#268](https://github.com/mrx-31415/alcova/issues/268)) ([c1c2546](https://github.com/mrx-31415/alcova/commit/c1c25469e55e946d187b78a317971e75bded460c))
+* plugins can ask a vision model about a long list in the background ([#314](https://github.com/mrx-31415/alcova/issues/314)) ([1fa07a0](https://github.com/mrx-31415/alcova/commit/1fa07a075c9a0785f7c89dc7459a64e19674d1b0))
+* plugins can ask a vision model about pictures ([#275](https://github.com/mrx-31415/alcova/issues/275)) ([3bed799](https://github.com/mrx-31415/alcova/commit/3bed799074c0142d2b79fae6e31a8e3130696260))
+* plugins can ask about the visual index as the person they answer ([#270](https://github.com/mrx-31415/alcova/issues/270)) ([1496f65](https://github.com/mrx-31415/alcova/commit/1496f65d7b65fac8754c8f3b800dabe6914820dc))
+* plugins can get the vector of an exact moment ([#283](https://github.com/mrx-31415/alcova/issues/283)) ([12f8704](https://github.com/mrx-31415/alcova/commit/12f8704c20726d54025f1574584881ea067e5624))
+* press the word between two filters to turn "and" into "or", and back ([#362](https://github.com/mrx-31415/alcova/issues/362)) ([1ca9d35](https://github.com/mrx-31415/alcova/commit/1ca9d35c25ed9a41f53dac29ff4b6a87ac11d3dc))
+* profiles, each with its own history, ratings and moods ([#411](https://github.com/mrx-31415/alcova/issues/411)) ([95b6417](https://github.com/mrx-31415/alcova/commit/95b64174df766be61ba1d256071948fab1634a2a))
+* sharper pictures are used right away, can go back, and new ones can be made by themselves ([#367](https://github.com/mrx-31415/alcova/issues/367)) ([3e52c78](https://github.com/mrx-31415/alcova/commit/3e52c781e93a47cddb753abdc2143130b396216f))
+* sparks, a way to say you liked something just now ([#412](https://github.com/mrx-31415/alcova/issues/412)) ([035d0fc](https://github.com/mrx-31415/alcova/commit/035d0fc5cdaa52951043ed714943e560b3f1c7ec))
+* speed tests show how each request changed over time ([#404](https://github.com/mrx-31415/alcova/issues/404)) ([4086d13](https://github.com/mrx-31415/alcova/commit/4086d13f7260539fdd3b05a99895faa6693ca32c))
+* speed tests, to tell whether something became faster or slower ([#398](https://github.com/mrx-31415/alcova/issues/398)) ([53e7667](https://github.com/mrx-31415/alcova/commit/53e76672938fab035f61f1f6ce3be0a295ff29a0))
+* the answers of a review page are under the thumb, and holding one shows what is like it ([#302](https://github.com/mrx-31415/alcova/issues/302)) ([52265cd](https://github.com/mrx-31415/alcova/commit/52265cdc0887a498bfac497b5dd948384f3b7631))
+* the picture that a button has can be cut again ([#307](https://github.com/mrx-31415/alcova/issues/307)) ([bd69fca](https://github.com/mrx-31415/alcova/commit/bd69fcade8530ba2c6ffc6b8b22a7f9b55975abf))
+* the spare file goes to the trash right where duplicates were merged ([#361](https://github.com/mrx-31415/alcova/issues/361)) ([8b9c5f2](https://github.com/mrx-31415/alcova/commit/8b9c5f282a539ca521b741a4a466be15dfe75568))
+* the Speed page also has requests nobody waited for any more ([#397](https://github.com/mrx-31415/alcova/issues/397)) ([8bd102d](https://github.com/mrx-31415/alcova/commit/8bd102da65a0d19bfbf133c975582f27c042832b))
+* the TV app comes with each release and updates itself ([#384](https://github.com/mrx-31415/alcova/issues/384)) ([ad2e4e5](https://github.com/mrx-31415/alcova/commit/ad2e4e5d530dfb5576666e752e8d70d835c0b3b1))
+* the TV app shows what a plugin saw in a video, and can let it look ([#385](https://github.com/mrx-31415/alcova/issues/385)) ([5711701](https://github.com/mrx-31415/alcova/commit/5711701c7b21bd37ea0ab2261c06d46c44f66798))
+* themes, rows of recommendations and a quick way to the menu in the TV app ([#383](https://github.com/mrx-31415/alcova/issues/383)) ([b3f6d92](https://github.com/mrx-31415/alcova/commit/b3f6d924b54b9ba6d28593958352a4171a7d5562))
+* three more card layouts: picture wall, storyboard and table ([#369](https://github.com/mrx-31415/alcova/issues/369)) ([fab0824](https://github.com/mrx-31415/alcova/commit/fab082471dc86b4f57cc4c0b15eb6e680e3a023d))
+* tidying tags marks which tag stays, and one press keeps another ([#363](https://github.com/mrx-31415/alcova/issues/363)) ([db8041d](https://github.com/mrx-31415/alcova/commit/db8041de3055eede789975aadf04b4b1c35d5ab4))
+
+
+### Bug Fixes
+
+* a scene keeps its cover until its preview moves ([#415](https://github.com/mrx-31415/alcova/issues/415)) ([c6b6306](https://github.com/mrx-31415/alcova/commit/c6b6306f800bad873b67de2ab7b3d5f448560b8a))
+* a slow server no longer shows the sign-in for a moment ([#365](https://github.com/mrx-31415/alcova/issues/365)) ([44198d9](https://github.com/mrx-31415/alcova/commit/44198d9e94469b71a1936b52c2f874be243d7723))
+* every page goes on by itself when the server was away for a moment ([#401](https://github.com/mrx-31415/alcova/issues/401)) ([641474f](https://github.com/mrx-31415/alcova/commit/641474f12e787e5084d25c474a25b80a597677f2))
+* help keeps still while something is pressed ([#372](https://github.com/mrx-31415/alcova/issues/372)) ([7267ac3](https://github.com/mrx-31415/alcova/commit/7267ac35699f5755b5807d01380517892c249ae9))
+* previews of scenes play in the app for Android, and for new scenes ([#413](https://github.com/mrx-31415/alcova/issues/413)) ([d8feeda](https://github.com/mrx-31415/alcova/commit/d8feedab4fb8090d014fa9fe20b58737616e2413))
+* search goes on by itself when the server was away for a moment ([#400](https://github.com/mrx-31415/alcova/issues/400)) ([47ea2c6](https://github.com/mrx-31415/alcova/commit/47ea2c6ffa6d182b840599b12919c9719e0b9806))
+
+
+### Performance Improvements
+
+* a plugin's program gets ready when someone opens the menu ([#395](https://github.com/mrx-31415/alcova/issues/395)) ([fdc4b3f](https://github.com/mrx-31415/alcova/commit/fdc4b3f891599b5b73314dc0aa4e9c0536ae4f71))
+* a plugin's requests are checked once, not with every question ([#392](https://github.com/mrx-31415/alcova/issues/392)) ([70e1bf3](https://github.com/mrx-31415/alcova/commit/70e1bf386470e8d9e1c36c08ac7a700004da143c))
+* a question to a plugin writes nothing when nothing is new ([#387](https://github.com/mrx-31415/alcova/issues/387)) ([ab7be23](https://github.com/mrx-31415/alcova/commit/ab7be2394ab193c77c0293d320529d3369fdeccd))
+* an app is quick right after it updated itself ([#408](https://github.com/mrx-31415/alcova/issues/408)) ([7739ec5](https://github.com/mrx-31415/alcova/commit/7739ec5cfdde36911d75c92aa451b7fe37c60234))
+* search goes through the scenes once, not for each studio ([#399](https://github.com/mrx-31415/alcova/issues/399)) ([dfa5502](https://github.com/mrx-31415/alcova/commit/dfa550220ddbd250920ca6c5f3ca1738be65bcc1))
+* what someone presses is saved before work in the background ([#390](https://github.com/mrx-31415/alcova/issues/390)) ([4c800b3](https://github.com/mrx-31415/alcova/commit/4c800b37ed2088b2660db0df041780ac6d0205ac))
+
 ## [0.4.0](https://github.com/mrx-31415/alcova/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
