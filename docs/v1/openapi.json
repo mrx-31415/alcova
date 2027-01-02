@@ -3163,6 +3163,46 @@
         }
       }
     },
+    "/api/v1/me/moods/count": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "How many scenes would fit, before saving it",
+        "operationId": "count",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountMood"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoodCount"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/moods/{id}": {
       "delete": {
         "tags": [
@@ -14051,17 +14091,31 @@
         "type": "object",
         "description": "What is left out stays as it is",
         "properties": {
-          "filter": {
+          "editor": {
             "type": [
               "object",
               "null"
             ]
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The choices of the one before go with its filter, so send `editor` as well if you have them"
           },
           "guesses": {
             "type": [
               "boolean",
               "null"
             ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "None takes it away"
           },
           "name": {
             "type": [
@@ -14299,6 +14353,14 @@
             ],
             "format": "int64",
             "description": "None for no mood"
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Until then, in Unix seconds, such as the next morning. Otherwise until it is changed"
           }
         },
         "additionalProperties": false
@@ -14828,6 +14890,23 @@
             "description": "`waiting`, `running`, `done` or `failed`"
           }
         }
+      },
+      "CountMood": {
+        "type": "object",
+        "description": "As in a mood",
+        "required": [
+          "filter"
+        ],
+        "properties": {
+          "filter": {
+            "type": "object"
+          },
+          "guesses": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
       },
       "Counted": {
         "type": "object",
@@ -19459,6 +19538,13 @@
           "guesses"
         ],
         "properties": {
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional editable choices for the client that saved it"
+          },
           "filter": {
             "type": "object",
             "description": "As for `/scenes/query`"
@@ -19466,6 +19552,13 @@
           "guesses": {
             "type": "boolean",
             "description": "What a plugin found and nobody answered yet also leaves a scene out"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods"
           },
           "id": {
             "type": "integer",
@@ -19482,6 +19575,19 @@
             ],
             "format": "int64",
             "description": "How many scenes fit. Nothing if the filter no longer works, such as after a field it uses went",
+            "minimum": 0
+          }
+        }
+      },
+      "MoodCount": {
+        "type": "object",
+        "required": [
+          "scenes"
+        ],
+        "properties": {
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
             "minimum": 0
           }
         }
@@ -19505,6 +19611,14 @@
             "items": {
               "$ref": "#/components/schemas/Mood"
             }
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it leaves that by itself, in Unix seconds"
           }
         }
       },
@@ -19985,12 +20099,26 @@
           "filter"
         ],
         "properties": {
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional editable choices for the client that saved it"
+          },
           "filter": {
             "type": "object"
           },
           "guesses": {
             "type": "boolean",
             "default": true
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods"
           },
           "name": {
             "type": "string"

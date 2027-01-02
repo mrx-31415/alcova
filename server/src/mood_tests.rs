@@ -124,10 +124,14 @@ async fn a_mood_applies_to_lists_on_its_device() {
     // One thing that is asked for is there, and says that it isn't in the mood.
     for (path, outside) in [("/scenes/5", true), ("/scenes/1", false), ("/tags/11", true), ("/performers/11", true), ("/studios/11", true)] {
         let r = one.ask("GET", path, None).await;
-        assert_eq!((r.status.as_u16(), r.headers.contains_key(crate::moods::OUTSIDE)), (200, outside), "{path}");
+        assert_eq!((r.status.as_u16(), r.headers.contains_key(crate::moods::HEADER)), (200, outside), "{path}");
     }
     let none = one.ask("GET", "/scenes/999", None).await;
-    assert_eq!((none.status.as_u16(), none.headers.contains_key(crate::moods::OUTSIDE)), (404, false));
+    assert_eq!((none.status.as_u16(), none.headers.contains_key(crate::moods::HEADER)), (404, false));
+    // The page that makes moods asks for everything.
+    let all = one.send("POST", "/api/v1/scenes/query", Some(b"{}".to_vec()), &[("alcova-mood", "none")]).await;
+    assert_eq!(all.json()["total"], 60);
+    assert_eq!(one.ask("POST", "/me/moods/count", Some(json!({"filter": filter}))).await.json()["scenes"], 48);
     // What changes something works for it too: it may be playing since before the mood was chosen.
     assert_eq!(one.ask("PUT", "/me/ratings/scene/5", Some(json!({"rating": 90}))).await.status, 204);
     assert!(one.ask("POST", "/me/plays", Some(json!({"scene": 5, "position": 30, "watched": 5}))).await.status.is_success());
@@ -138,7 +142,7 @@ async fn a_mood_applies_to_lists_on_its_device() {
     one.ask("PUT", "/me/ratings/scene/5", Some(json!({"rating": 89}))).await;
     assert_eq!(total(&one).await, best - 1, "it follows what the person does");
     assert_eq!(one.ask("DELETE", &format!("/me/moods/{id}"), None).await.status, 204);
-    assert_eq!((total(&one).await, &one.ask("GET", "/me/moods", None).await.json()), (60, &json!({"current": null, "moods": []})));
+    assert_eq!((total(&one).await, &one.ask("GET", "/me/moods", None).await.json()), (60, &json!({"current": null, "until": null, "moods": []})));
 }
 
 #[tokio::test]
@@ -222,4 +226,54 @@ fn a_kept_mood_follows_scenes_that_move() {
     a.db.write(|c| Ok(c.execute("DELETE FROM scenes WHERE id IN (2,4)", [])?)).unwrap();
     a.index.changed(&a.db, &[2, 4]).unwrap();
     assert_eq!(all(), [9]);
+}
+
+/// A mood is for now: a device leaves it by itself when its time is over, with a session and with a cookie.
+#[tokio::test]
+async fn a_mood_ends_by_itself() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let one = Client::signed_in(&a, "One").await;
+    let editor = json!({"only": ["as the page had it"]});
+    let made = one.ask("POST", "/me/moods", Some(json!({"name": "m", "filter": {"field": "id", "op": "any", "value": [1, 2]}, "editor": editor}))).await.json();
+    assert_eq!(made["editor"], editor);
+    let (id, later) = (made["id"].as_i64().unwrap(), crate::db::now() + 3600);
+    assert_eq!(one.ask("PUT", "/me/mood", Some(json!({"id": id, "until": 5}))).await.status, 400);
+    assert_eq!(one.ask("PUT", "/me/mood", Some(json!({"id": id, "until": later}))).await.status, 204);
+    let now = one.ask("GET", "/me/moods", None).await.json();
+    assert_eq!((&now["current"], &now["until"]), (&json!(id), &json!(later)));
+    let total = async |c: &Client| c.ask("POST", "/scenes/query", Some(json!({}))).await.json()["total"].as_u64().unwrap();
+    assert_eq!(total(&one).await, 2);
+    a.db.write(|c| Ok(c.execute("UPDATE sessions SET mood_until=1", [])?)).unwrap();
+    assert_eq!((total(&one).await, &one.ask("GET", "/me/moods", None).await.json()["current"]), (20, &Value::Null));
+    // A filter from somewhere else has no choices of this page, so the old ones go with the old filter.
+    let path = format!("/me/moods/{id}");
+    assert_eq!(one.ask("PATCH", &path, Some(json!({"name": "n"}))).await.json()["editor"], editor);
+    assert_eq!(one.ask("PATCH", &path, Some(json!({"filter": {"field": "id", "op": "any", "value": [3]}}))).await.json()["editor"], Value::Null);
+    a.sign_in.store(false, std::sync::atomic::Ordering::Relaxed);
+    let mut c = Client::new(&a);
+    let r = c.ask("PUT", "/me/mood", Some(json!({"id": id, "until": later}))).await;
+    assert!(!r.headers["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
+    c.cookie = r.cookie;
+    assert_eq!((total(&c).await, &c.ask("GET", "/me/moods", None).await.json()["until"]), (1, &json!(later)));
+    for (cookie, want) in [(format!("{id}.5"), 20), (format!("{id}.x"), 20), ("x".into(), 20), (id.to_string(), 1)] { c.cookie = Some(format!("alcova_mood={cookie}")); assert_eq!(total(&c).await, want, "{cookie}"); }
+}
+
+#[tokio::test]
+async fn a_mood_has_an_icon_of_its_own() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let one = Client::signed_in(&a, "One").await;
+    let new = |name: &str, icon: Value| json!({"name": name, "filter": {"field": "id", "op": "any", "value": [1]}, "icon": icon});
+    let made = one.ask("POST", "/me/moods", Some(new("m", json!("sun")))).await.json();
+    assert_eq!(made["icon"], "sun");
+    let path = format!("/me/moods/{}", made["id"]);
+    for (change, want) in [(json!({"name": "n"}), json!("sun")), (json!({"icon": "leaf"}), json!("leaf")), (json!({"icon": null}), Value::Null)] {
+        assert_eq!(one.ask("PATCH", &path, Some(change.clone())).await.json()["icon"], want, "{change}");
+    }
+    for bad in ["", "Sun", "a b", "<svg>", "averyveryverylongname"] {
+        assert_eq!(one.ask("POST", "/me/moods", Some(new("x", json!(bad)))).await.status, 400, "{bad}");
+        assert_eq!(one.ask("PATCH", &path, Some(json!({"icon": bad}))).await.status, 400, "{bad}");
+    }
+    assert_eq!(one.ask("GET", "/me/moods", None).await.json()["moods"][0]["icon"], Value::Null);
 }

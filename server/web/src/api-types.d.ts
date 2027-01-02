@@ -993,6 +993,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/moods/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** How many scenes would fit, before saving it */
+        post: operations["count"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/moods/{id}": {
         parameters: {
             query?: never;
@@ -4689,8 +4706,12 @@ export interface components {
         };
         /** @description What is left out stays as it is */
         ChangeMood: {
+            editor?: Record<string, never> | null;
+            /** @description The choices of the one before go with its filter, so send `editor` as well if you have them */
             filter?: Record<string, never> | null;
             guesses?: boolean | null;
+            /** @description None takes it away */
+            icon?: string | null;
             name?: string | null;
         };
         /** @enum {string} */
@@ -4781,6 +4802,11 @@ export interface components {
              * @description None for no mood
              */
             id?: number | null;
+            /**
+             * Format: int64
+             * @description Until then, in Unix seconds, such as the next morning. Otherwise until it is changed
+             */
+            until?: number | null;
         };
         /**
          * @example {
@@ -4994,6 +5020,12 @@ export interface components {
             since?: number;
             /** @description `waiting`, `running`, `done` or `failed` */
             state: string;
+        };
+        /** @description As in a mood */
+        CountMood: {
+            filter: Record<string, never>;
+            /** @default true */
+            guesses: boolean;
         };
         Counted: {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
@@ -6762,10 +6794,14 @@ export interface components {
             saved: components["schemas"]["MomentEdit"];
         };
         Mood: {
+            /** @description Optional editable choices for the client that saved it */
+            editor?: Record<string, never> | null;
             /** @description As for `/scenes/query` */
             filter: Record<string, never>;
             /** @description What a plugin found and nobody answered yet also leaves a scene out */
             guesses: boolean;
+            /** @description The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods */
+            icon?: string | null;
             /** Format: int64 */
             id: number;
             /** @example Something light */
@@ -6776,6 +6812,10 @@ export interface components {
              */
             scenes?: number | null;
         };
+        MoodCount: {
+            /** Format: int64 */
+            scenes: number;
+        };
         Moods: {
             /**
              * Format: int64
@@ -6783,6 +6823,11 @@ export interface components {
              */
             current?: number | null;
             moods: components["schemas"]["Mood"][];
+            /**
+             * Format: int64
+             * @description When it leaves that by itself, in Unix seconds
+             */
+            until?: number | null;
         };
         /** @description What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it. */
         More: {
@@ -6975,9 +7020,13 @@ export interface components {
          *     }
          */
         NewMood: {
+            /** @description Optional editable choices for the client that saved it */
+            editor?: Record<string, never> | null;
             filter: Record<string, never>;
             /** @default true */
             guesses: boolean;
+            /** @description The name of its icon, such as `sun`. An app that doesn't have it shows the one for moods */
+            icon?: string | null;
             name: string;
         };
         /** @enum {string} */
@@ -13033,6 +13082,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Mood"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CountMood"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoodCount"];
                 };
             };
             /** @description It didn't work. `code` says why */

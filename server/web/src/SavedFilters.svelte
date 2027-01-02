@@ -4,6 +4,7 @@
   import { app } from './lib/state.svelte'
   import { current, prepare, type Page, type Saved } from './lib/saved'
   import Icon from './Icon.svelte'
+  import { moods, some } from './lib/moods.svelte'
 
   let { page }: { page: Page } = $props()
   let rows = $state.raw<Saved[]>([]), open = $state(false), busy = $state(false), error = $state('')
@@ -85,6 +86,7 @@
     </button>
     <button class="new" aria-label="Save current filter" title="Save current filter" disabled={busy} onclick={() => edit('Save')}><Icon name="plus" />Save</button>
   </div>
+  {#if page === 'scenes' && !moods.panel && some(app.scenes)}<button class="asmood" onclick={() => moods.from(app.scenes)}><Icon name="mood" />Save as mood</button>{/if}
   {#if open}
     {#if mode !== 'list'}
       <form onsubmit={submit}>
@@ -139,6 +141,7 @@
   .toggle svg:last-child{width:14px;margin-left:auto;color:var(--dim)}
   .up{transform:rotate(180deg)}
   .new{flex:none;gap:2px}
+  .asmood{width:100%;border-top:1px solid var(--line)}
   .manage{color:var(--dim);min-width:42px;justify-content:center}
   .list{border-top:1px solid var(--line);max-height:min(34vh,320px);overflow:auto;padding:3px}
   .apply span,p{overflow-wrap:anywhere}

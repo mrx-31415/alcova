@@ -7,7 +7,7 @@ On a phone the pages are at the bottom of the screen, and the rest is behind **M
 You can also type what you're after in **Search everything**, also the name of a setting.
 
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
-- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
+- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [choose a mood](#choose-a-mood), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [make one of a performer who is there twice](#make-one-of-a-performer-who-is-there-twice), [undo a change](#undo-a-change)
 - For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
@@ -77,6 +77,25 @@ Start with a filter you like.
 You should see its name where it said **Saved filters**, and **Edited** once you change something.
 
 **Undo:** press •••, then **Delete**. That can't be undone, but no scene changes.
+
+## Choose a mood
+
+A mood is a filter for all of Alcova at once: every list, count and search follows it, and so do the lists plugins make for you.
+
+1. Press **Mood** in the bar at the top, and then **Make a mood**.
+2. Give it a name, and an icon if you like: it takes the place of the moon in the bar while you are in this mood. Under **Only**, choose tags, performers or studios a scene must have at least one of. Under **Never**, choose
+   what you don't want to see.
+3. Press **Save and use**. The line above the button says how many scenes are left.
+4. To take another one, or none, press **Mood** again and choose. It is for this device only, until you change it or the next
+   morning.
+
+For anything else, such as length or what you haven't watched, press **Open the filters** while you make it. Or start with a
+filter on **Scenes** and press **Save as mood**.
+
+**Never** leaves out a whole scene when a tag is on the scene, on one of its moments or on someone in it. A scene that nobody
+tagged can still show. **Only** is the safer choice there.
+
+You should see the name of the mood in the bar. Pages that look after the library, such as Duplicates, always show all of it.
 
 ## Play
 
