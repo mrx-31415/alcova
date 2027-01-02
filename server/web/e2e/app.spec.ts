@@ -4986,3 +4986,24 @@ test('a performer gets a spark on their own page, and one that cannot be saved i
   await page.route('**/api/v1/me/sparks', r => r.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Made up', field: null } } }))
   await press(); await expect(page.getByText('Your spark couldn’t be saved. Made up')).toBeVisible(); await count(0)
 })
+
+test('where sparks are is shown with the scene and with the performer, and played from there', async ({ page }, info) => {
+  await open(page); const headers = { origin: new URL(page.url()).origin }
+  const post = async (path: string, data: unknown) => (await page.request.post('/api/v1' + path, { headers, data })).json(), get = async (path: string) => (await page.request.get('/api/v1' + path)).json()
+  const all: { id: number; title: string; duration: number; performers: { id: number }[] }[] = (await post('/scenes/query', { limit: 200 })).items
+  // In a long video more counts as the same place.
+  const mine = all.filter(s => s.performers.length > 1 && s.duration < 1400)
+  // Not the scenes of the test before, which can run at the same time.
+  const n = info.config.projects.length + info.config.projects.findIndex(p => p.name === info.project.name); expect(mine.length).toBeGreaterThan(n); const { id, title, performers } = mine[n]
+  const clear = async () => { for (const s of await get('/me/sparks?scene=' + id)) await page.request.delete('/api/v1/me/sparks/' + s.id, { headers }) }
+  await clear(); const was = (await get('/scenes/' + id)).my.sparks as number, word = `${info.project.name}-${Date.now()}`
+  for (const [i, seconds] of [5, 6.5, 18].entries()) await post('/me/sparks', { request: word + i, scene: id, seconds })
+  await page.goto('/#/scene/' + id); const tab = page.getByRole('tab', { name: /^Sparks/ }); await expect(tab).toContainText(String(was + 3)); await tab.click()
+  const panel = page.getByRole('tabpanel', { name: /^Sparks/ }), places = panel.locator('.card'); await expect(places).toHaveCount(2); await expect(places.locator('.many')).toHaveText(['2', '1']); await noSideScroll(page)
+  await places.nth(1).getByRole('link', { name: '1 spark at 0:18' }).click(); await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBeGreaterThanOrEqual(15); await expect(page).toHaveURL(new RegExp(`#/scene/${id}$`))
+  // One more, given on this page, is there without opening it again.
+  await page.locator('.rrow .spark').click(); await expect(places.locator('.many')).toHaveText(['2', '2'])
+  await page.goto('/#/performer/' + performers[0].id); const one = page.locator('.places').getByRole('link', { name: `2 sparks at 0:05 in ${title}` }); await expect(page.getByRole('heading', { name: 'Sparks', exact: true })).toBeVisible()
+  const more = page.getByRole('button', { name: 'Show more' }); if (!(await one.count()) && (await more.count())) await more.click(); await expect(one).toBeVisible(); await noSideScroll(page)
+  await one.click(); await expect(page).toHaveURL(new RegExp(`#/scene/${id}/2$`)); await clear()
+})

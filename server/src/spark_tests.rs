@@ -3,6 +3,7 @@ use crate::App;
 use crate::tests::{Client, library};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -112,4 +113,40 @@ fn what_was_saved_by_the_old_name_still_works() {
     c.execute_batch(sql).unwrap();
     let all: String = c.query_row("SELECT (SELECT group_concat(query) FROM saved_filters)||(SELECT filter FROM moods)", [], |r| r.get(0)).unwrap();
     assert_eq!(all, "{\"filter\":{\"field\":\"my.sparks\",\"op\":\"gte\",\"value\":1},\"sort\":\"my.sparks\"},{\"q\":\"my.o\\\"\"}{\"field\":\"my.sparks\"}");
+}
+
+#[tokio::test]
+async fn sparks_close_together_are_one_place_with_a_picture_and_a_clip() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path());
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    // Given in any order: 10, 11 and 13 are near enough to each other, 2 and 60 are elsewhere.
+    let mut ids = vec![];
+    for (i, s) in [13.0, 60.0, 10.0, 2.0, 11.0].iter().enumerate() { ids.push(give(&one, json!({"request": i.to_string(), "scene": 1, "seconds": s})).await); }
+    give(&one, json!({"request": "x", "scene": 2, "seconds": 20})).await;
+    give(&one, json!({"request": "y", "scene": 2})).await;
+    give(&two, json!({"request": "a", "scene": 1, "seconds": 8})).await;
+    assert_eq!(one.ask("PUT", "/me/sparks/whose", Some(json!({"sparks": [ids[4]], "performer": 3}))).await.status, StatusCode::NO_CONTENT);
+    let places = async |c: &Client<'_>, q: &str| { let r = c.ask("GET", &format!("/me/sparks/places?{q}"), None).await.json(); (r["total"].clone(), r["items"].as_array().unwrap().iter().map(|p| json!([p["id"], p["scene"]["id"], p["seconds"], p["from"], p["sparks"], p["performers"]])).collect::<Value>()) };
+    assert_eq!(places(&one, "scene=1").await, (json!(3), json!([[ids[3], 1, 2.0, 0.0, 1, []], [ids[2], 1, 10.0, 7.0, 3, [3]], [ids[1], 1, 60.0, 57.0, 1, []]])));
+    // For one performer the place stays the same, and what was for someone else isn't counted.
+    let of = async |p: i64| places(&one, &format!("performer={p}")).await.1.as_array().unwrap().iter().map(|p| json!([p[1], p[2], p[4]])).collect::<HashSet<_>>();
+    assert_eq!(of(1).await, HashSet::from([json!([1, 2.0, 1]), json!([1, 10.0, 2]), json!([1, 60.0, 1]), json!([2, 20.0, 1])]));
+    assert_eq!(of(3).await, HashSet::from([json!([1, 2.0, 1]), json!([1, 10.0, 3]), json!([1, 60.0, 1])]));
+    let some = one.ask("GET", "/me/sparks/places?performer=1&limit=1&offset=1", None).await.json();
+    assert_eq!((some["total"].as_i64(), some["items"].as_array().unwrap().len()), (Some(4), 1));
+    for q in ["", "scene=1&performer=1", "scene=1&limit=501"] { assert_eq!(one.ask("GET", &format!("/me/sparks/places?{q}"), None).await.status, StatusCode::BAD_REQUEST, "{q}"); }
+    assert_eq!(one.ask("GET", "/me/sparks/places?scene=999", None).await.status, StatusCode::NOT_FOUND);
+    // What is made is for everyone's places, and each sees their own only.
+    assert_eq!(a.db.read(|c| crate::sparks::starts(c, 1)).unwrap(), [0.0, 5.0, 7.0, 57.0]);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='pictures' AND item IN (1,2)", [], |r| r.get::<_, i64>(0))?)).unwrap(), 2);
+    a.db.write(|c| Ok(c.execute("INSERT OR REPLACE INTO fingerprints SELECT file_id,'oshash','00000000000000aa' FROM scenes WHERE id=1", [])?)).unwrap();
+    let url = format!("/me/sparks/{}", ids[2]);
+    assert_eq!(one.ask("GET", &format!("{url}/picture"), None).await.status, StatusCode::NOT_FOUND);
+    for end in ["jpg", "mp4"] { let f = crate::moments::own_file(&a, "00000000000000aa", 7.0, end); std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(f, end).unwrap(); }
+    for (what, body) in [("picture", "jpg"), ("clip", "mp4")] {
+        let r = one.ask("GET", &format!("{url}/{what}"), None).await;
+        assert_eq!((r.status, &r.body[..]), (StatusCode::OK, body.as_bytes()));
+        assert_eq!(two.ask("GET", &format!("{url}/{what}"), None).await.status, StatusCode::NOT_FOUND);
+    }
 }

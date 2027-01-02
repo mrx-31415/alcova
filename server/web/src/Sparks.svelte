@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   /** A press says one liked this, just now. In a scene it remembers where the video is, and asks who it was for without stopping it. */
-  let { scene, performer, cast = [], view = null, length = 0, total = $bindable() }: { scene?: number; performer?: number; cast?: Schemas['Cast'][]; view?: Player | null; length?: number; total: number } = $props()
+  let { scene, performer, cast = [], view = null, length = 0, total = $bindable(), saved = $bindable(0) }: { scene?: number; performer?: number; cast?: Schemas['Cast'][]; view?: Player | null; length?: number; total: number; /** Goes up with each change that arrived */ saved?: number } = $props()
   type One = { key: string; seconds: number | null; id?: number; sent: Promise<number> }
   let before = $state.raw<Schemas['Spark'][]>([]), mine = $state.raw<One[]>([]), last = $state.raw<One[]>([]), chosen = $state<number | null>(null), row = $state<HTMLElement>(), inside = $state<HTMLButtonElement>()
   const all = $derived([...before.filter(b => !mine.some(m => m.id === b.id)), ...mine])
@@ -37,7 +37,7 @@
     const one: One = { key, seconds, sent }
     last = last.length && chosen == null && together(last.at(-1)!.seconds, seconds) ? [...last, one] : [one]
     chosen = null; mine = [...mine, one]; total++
-    sent.then(id => { one.id = id; mine = [...mine] }, e => { drop(one); saving.say(`Your spark couldn’t be saved. ${why(e)}`) })
+    sent.then(id => { one.id = id; mine = [...mine]; saved++ }, e => { drop(one); saving.say(`Your spark couldn’t be saved. ${why(e)}`) })
     burst(middle(from ?? inside), 12); close(6000)
   }
   function drop(one: One) { if (!mine.includes(one)) return; mine = mine.filter(m => m !== one); last = last.filter(m => m !== one); total-- }
@@ -48,7 +48,7 @@
     void after(async () => {
       let id: number
       try { id = await one.sent } catch { return }
-      try { await api.delete('/me/sparks/' + id) } catch (e) { mine = [...mine, one]; total++; saving.say(`Your spark couldn’t be taken back. ${why(e)}`) }
+      try { await api.delete('/me/sparks/' + id); saved++ } catch (e) { mine = [...mine, one]; total++; saving.say(`Your spark couldn’t be taken back. ${why(e)}`) }
     })
   }
   function whose(id: number) {
@@ -56,7 +56,7 @@
     chosen = now; close(now == null ? 6000 : 1500)
     void after(async () => {
       const ids = (await Promise.allSettled(of.map(o => o.sent))).flatMap(r => (r.status === 'fulfilled' ? [r.value] : []))
-      try { if (ids.length) await api.put('/me/sparks/whose', { sparks: ids, performer: now }) } catch (e) { if (last === of) chosen = was; saving.say(`Who it was for couldn’t be saved. ${why(e)}`) }
+      try { if (ids.length) { await api.put('/me/sparks/whose', { sparks: ids, performer: now }); saved++ } } catch (e) { if (last === of) chosen = was; saving.say(`Who it was for couldn’t be saved. ${why(e)}`) }
     })
   }
   const move = (e: HTMLElement, into: HTMLElement) => { into.append(e); return { destroy() { e.remove() } } }

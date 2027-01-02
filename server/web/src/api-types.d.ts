@@ -1228,6 +1228,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sparks/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where my sparks are: those close together in a video are one place
+         * @description Those without a time, as the ones counted in Stash before, are in none.
+         */
+        get: operations["places"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sparks/whose": {
         parameters: {
             query?: never;
@@ -1257,6 +1277,40 @@ export interface paths {
         post?: never;
         /** Take one of my sparks back */
         delete: operations["take_back"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sparks/{id}/clip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A few silent seconds from there, if they were made */
+        get: operations["clip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sparks/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture of where one of my sparks is, if one was made. They are made for the first of each place */
+        get: operations["picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9519,6 +9573,35 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        SparkPlace: {
+            /**
+             * Format: double
+             * @description Where its clip begins, a little before
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description Of its first spark: what its picture and clip are asked by
+             */
+            id: number;
+            /** @description Who they were for, where someone was named */
+            performers: number[];
+            scene: components["schemas"]["Card"];
+            /**
+             * Format: double
+             * @description Where that was given
+             */
+            seconds: number;
+            /**
+             * Format: int64
+             * @description How many there are; of a performer, those that count for them
+             */
+            sparks: number;
+        };
+        SparkPlaces: {
+            items: components["schemas"]["SparkPlace"][];
+            total: number;
+        };
         SpeedChange: {
             /**
              * Format: double
@@ -13774,6 +13857,42 @@ export interface operations {
             };
         };
     };
+    places: {
+        parameters: {
+            query?: {
+                /** @description In this scene, in the order of the video */
+                scene?: number | null;
+                /** @description Or those that count for this performer, the newest first */
+                performer?: number | null;
+                offset?: number;
+                /** @description 60 unless said, at most 500 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SparkPlaces"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     whose: {
         parameters: {
             query?: never;
@@ -13822,6 +13941,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    clip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The clip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    picture: {
+        parameters: {
+            query?: {
+                /** @description At most this wide: 480, 960 or 1440. Left out, the picture is sent as it was made */
+                w?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture, as JPEG, or WebP when a width is given */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
