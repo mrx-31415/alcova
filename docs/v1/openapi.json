@@ -3826,6 +3826,327 @@
         }
       }
     },
+    "/api/v1/me/sparks": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "My sparks in a scene, in the order they were given",
+        "description": "Those counted in Stash before aren't among them, as nothing but their time is known. `my.sparks` of the scene counts them too.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "scene",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Spark"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Give a scene or a performer a spark",
+        "description": "Ratings, favourites and plays stay as they are.",
+        "operationId": "give",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSpark"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SparkKept"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/sparks/places": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Where my sparks are: those close together in a video are one place",
+        "description": "Those without a time, as the ones counted in Stash before, are in none.",
+        "operationId": "places",
+        "parameters": [
+          {
+            "name": "scene",
+            "in": "query",
+            "description": "In this scene, in the order of the video",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "performer",
+            "in": "query",
+            "description": "Or those that count for this performer, the newest first",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "60 unless said, at most 500",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SparkPlaces"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/sparks/whose": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Say who in the scene some of my sparks were for",
+        "operationId": "whose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Whose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "All of them are for that one now"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/sparks/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Take one of my sparks back",
+        "operationId": "take_back",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/sparks/{id}/clip": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "A few silent seconds from there, if they were made",
+        "operationId": "clip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The clip",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/sparks/{id}/picture": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "A picture of where one of my sparks is, if one was made. They are made for the first of each place",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "description": "At most this wide: 480, 960 or 1440. Left out, the picture is sent as it was made",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture, as JPEG, or WebP when a width is given",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/{ticket}": {
       "get": {
         "tags": [
@@ -5236,7 +5557,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "`scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size`",
+            "description": "`scenes` (the default), `name`, `age`, `added`, `rating`, `sparks` or `photo_size`",
             "required": false,
             "schema": {
               "type": "string"
@@ -19311,7 +19632,7 @@
         "required": [
           "favorite",
           "plays",
-          "o",
+          "sparks",
           "resume_at"
         ],
         "properties": {
@@ -19323,10 +19644,6 @@
               "integer",
               "null"
             ],
-            "format": "int64"
-          },
-          "o": {
-            "type": "integer",
             "format": "int64"
           },
           "plays": {
@@ -19345,6 +19662,11 @@
             "type": "number",
             "format": "double",
             "description": "Where to go on, in seconds"
+          },
+          "sparks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sparks I gave it, with those counted in Stash before"
           }
         }
       },
@@ -19744,7 +20066,8 @@
       "MyPerson": {
         "type": "object",
         "required": [
-          "favorite"
+          "favorite",
+          "sparks"
         ],
         "properties": {
           "favorite": {
@@ -19757,6 +20080,11 @@
             ],
             "format": "int64",
             "example": 80
+          },
+          "sparks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sparks I gave them, with those of scenes they are in that were for nobody in particular"
           }
         }
       },
@@ -20314,6 +20642,49 @@
             ],
             "description": "Why looking up didn't work"
           }
+        }
+      },
+      "NewSpark": {
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "performer": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Who in the scene it is for. Left out, everyone in it"
+          },
+          "request": {
+            "type": "string",
+            "description": "Your own name for it, up to 64 characters. Sending the same again changes nothing"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Without one it is for the performer alone"
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where the video was"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "performer": null,
+          "request": "b1f0",
+          "scene": 1,
+          "seconds": 95.5
         }
       },
       "NewSpeedSuite": {
@@ -21719,6 +22090,17 @@
               "null"
             ],
             "description": "`scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size`"
+          },
+          "sparks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Sparks I gave them"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tags": {
             "type": [
@@ -26732,6 +27114,115 @@
           }
         }
       },
+      "Spark": {
+        "type": "object",
+        "required": [
+          "id",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "performer": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Who it was for; nobody means everyone in the scene"
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where the video was, if that is known"
+          }
+        }
+      },
+      "SparkKept": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SparkPlace": {
+        "type": "object",
+        "required": [
+          "id",
+          "seconds",
+          "from",
+          "sparks",
+          "performers",
+          "scene"
+        ],
+        "properties": {
+          "from": {
+            "type": "number",
+            "format": "double",
+            "description": "Where its clip begins, a little before"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of its first spark: what its picture and clip are asked by"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Who they were for, where someone was named"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Where that was given"
+          },
+          "sparks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are; of a performer, those that count for them"
+          }
+        }
+      },
+      "SparkPlaces": {
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SparkPlace"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "SpeedChange": {
         "type": "object",
         "required": [
@@ -30120,6 +30611,37 @@
             3,
             1,
             2
+          ]
+        }
+      },
+      "Whose": {
+        "type": "object",
+        "required": [
+          "sparks"
+        ],
+        "properties": {
+          "performer": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` for everyone in it"
+          },
+          "sparks": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Of one scene, at most 100"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "performer": 1,
+          "sparks": [
+            1
           ]
         }
       },

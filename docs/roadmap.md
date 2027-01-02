@@ -55,7 +55,7 @@ What is left of each, not what it once planned. Nothing here is promised.
 | [P2](https://github.com/mrx-31415/alcova/issues/25) | Pages load when a link is pressed ([#97](https://github.com/mrx-31415/alcova/pull/97)). Whether loading earlier helps isn't measured |
 | [P6](https://github.com/mrx-31415/alcova/issues/106) | The report of where time goes is in ([#198](https://github.com/mrx-31415/alcova/pull/198)). A check that runs by itself is undecided |
 | **Playback** | |
-| [U5](https://github.com/mrx-31415/alcova/issues/33) | A private way to say a scene was good, besides Os |
+| [U5](https://github.com/mrx-31415/alcova/issues/33) | Sparks are in on the web and the phone. The TV app and recommendations don't use them yet |
 | [U6](https://github.com/mrx-31415/alcova/issues/34) | Whether to remember which parts were watched |
 | **Plugins and workers** | |
 | [X2](https://github.com/mrx-31415/alcova/issues/38) | A walkthrough for someone else who writes a plugin. The parts are described under `v1/plugin-*.md` |

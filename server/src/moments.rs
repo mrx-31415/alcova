@@ -53,7 +53,7 @@ pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Re
     let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     Ok(all.into_iter().filter_map(|t| files_of(a, c, scene, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
 }
-/// Where a scene's moments start, and how long the clip there is. Moments that start together share the longest.
+/// Where a scene's moments and sparks start, and how long the clip there is. Moments that start together share the longest.
 fn clips(c: &Connection, s: &work::Settings, scene: i64) -> Result<Vec<(f64, f64)>> {
     let most = f64::from(s.moment_seconds);
     let mut out: Vec<(f64, f64)> = vec![];
@@ -63,6 +63,8 @@ fn clips(c: &Connection, s: &work::Settings, scene: i64) -> Result<Vec<(f64, f64
         let long = match end.map(|e| e - t).filter(|l| *l > 0.0) { None => most, Some(l) if s.whole_moments => l, Some(l) => l.min(most) };
         match out.last_mut().filter(|x| x.0 == t) { Some(x) => x.1 = x.1.max(long), None => out.push((t, long)) }
     }
+    // Where sparks are is shown the same way.
+    for t in crate::sparks::starts(c, scene)? { if let Err(i) = out.binary_search_by(|x| x.0.total_cmp(&t)) { out.insert(i, (t, most)); } }
     Ok(out)
 }
 /// What the moments of a scene lack: a picture always, a clip if previews are made.
@@ -290,14 +292,16 @@ fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
 }
 /// A picture of the moment, if one was made
 #[utoipa::path(get, path = "/moments/{id}/picture", tag = "Moments", params(("id" = i64, Path), crate::api::MaybeWidth), responses((status = 200, description = "The picture, as JPEG, or WebP when a width is given", content_type = "image/jpeg")))]
-async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<crate::api::MaybeWidth>, req: Request) -> R<Response> {
+async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<crate::api::MaybeWidth>, req: Request) -> R<Response> { send_picture(a, w, req, move |a| file_of(a, &who, id, false)).await }
+/// Sends the picture that `find` finds, made small first where a width is asked for.
+pub(crate) async fn send_picture(a: Arc<App>, w: crate::api::MaybeWidth, req: Request, find: impl FnOnce(&App) -> Result<PathBuf> + Send + 'static) -> R<Response> {
     let Some(w) = w.w else {
-        let p = blocking(move || file_of(&a, &who, id, false)).await?;
+        let p = blocking(move || find(&a)).await?;
         return crate::api::send(p, Some("image/jpeg"), req, "private, max-age=86400").await;
     };
     if !crate::pictures::WIDTHS.contains(&w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
     let b = a.clone();
-    let (f, ready) = blocking(move || { let f = file_of(&b, &who, id, false)?; let r = crate::pictures::sized_ready(&b, &f, w)?; Ok((f, r)) }).await?;
+    let (f, ready) = blocking(move || { let f = find(&b)?; let r = crate::pictures::sized_ready(&b, &f, w)?; Ok((f, r)) }).await?;
     if let Some(p) = ready { return crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await; }
     // Made small one at a time, like covers. Scrolled past, the request is dropped while it waits.
     let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;

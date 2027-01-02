@@ -29,7 +29,7 @@ pub fn translate(mode: &str, find: &Value, object: &Value, gone: &HashSet<i64>) 
         "rating" => json!("my.rating"),
         "play_count" => json!("my.plays"),
         "last_played_at" => json!("my.last_played"),
-        "o_counter" => json!("my.o"),
+        "o_counter" => json!("my.sparks"),
         "scenes_count" => json!("scenes"),
         s if s == "random" || s.starts_with("random_") => {
             // The number keeps the order the same while paging.
@@ -112,7 +112,7 @@ fn compare(name: &str, modifier: &str, value: &Value, all: &mut Vec<Value>) -> R
     let (field, text) = match name {
         "rating100" => ("my.rating", false),
         "play_count" => ("my.plays", false),
-        "o_counter" => ("my.o", false),
+        "o_counter" => ("my.sparks", false),
         "last_played_at" => ("my.last_played", false),
         "scene_count" => ("scenes", false),
         "height_cm" => ("height_cm", false),

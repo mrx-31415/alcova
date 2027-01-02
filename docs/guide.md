@@ -109,6 +109,11 @@ Start by opening a scene.
    On a touch screen, hold the picture and turn around your finger for small steps: near it is finer, further out is faster.
    A mouse can do that too. On a touchpad, slide two fingers sideways over the picture: slow is exact, fast goes far. With a mouse wheel, hold Shift.
 3. With a keyboard: space plays, the arrows skip, `m` is the sound, `f` is full screen, and `n` and `p` go to the next and previous moment.
+4. While it plays, press **Spark** (or the `o` key) whenever you like something. Press it as often as you want. If several people are
+   in the scene, their faces show for a few seconds: press one if it was for them. Your sparks are bolts on the line of the player, which
+   glows more where there are more. Point at one, or slide a finger there, to see its picture and a few seconds of it. Pressing it, or
+   letting go there, plays that part. Pointing at a moment shows its picture too. Sparks are also listed with a picture and a short preview, under **Sparks** below the video and on
+   the page of a performer. Performers have the button on their own page too, and you can sort by **Sparks**.
 
 You should see **Resume** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
 a short video.

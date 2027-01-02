@@ -25,7 +25,7 @@
     people.who = next.length === mine.length && next.every(x => mine.includes(x)) ? null : next
     keep()
   }
-  type Ranges = 'age' | 'photo_size' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
+  type Ranges = 'age' | 'photo_size' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'sparks' | 'active'
   type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing'
   type Yes = 'tattoos' | 'piercings' | 'alive' | 'linked' | 'photo'
   let pause: ReturnType<typeof setTimeout>
@@ -86,7 +86,7 @@
       { key: 'bust', name: 'Bust, inches', as: 'measurements', range: [26, 50] }, { key: 'cup', name: 'Cup', as: 'bra breast size', cups: true }, { key: 'waist', name: 'Waist, inches', as: 'measurements', range: [18, 50] }, { key: 'hips', name: 'Hips, inches', as: 'measurements', range: [20, 60] },
       { key: 'breast_type', name: 'Breasts', as: 'breast type', picks: words('Natural', 'Fake') }, { key: 'breasts', name: 'Breast size', picks: SIZES }, { key: 'butt', name: 'Butt', picks: SIZES },
       { key: 'shape', name: 'Shape', as: 'figure', picks: words('Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle') }] },
-    { name: 'Favourites and rating', has: [{ key: 'loved', name: 'Favourites', as: 'favorites heart', loved: true }, { key: 'rating', name: 'My rating, out of 10', as: 'stars score', range: [0, 10, 10] }] },
+    { name: 'Favourites and rating', has: [{ key: 'loved', name: 'Favourites', as: 'favorites heart', loved: true }, { key: 'rating', name: 'My rating, out of 10', as: 'stars score', range: [0, 10, 10] }, { key: 'sparks', name: 'Sparks I gave', as: 'liked appreciation count', range: [0, 99999] }] },
     { name: 'Pictures', has: [{ key: 'photo_size', name: 'Photo size', as: 'picture image small longest side pixels', range: [1, 20000] }] },
     { name: 'Details missing', has: [{ key: 'missing', name: 'Details missing', picks: LACKS.map(([value, name]) => ({ value, name })) }, { key: 'photo', name: 'Photo', as: 'picture image', three: ['Has one', 'Has none'] }, { key: 'linked', name: 'At a database', as: 'stashdb link', three: ['Linked', 'Not linked'] }] },
   ])
