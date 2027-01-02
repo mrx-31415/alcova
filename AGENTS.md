@@ -22,6 +22,17 @@ See [development notes](docs/development.md) for the file map, commands, WebKit 
   possible. If the tool yields, resume the same wait with the longest practical timeout. Avoid separate log
   polls. Read the failure and its immediate context before retrying. Report pending CI honestly.
 
+## Keep issues true
+
+An issue says what is left, so that the next one to read it can trust it.
+
+- Something bigger than a small fix has an issue before work starts. Look for an open one first.
+- A PR says `Closes #N` only when everything under "Done when" is met. Otherwise it says `Part of #N`, and the issue gets
+  a comment with what is in and what is left.
+- When a plan changes, change the issue's text. What is put off becomes an issue of its own, not a line in a merged PR.
+- A design PR that was built in another PR is closed with a link to it.
+- `docs/roadmap.md` gives the direction. Change it in the same PR when that changes.
+
 ## Test requirements
 - **Coverage only goes up.** `scripts/coverage-floor` is the least share of the server's lines that tests must reach; raise it
   when it grows. Web coverage keeps its aggregate floors and requires 100% in each of `lib/filter.ts`,
