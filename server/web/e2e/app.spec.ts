@@ -5036,6 +5036,16 @@ test('where sparks are is shown with the scene and with the performer, and playe
   await places.nth(1).getByRole('link', { name: '1 spark at 0:18' }).click(); await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) => Math.round(v.currentTime))).toBeGreaterThanOrEqual(15); await expect(page).toHaveURL(new RegExp(`#/scene/${id}$`))
   // One more, given on this page, is there without opening it again.
   await page.locator('.rrow .spark').click(); await expect(places.locator('.many')).toHaveText(['2', '2'])
+  // On the line of the player too: pointing at a spark shows its own picture and the face it was for, and pressing it goes to a little before.
+  const first = (await get('/me/sparks?scene=' + id)).find((s: { seconds: number }) => s.seconds === 5).id as number, cast = (await get('/scenes/' + id)).cast as { id: number; picture: string | null }[], named = cast.find(c => c.id === performers[0].id && c.picture)
+  if (named) await page.request.put('/api/v1/me/sparks/whose', { headers, data: { sparks: [first], performer: named.id } })
+  await page.route(/\/me\/sparks\/\d+\/picture/, r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"/>' }))
+  await page.reload(); const player = page.locator('.player'), bolt = player.locator('.fleck').first(), card = player.locator('.tip .spot'), line = player.getByRole('slider', { name: 'Position' }); await expect(player.locator('.fleck')).toHaveCount(2); await expect(player.locator('.glow')).toHaveCount(2)
+  await line.scrollIntoViewIfNeeded(); await player.hover({ position: { x: 60, y: 60 } }); const spot = (await bolt.boundingBox())!, along = (await line.boundingBox())!, x = spot.x + spot.width / 2, y = along.y + along.height / 2
+  await page.mouse.move(x, y); await expect(card).toBeVisible(); await expect(card.locator('img').first()).toHaveAttribute('src', `/api/v1/me/sparks/${first}/picture?at=2&w=480`); await expect(player.locator('.tip .word')).toContainText('0:05'); await expect(player.locator('.tip .word')).toContainText('2 sparks')
+  await expect(card.locator('.photo')).toHaveCount(named ? 1 : 0); await noSideScroll(page)
+  await page.mouse.move(along.x + along.width * 0.9, y); await expect(card).toBeHidden(); await expect(player.locator('.tip')).toBeVisible()
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); await expect.poll(() => player.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(5); await expect(line).toHaveAttribute('aria-valuenow', /^[2-4]$/); await expect(card).toBeHidden()
   await page.goto('/#/performer/' + performers[0].id); const one = page.locator('.places').getByRole('link', { name: `2 sparks at 0:05 in ${title}` }); await expect(page.getByRole('heading', { name: 'Sparks', exact: true })).toBeVisible()
   const more = page.getByRole('button', { name: 'Show more' }); if (!(await one.count()) && (await more.count())) await more.click(); await expect(one).toBeVisible(); await noSideScroll(page)
   await one.click(); await expect(page).toHaveURL(new RegExp(`#/scene/${id}/2$`)); await clear()
