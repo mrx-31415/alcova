@@ -329,4 +329,27 @@ class CoreTest {
         assertEquals("A quarter of your top 8 placed", reached(with(1), with(2), slots)?.text); assertEquals(null, reached(with(2), with(3), slots)); assertEquals(null, reached(with(2), with(2), slots))
         assertEquals("Half of your top 8 placed", reached(with(3), with(5), slots)?.text); assertEquals("All of your top 8 placed", reached(with(7), with(8), slots)?.text); assertEquals(true, festive(100) && !festive(101))
     }
+
+    @Test fun `a mood lasts until the next morning`() {
+        val zone = java.time.ZoneId.of("Europe/Stockholm"); fun at(day: Int, hour: Int) = java.time.LocalDateTime.of(2027, 1, day, hour, 0).atZone(zone).toInstant()
+        for ((from, to) in listOf(at(10, 21) to at(11, 5), at(10, 1) to at(10, 5), at(10, 5) to at(11, 5))) assertEquals(to.epochSecond, morning(from, zone))
+    }
+
+    @Test fun `this device keeps its mood without signing in, and tells it only to its server`() = runBlocking {
+        val (ours, other) = MockWebServer().apply { start() } to MockWebServer().apply { start() }
+        var kept: String? = null
+        fun api() = Api(ours.url("/"), null, cookies = MoodCookie(ours.url("/"), { kept }, { kept = it }))
+        ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_mood=7.1900000000; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600").addHeader("set-cookie", "other=1; Path=/").build())
+        ours.enqueue(answer("""{"current":7,"until":1900000000,"moods":[{"id":7,"name":"Slow","icon":"wave","scenes":3,"filter":{}},{"id":8,"name":"Gone"}]}"""))
+        other.enqueue(answer("x"))
+        api().mood(7)
+        assertTrue(ours.takeRequest().body!!.utf8().matches(Regex("""\{"id":7,"until":\d+\}""")))
+        // Also after the app was started again.
+        val m: Moods = api().get("/me/moods")
+        assertEquals("alcova_mood=7.1900000000", ours.takeRequest().headers["cookie"]); assertEquals("wave", m.now?.icon); assertNull(m.moods[1].scenes)
+        api().http.newCall(Request.Builder().url(other.url("/")).build()).execute().close(); assertNull(other.takeRequest().headers["cookie"])
+        ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_mood=; HttpOnly; Path=/; Max-Age=0").build())
+        api().mood(null); assertEquals("{}", ours.takeRequest().body!!.utf8()); assertNull(kept)
+        ours.close(); other.close()
+    }
 }

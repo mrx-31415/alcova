@@ -1,5 +1,9 @@
 package io.github.mrx31415.alcova.tv
 
+import androidx.tv.material3.Surface
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -88,6 +92,8 @@ import kotlinx.coroutines.flow.first
     // The web app's bar: the name, and the pages.
     Row(Modifier.padding(start = Edge - 20.dp, end = Edge - 20.dp, top = 20.dp, bottom = 10.dp).fillMaxWidth().clip(round(26)).background(Ink.glass).border(1.dp, Ink.line, round(26)).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         Logo(22)
+        // Left of the pages, as having the focus opens one: from Home it is one press away, and no page opens on the way.
+        if (a.moods.moods.isNotEmpty()) MoodButton(a, page)
         // Up goes to the page one is on, not to whichever name is above: having the focus is what opens a page.
         Pills(tabs.map { if (it == Tab.Settings && a.update.found != null) "${it.label}  •" else it.label }, at, { a.tab = tabs[it] }, page, "tab", Modifier.otherwise(page), menu)
     }
@@ -141,6 +147,19 @@ import kotlinx.coroutines.flow.first
                     }
                 }
             }
+        }
+    }
+}
+
+/** Which mood everything follows. Without any there is nothing to choose, and they are made in a browser. */
+@Composable private fun MoodButton(a: Alcova, page: Page) {
+    val menus = LocalMenus.current; val now = a.moods.now
+    Surface({ menus.open = Menu("Mood, until tomorrow morning. Make and change them in a browser", listOf(Option("No mood", now == null, MoodIcons.NONE) { a.mood(null) }) + a.moods.moods.filter { it.scenes != null }.map { m -> Option(m.name, m.id == now?.id, MoodIcons.of(m.icon)) { a.mood(m.id) } }) },
+        Modifier.testTag("mood").remembered(page, "mood").semantics { contentDescription = "Mood" + (now?.let { ": ${it.name}" } ?: "") }, shape = ClickableSurfaceDefaults.shape(round(20)), scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (now == null) Color.Transparent else Ink.up, contentColor = if (now == null) Ink.dim else Ink.accent, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Drawn(MoodIcons.of(now?.icon), Modifier.size(20.dp))
+            Text(now?.name ?: "Mood", Modifier.widthIn(max = 120.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
