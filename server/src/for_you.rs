@@ -61,13 +61,13 @@ pub struct Ranked { key: (Viewer, u64, u64), points: Vec<Point>, /** Each scene 
 /// The order as it is now. Working it out takes a while in a large library, so it is kept until it can differ.
 fn ranked(a: &App, c: &Connection, who: &Viewer) -> Result<Arc<Ranked>> {
     // Read before the points, so a change meanwhile makes it older, never newer, than it says.
-    let key = (who.clone(), a.revision.load(Relaxed), a.mine_revision(who.person));
-    let points = points(c, who.person)?;
-    if let Some(r) = a.for_you.lock().unwrap().get(&who.person) && r.key == key && r.points == points { return Ok(r.clone()) }
+    let key = (who.clone(), a.revision.load(Relaxed), a.mine_revision(who.profile));
+    let points = points(c, who.profile)?;
+    if let Some(r) = a.for_you.lock().unwrap().get(&who.profile) && r.key == key && r.points == points { return Ok(r.clone()) }
     let scenes = order(a, c, who, &points)?;
     let revision = mark(scenes.iter().map(|s| s.0));
     let r = Arc::new(Ranked { key, points, scenes, revision });
-    a.for_you.lock().unwrap().insert(who.person, r.clone());
+    a.for_you.lock().unwrap().insert(who.profile, r.clone());
     Ok(r)
 }
 
@@ -84,8 +84,8 @@ pub struct Point { kind: String, item: i64, favorite: bool, rating: Option<i64>,
 /// Everything the person said about performers, studios and tags, each with what it adds to a scene.
 fn points(c: &Connection, person: i64) -> Result<Vec<Point>> {
     let mut all: HashMap<(String, i64), (bool, Option<i64>)> = HashMap::new();
-    for r in c.prepare_cached("SELECT kind,item FROM favorites WHERE person_id=?1 AND kind IN ('performer','studio','tag')")?.query_map([person], |r| Ok((r.get(0)?, r.get(1)?)))? { all.entry(r?).or_default().0 = true; }
-    for r in c.prepare_cached("SELECT kind,item,rating FROM ratings WHERE person_id=?1 AND kind IN ('performer','studio','tag')")?.query_map([person], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))? { let (k, v) = r?; all.entry(k).or_default().1 = Some(v); }
+    for r in c.prepare_cached("SELECT kind,item FROM favorites WHERE profile_id=?1 AND kind IN ('performer','studio','tag')")?.query_map([person], |r| Ok((r.get(0)?, r.get(1)?)))? { all.entry(r?).or_default().0 = true; }
+    for r in c.prepare_cached("SELECT kind,item,rating FROM ratings WHERE profile_id=?1 AND kind IN ('performer','studio','tag')")?.query_map([person], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))? { let (k, v) = r?; all.entry(k).or_default().1 = Some(v); }
     let mut all: Vec<Point> = all.into_iter().map(|((kind, item), (favorite, rating))| {
         let weight = match kind.as_str() { "performer" => 1.0, "studio" => 0.5, _ => 0.35 };
         let points = weight * (if favorite { 3.0 } else { 0.0 } + rating.map_or(0.0, |r| (r - 50) as f64 / 25.0));
@@ -103,7 +103,7 @@ fn order(a: &App, c: &Connection, who: &Viewer, points: &[Point]) -> Result<Vec<
         for s in c.prepare_cached(sql)?.query_map([p.item], |r| r.get(0))? { let e = found.entry(s?).or_default(); e.0 += p.points; e.1.push(i); }
     }
     // Watched ones aren't new. Those without a file can't be played.
-    let watched: std::collections::HashSet<i64> = c.prepare_cached("SELECT DISTINCT scene_id FROM history WHERE person_id=?1 AND what='play'")?.query_map([who.person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let watched: std::collections::HashSet<i64> = c.prepare_cached("SELECT DISTINCT scene_id FROM history WHERE profile_id=?1 AND what='play'")?.query_map([who.profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut newest = c.prepare_cached("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.created_at DESC,s.id DESC")?;
     let there: Vec<i64> = newest.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut all: Vec<(i64, f64, Vec<usize>)> = a.index.seen(who, there).into_iter().filter(|s| !watched.contains(s)).map(|s| { let (n, why) = found.remove(&s).unwrap_or_default(); (s, n, why) }).collect();
@@ -124,7 +124,7 @@ fn order(a: &App, c: &Connection, who: &Viewer, points: &[Point]) -> Result<Vec<
 async fn for_you(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<Suggestions>> {
     let maker = blocking({ let a = a.clone(); move || Ok(recommend::maker(&a)?) }).await?;
     blocking(move || a.db.read(|c| {
-        let by = maker.as_ref().map(|m| recommender(&a, c, m, who.id)).transpose()?;
+        let by = maker.as_ref().map(|m| recommender(&a, c, m, who.profile)).transpose()?;
         // For someone it knows nothing of yet, all its lists are empty. The simple order says more than those.
         if let Some(b) = &by && b.state == Lists::Ready && let Some(at) = b.at && let s = recommend::shown(&a, c, &b.plugin, &who.viewer, at)? && s.lanes.iter().any(|l| !l.scenes.is_empty()) {
             let lanes: Vec<SuggestionLane> = s.lanes.iter().map(|l| SuggestionLane { id: l.id.clone(), name: l.name.clone(), about: l.about.clone(), total: l.scenes.len() }).collect();
@@ -166,8 +166,8 @@ async fn for_you(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<Suggest
 async fn agree(State(a): S, who: Who, Json(b): Json<Agree>) -> R<Json<Recommender>> {
     blocking(move || {
         let Some(m) = recommend::maker(&a)? else { return Err(Problem::field("on", "No plugin that makes lists is on").into()) };
-        recommend::agree(&a, &m.0, who.id, b.on)?;
-        a.db.read(|c| Ok(Json(recommender(&a, c, &m, who.id)?)))
+        recommend::agree(&a, &m.0, who.profile, b.on)?;
+        a.db.read(|c| Ok(Json(recommender(&a, c, &m, who.profile)?)))
     }).await
 }
 pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(for_you, agree)) }

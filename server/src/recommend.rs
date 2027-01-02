@@ -1,7 +1,7 @@
 //! Lists of scenes a plugin makes for a person who asked for them (docs/v1/plugin-recommendations.md). The plugin gets a
 //! copy of what that person sees and did, works on it in the background, and hands back whole lists. Pages show the last
 //! good ones: no page ever waits for the plugin, and access is checked again each time they are shown.
-use crate::auth::{Scope, person};
+use crate::auth::{Scope, of_profile};
 use crate::db::now;
 use crate::for_you::SuggestedFor;
 use crate::pages::{self, Page};
@@ -48,13 +48,13 @@ pub fn maker(a: &App) -> Result<Option<(String, String, String)>> {
 }
 fn options(plugin: &str) -> Value { json!({"plugin": plugin, "kind": KIND}) }
 pub fn agreed(a: &App, plugin: &str, who: i64) -> bool {
-    a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_people WHERE person_id=?1 AND plugin=?2")?.exists(params![who, plugin])?)).unwrap_or(false)
+    a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_people WHERE profile_id=?1 AND plugin=?2")?.exists(params![who, plugin])?)).unwrap_or(false)
 }
 /// A person's yes, or their no, which also deletes all that was made.
 pub fn agree(a: &App, plugin: &str, who: i64, yes: bool) -> Result<()> {
     a.db.write(|c| {
-        if yes { c.execute("INSERT OR IGNORE INTO plugin_people(person_id,plugin,since) VALUES(?1,?2,?3)", params![who, plugin, now()])?; return Ok(()) }
-        c.execute("DELETE FROM plugin_people WHERE person_id=?1 AND plugin=?2", params![who, plugin])?;
+        if yes { c.execute("INSERT OR IGNORE INTO plugin_people(profile_id,plugin,since) VALUES(?1,?2,?3)", params![who, plugin, now()])?; return Ok(()) }
+        c.execute("DELETE FROM plugin_people WHERE profile_id=?1 AND plugin=?2", params![who, plugin])?;
         c.execute("DELETE FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state<>'running'", params![who, options(plugin).to_string()])?;
         Ok(())
     })?;
@@ -86,18 +86,19 @@ fn made_from(a: &App, c: &Connection, who: &Viewer, base: &str) -> Result<String
         *library = (at, one("SELECT concat_ws('.',(SELECT concat_ws('.',count(*),max(id),max(updated_at),sum(organized)) FROM scenes),(SELECT count(*) FROM scene_tags),(SELECT count(*) FROM scene_performers),(SELECT concat_ws('.',count(*),max(updated_at)) FROM performers),
             (SELECT concat_ws('.',count(*),max(updated_at)) FROM tags),(SELECT count(*) FROM tag_parents),(SELECT concat_ws('.',count(*),max(updated_at)) FROM studios),(SELECT concat_ws('.',count(*),max(id)) FROM markers),(SELECT concat_ws('.',count(*),count(missing_since),count(duration)) FROM files))", &[])?);
     }
-    let mine = one("SELECT concat_ws('.',(SELECT concat_ws('.',count(*),max(id)) FROM history WHERE person_id=?1),(SELECT concat_ws('.',count(*),sum(rating*(item%9973+7)*(length(kind)+3))) FROM ratings WHERE person_id=?1),
-        (SELECT concat_ws('.',count(*),sum((item%99991+7)*(length(kind)+3))) FROM favorites WHERE person_id=?1),(SELECT max(updated_at) FROM progress WHERE person_id=?1))", &[&who.person])?;
-    Ok(format!("{base}{}{}/{mine}", pages::access(who), library.1))
+    let mine = one("SELECT concat_ws('.',(SELECT concat_ws('.',count(*),max(id)) FROM history WHERE profile_id=?1),(SELECT concat_ws('.',count(*),sum(rating*(item%9973+7)*(length(kind)+3))) FROM ratings WHERE profile_id=?1),
+        (SELECT concat_ws('.',count(*),sum((item%99991+7)*(length(kind)+3))) FROM favorites WHERE profile_id=?1),(SELECT max(updated_at) FROM progress WHERE profile_id=?1))", &[&who.profile])?;
+    let limit = who.within.as_ref().map_or(String::new(), |w| format!("{w:?}/"));
+    Ok(format!("{base}{}{limit}{}/{mine}", pages::access(who), library.1))
 }
 /// Queues new lists for those whose taste or library changed, once it is quiet.
 pub fn pass(a: &App, plugin: &str, now: i64) -> Result<()> {
     tidy(a, plugin)?;
     let Some((id, _, base)) = maker(a)?.filter(|m| m.0 == plugin) else { return Ok(()) };
     type Row = (i64, Option<i64>, Option<String>, Option<String>);
-    let all: Vec<Row> = a.db.read(|c| Ok(c.prepare_cached("SELECT person_id,tried_at,made_from,error FROM plugin_people WHERE plugin=?1")?.query_map([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?))?;
+    let all: Vec<Row> = a.db.read(|c| Ok(c.prepare_cached("SELECT profile_id,tried_at,made_from,error FROM plugin_people WHERE plugin=?1")?.query_map([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?))?;
     for (who, tried, made, error) in all {
-        let Some(p) = a.db.read(|c| person(c, who, Scope::Read, None))? else { continue };
+        let Some(p) = of_profile(a, who, Scope::Read)? else { continue };
         let from = a.db.read(|c| made_from(a, c, &p.viewer, &base))?;
         let due = {
             let mut all = a.recommend.changed.lock().unwrap();
@@ -121,11 +122,11 @@ pub fn job(a: &App, who: i64, options: &Value) -> Result<Option<Prepared>> {
     let id = plugins::kind_plugin(options);
     let Some((m, base, settings)) = plugins::working(a, &id, KIND)? else { return Ok(None) };
     if !agreed(a, &id, who) { return Ok(None) }
-    let Some(p) = a.db.read(|c| person(c, who, Scope::Read, None))? else { return Ok(None) };
+    let Some(p) = of_profile(a, who, Scope::Read)? else { return Ok(None) };
     let at = now();
     // Read before the copy is made: a change meanwhile makes the lists older, never newer, than they say.
     let from = a.db.read(|c| made_from(a, c, &p.viewer, &base))?;
-    a.db.write(|c| Ok(c.execute("UPDATE plugin_people SET tried_at=?3,error=NULL WHERE person_id=?1 AND plugin=?2", params![who, id, at])?))?;
+    a.db.write(|c| Ok(c.execute("UPDATE plugin_people SET tried_at=?3,error=NULL WHERE profile_id=?1 AND plugin=?2", params![who, id, at])?))?;
     let fields = json!({"kind": KIND, "at": at}).as_object().cloned().unwrap_or_default();
     Ok(Some(Prepared { plugin: id, m, fields, files: vec![], settings, ctx: json!({"at": at, "from": from}) }))
 }
@@ -167,9 +168,9 @@ pub fn snapshot(a: &App, who: &Viewer, at: i64, file: &Path) -> Result<()> {
         let all: Vec<i64> = c.prepare("SELECT id FROM scenes")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let seen: HashSet<i64> = a.index.seen(who, all).into_iter().collect();
         let (mut performers, mut tags, mut studios, mut moments) = (HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new());
-        let me: &[&dyn rusqlite::ToSql] = &[&who.person];
+        let me: &[&dyn rusqlite::ToSql] = &[&who.profile];
         copy(c, &to, "scenes", "SELECT s.id,s.title,s.details,s.date,s.studio_id,s.organized,s.created_at,f.id IS NOT NULL AND f.missing_since IS NULL,f.duration,f.width,f.height,f.bit_rate,
-            (SELECT rating FROM ratings WHERE person_id=?1 AND kind='scene' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='scene' AND item=s.id),(SELECT watched FROM progress WHERE person_id=?1 AND scene_id=s.id)
+            (SELECT rating FROM ratings WHERE profile_id=?1 AND kind='scene' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE profile_id=?1 AND kind='scene' AND item=s.id),(SELECT watched FROM progress WHERE profile_id=?1 AND scene_id=s.id)
             FROM scenes s LEFT JOIN files f ON f.id=s.file_id", me, |r| { let k = seen.contains(&id(&r[0])); if k { studios.insert(id(&r[4])); } k })?;
         copy(c, &to, "scene_performers", "SELECT scene_id,performer_id FROM scene_performers", &[], |r| { let k = seen.contains(&id(&r[0])); if k { performers.insert(id(&r[1])); } k })?;
         copy(c, &to, "scene_tags", "SELECT scene_id,tag_id FROM scene_tags", &[], |r| { let k = seen.contains(&id(&r[0])); if k { tags.insert(id(&r[1])); } k })?;
@@ -177,13 +178,13 @@ pub fn snapshot(a: &App, who: &Viewer, at: i64, file: &Path) -> Result<()> {
         copy(c, &to, "moment_tags", "SELECT marker_id,tag_id FROM marker_tags", &[], |r| { let k = moments.contains(&id(&r[0])); if k { tags.insert(id(&r[1])); } k })?;
         // Someone who sees everything also has the tags and studios that only hold others.
         let everything = who.sees_all();
-        copy(c, &to, "studios", "SELECT id,name,parent_id,(SELECT rating FROM ratings WHERE person_id=?1 AND kind='studio' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='studio' AND item=s.id) FROM studios s", me,
+        copy(c, &to, "studios", "SELECT id,name,parent_id,(SELECT rating FROM ratings WHERE profile_id=?1 AND kind='studio' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE profile_id=?1 AND kind='studio' AND item=s.id) FROM studios s", me,
             |r| { if !everything && !studios.contains(&id(&r[2])) { r[2] = Cell::Null; } everything || studios.contains(&id(&r[0])) })?;
-        copy(c, &to, "tags", "SELECT t.id,t.name,k.name,k.grp,k.service,k.external_id,(SELECT rating FROM ratings WHERE person_id=?1 AND kind='tag' AND item=t.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='tag' AND item=t.id) FROM tags t LEFT JOIN tag_categories k ON k.id=t.category_id", me, |r| everything || tags.contains(&id(&r[0])))?;
+        copy(c, &to, "tags", "SELECT t.id,t.name,k.name,k.grp,k.service,k.external_id,(SELECT rating FROM ratings WHERE profile_id=?1 AND kind='tag' AND item=t.id),EXISTS(SELECT 1 FROM favorites WHERE profile_id=?1 AND kind='tag' AND item=t.id) FROM tags t LEFT JOIN tag_categories k ON k.id=t.category_id", me, |r| everything || tags.contains(&id(&r[0])))?;
         copy(c, &to, "tag_parents", "SELECT child_id,parent_id FROM tag_parents", &[], |r| everything || tags.contains(&id(&r[0])) && tags.contains(&id(&r[1])))?;
         copy(c, &to, "tag_ids", "SELECT item,service,id FROM external_ids WHERE kind='tag'", &[], |r| everything || tags.contains(&id(&r[0])))?;
-        copy(c, &to, "performers", "SELECT id,name,gender,birthdate,country,ethnicity,eye_color,hair_color,height_cm,weight_kg,measurements,breast_type,tattoos,piercings,(SELECT rating FROM ratings WHERE person_id=?1 AND kind='performer' AND item=p.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?1 AND kind='performer' AND item=p.id) FROM performers p", me, |r| performers.contains(&id(&r[0])))?;
-        copy(c, &to, "history", "SELECT scene_id,what,at FROM history WHERE person_id=?1 ORDER BY at", me, |r| seen.contains(&id(&r[0])))?;
+        copy(c, &to, "performers", "SELECT id,name,gender,birthdate,country,ethnicity,eye_color,hair_color,height_cm,weight_kg,measurements,breast_type,tattoos,piercings,(SELECT rating FROM ratings WHERE profile_id=?1 AND kind='performer' AND item=p.id),EXISTS(SELECT 1 FROM favorites WHERE profile_id=?1 AND kind='performer' AND item=p.id) FROM performers p", me, |r| performers.contains(&id(&r[0])))?;
+        copy(c, &to, "history", "SELECT scene_id,what,at FROM history WHERE profile_id=?1 ORDER BY at", me, |r| seen.contains(&id(&r[0])))?;
         Ok(())
     })?;
     to.execute_batch("COMMIT")?;
@@ -242,7 +243,7 @@ pub fn result(a: &App, plugin: &str, who: i64, ctx: &Value, result: &Value, dir:
     // Someone who said no meanwhile has no row, and gets nothing.
     ensure!(pages.is_empty() || plugins::working(a, plugin, pages::KIND)?.is_some(), "It made pages without asking to add them");
     a.db.write(|c| {
-        if c.execute("UPDATE plugin_people SET lanes=?3,made_from=?4,made_at=?5,error=NULL WHERE person_id=?1 AND plugin=?2", params![who, plugin, serde_json::to_string(&lanes)?, ctx["from"].as_str(), ctx["at"].as_i64()])? > 0 { pages::keep(c, plugin, who, &pages)?; }
+        if c.execute("UPDATE plugin_people SET lanes=?3,made_from=?4,made_at=?5,error=NULL WHERE profile_id=?1 AND plugin=?2", params![who, plugin, serde_json::to_string(&lanes)?, ctx["from"].as_str(), ctx["at"].as_i64()])? > 0 { pages::keep(c, plugin, who, &pages)?; }
         Ok(())
     })?;
     let _ = a.work.events.send(work::Event::Library(a.revision.load(Relaxed)));
@@ -250,7 +251,7 @@ pub fn result(a: &App, plugin: &str, who: i64, ctx: &Value, result: &Value, dir:
 }
 /// What went wrong is told to the person, and the lists they have stay.
 pub fn failed(a: &App, plugin: &str, who: i64, why: &str) -> Result<()> {
-    a.db.write(|c| Ok(c.execute("UPDATE plugin_people SET error=?3 WHERE person_id=?1 AND plugin=?2", params![who, plugin, why])?)).map(drop)
+    a.db.write(|c| Ok(c.execute("UPDATE plugin_people SET error=?3 WHERE profile_id=?1 AND plugin=?2", params![who, plugin, why])?)).map(drop)
 }
 
 // Showing ------------------------------------------------------------------------------------------
@@ -261,7 +262,7 @@ pub struct Shown { key: (Viewer, u64, u64, String, i64), pub lanes: Vec<Lane> }
 pub struct Standing { pub agreed: bool, pub made_at: Option<i64>, pub error: Option<String> }
 pub fn standing(c: &Connection, plugin: &str, who: i64) -> Result<Standing> {
     let row = |r: &Row| Ok(Standing { agreed: true, made_at: r.get(0)?, error: r.get(1)? });
-    Ok(c.prepare_cached("SELECT made_at,error FROM plugin_people WHERE person_id=?1 AND plugin=?2")?.query_row(params![who, plugin], row).optional()?.unwrap_or_default())
+    Ok(c.prepare_cached("SELECT made_at,error FROM plugin_people WHERE profile_id=?1 AND plugin=?2")?.query_row(params![who, plugin], row).optional()?.unwrap_or_default())
 }
 /// How far the plugin is with this person's lists: None when it isn't at them.
 pub fn progress(a: &App, c: &Connection, plugin: &str, who: i64) -> Result<Option<f64>> {
@@ -269,12 +270,12 @@ pub fn progress(a: &App, c: &Connection, plugin: &str, who: i64) -> Result<Optio
     Ok(job.map(|j| a.work.now.lock().unwrap().get(&j).and_then(|n| n.done).unwrap_or(0.0)))
 }
 pub fn shown(a: &App, c: &Connection, plugin: &str, who: &Viewer, made_at: i64) -> Result<Arc<Shown>> {
-    let key = (who.clone(), a.revision.load(Relaxed), a.mine_revision(who.person), plugin.to_string(), made_at);
-    if let Some(s) = a.recommend.shown.lock().unwrap().get(&who.person) && s.key == key { return Ok(s.clone()) }
-    let text: Option<String> = c.prepare_cached("SELECT lanes FROM plugin_people WHERE person_id=?1 AND plugin=?2")?.query_row(params![who.person, plugin], |r| r.get(0)).optional()?.flatten();
+    let key = (who.clone(), a.revision.load(Relaxed), a.mine_revision(who.profile), plugin.to_string(), made_at);
+    if let Some(s) = a.recommend.shown.lock().unwrap().get(&who.profile) && s.key == key { return Ok(s.clone()) }
+    let text: Option<String> = c.prepare_cached("SELECT lanes FROM plugin_people WHERE profile_id=?1 AND plugin=?2")?.query_row(params![who.profile, plugin], |r| r.get(0)).optional()?.flatten();
     let mut lanes: Vec<Lane> = text.map(|t| serde_json::from_str(&t)).transpose()?.unwrap_or_default();
     // Playable, and not played since the lists were made: they say what to watch next.
-    let mut good = c.prepare_cached("SELECT 1 FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1 AND f.missing_since IS NULL AND NOT EXISTS(SELECT 1 FROM history WHERE person_id=?2 AND scene_id=s.id AND what='play' AND at>=?3)")?;
+    let mut good = c.prepare_cached("SELECT 1 FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1 AND f.missing_since IS NULL AND NOT EXISTS(SELECT 1 FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='play' AND at>=?3)")?;
     let mut fine: HashMap<i64, bool> = HashMap::new();
     // Names on scenes this person doesn't see are hidden from them too.
     let mut known: HashMap<&str, HashSet<i64>> = HashMap::new();
@@ -286,13 +287,13 @@ pub fn shown(a: &App, c: &Connection, plugin: &str, who: &Viewer, made_at: i64) 
         let may: HashSet<i64> = a.index.seen(who, l.scenes.iter().map(|s| s.id).collect()).into_iter().collect();
         let mut kept = vec![];
         for mut s in std::mem::take(&mut l.scenes) {
-            if !may.contains(&s.id) || !match fine.get(&s.id) { Some(f) => *f, None => { let f = good.exists(params![s.id, who.person, made_at])?; fine.insert(s.id, f); f } } { continue }
+            if !may.contains(&s.id) || !match fine.get(&s.id) { Some(f) => *f, None => { let f = good.exists(params![s.id, who.profile, made_at])?; fine.insert(s.id, f); f } } { continue }
             if !who.sees_all() { s.reasons.retain(|r| known.get(r.why.kind()).is_some_and(|k| k.contains(&r.id))); }
             kept.push(s);
         }
         l.scenes = kept;
     }
     let s = Arc::new(Shown { key, lanes });
-    a.recommend.shown.lock().unwrap().insert(who.person, s.clone());
+    a.recommend.shown.lock().unwrap().insert(who.profile, s.clone());
     Ok(s)
 }

@@ -20,13 +20,22 @@ fun morning(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault())
     return (if (t.isBefore(five)) five else t.toLocalDate().plusDays(1).atTime(5, 0).atZone(zone)).toEpochSecond()
 }
 
-/** While signing in is off the server knows no devices, and each says itself which mood it is in. That is the only cookie an app keeps. */
-class MoodCookie(private val base: HttpUrl, private val kept: () -> String?, private val keep: (String?) -> Unit) : CookieJar {
+/** One of a person's ways in, with its own history, ratings and moods. */
+@Serializable data class Profile(val id: Long, val name: String, val icon: String? = null)
+@Serializable data class Profiles(/** The one this device is in */ val current: Long, val profiles: List<Profile> = emptyList()) {
+    val now get() = profiles.firstOrNull { it.id == current }
+}
+@Serializable data class InProfile(val id: Long)
+
+/** While signing in is off the server knows no devices, and each says itself which mood and profile it is in. Those are the only cookies an app keeps, a line for each. */
+class DeviceCookies(private val base: HttpUrl, private val kept: () -> String?, private val keep: (String?) -> Unit) : CookieJar {
     private fun ours(u: HttpUrl) = u.scheme == base.scheme && u.host == base.host && u.port == base.port
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        if (ours(url)) cookies.firstOrNull { it.name == NAME }?.let { c -> keep(c.toString().takeIf { c.expiresAt > System.currentTimeMillis() }) }
+    private fun all() = kept().orEmpty().lines().mapNotNull { Cookie.parse(base, it) }.filter { it.expiresAt > System.currentTimeMillis() }
+    @Synchronized override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        val new = cookies.filter { it.name in NAMES }; if (!ours(url) || new.isEmpty()) return
+        val now = all().filter { old -> new.none { it.name == old.name } } + new.filter { it.expiresAt > System.currentTimeMillis() }
+        keep(now.joinToString("\n").ifEmpty { null })
     }
-    override fun loadForRequest(url: HttpUrl): List<Cookie> =
-        if (!ours(url)) emptyList() else listOfNotNull(kept()?.let { Cookie.parse(url, it) }?.takeIf { it.expiresAt > System.currentTimeMillis() })
-    private companion object { const val NAME = "alcova_mood" }
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = if (ours(url)) all() else emptyList()
+    private companion object { val NAMES = setOf("alcova_mood", "alcova_profile") }
 }

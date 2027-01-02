@@ -783,7 +783,7 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     let store = if lists { recommend::store(a, &id, item) } else { dir.join("store") };
     if lists {
         std::fs::create_dir_all(&store)?;
-        let Some(p) = a.db.read(|c| crate::auth::person(c, item, Scope::Read, None))? else { return Ok(()) };
+        let Some(p) = crate::auth::of_profile(a, item, Scope::Read)? else { return Ok(()) };
         recommend::snapshot(a, &p.viewer, ctx["at"].as_i64().unwrap_or(0), &out.join("library.sqlite"))?;
         input.insert("library".into(), json!(std::fs::canonicalize(out.join("library.sqlite"))?));
     }

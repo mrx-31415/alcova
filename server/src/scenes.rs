@@ -121,7 +121,7 @@ pub fn keeps(filter: Option<&Value>) -> bool { !filter.is_some_and(|f| f.to_stri
 pub type Cache = Mutex<Vec<(String, Arc<Vec<i64>>)>>;
 pub fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
     // Each person has their own, since ratings, plays and libraries differ.
-    let key = format!("{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
+    let key = format!("{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.profile), serde_json::to_string(q)?);
     let keep = keeps(q.filter.as_ref());
     if keep { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
     let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("id", false), s => (s, q.desc) };
@@ -189,11 +189,11 @@ pub fn cards(a: &App, c: &Connection, who: &Who, ids: &[i64]) -> Result<Vec<Card
     while let Some(r) = rows.next()? { people.entry(r.get(0)?).or_default().push(Ref { id: r.get(1)?, name: r.get(2)? }); }
     let mut by_id: HashMap<i64, Card> = c.prepare_cached(
         "SELECT s.id,s.title,s.date,f.duration,f.height,s.cover,t.id,t.name,(SELECT count(*) FROM markers WHERE scene_id=s.id),(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),f.id IS NULL OR f.missing_since IS NOT NULL,f.name,
-            (SELECT rating FROM ratings WHERE person_id=?2 AND kind='scene' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?2 AND kind='scene' AND item=s.id),
-            (SELECT count(*) FROM history WHERE person_id=?2 AND scene_id=s.id AND what='play'),(SELECT max(at) FROM history WHERE person_id=?2 AND scene_id=s.id AND what='play'),
-            (SELECT count(*) FROM history WHERE person_id=?2 AND scene_id=s.id AND what='o')+(SELECT count(*) FROM sparks WHERE person_id=?2 AND scene_id=s.id),coalesce((SELECT resume_at FROM progress WHERE person_id=?2 AND scene_id=s.id),0)
+            (SELECT rating FROM ratings WHERE profile_id=?2 AND kind='scene' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE profile_id=?2 AND kind='scene' AND item=s.id),
+            (SELECT count(*) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='play'),(SELECT max(at) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='play'),
+            (SELECT count(*) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='o')+(SELECT count(*) FROM sparks WHERE profile_id=?2 AND scene_id=s.id),coalesce((SELECT resume_at FROM progress WHERE profile_id=?2 AND scene_id=s.id),0)
          FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN studios t ON t.id=s.studio_id WHERE s.id IN (SELECT value FROM json_each(?1))")?
-        .query_map((&arg, who.id), |r| {
+        .query_map((&arg, who.profile), |r| {
             let (id, name): (i64, Option<String>) = (r.get(0)?, r.get(11)?);
             let title = r.get::<_, Option<String>>(1)?.or_else(|| name.map(|n| n.rsplit_once('.').map_or(n.clone(), |x| x.0.into()))).unwrap_or_else(|| "Untitled".into());
             let hash: Option<String> = r.get(9)?;

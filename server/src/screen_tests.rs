@@ -21,7 +21,7 @@ async fn seen(t: &std::path::Path) -> Arc<App> {
     let a = library(t, 20);
     sql(&a, "UPDATE files SET duration=95,missing_since=NULL; DELETE FROM jobs");
     a.index.load(&a.db).unwrap();
-    sql(&a, "DELETE FROM history; INSERT INTO history(person_id,scene_id,what,at) SELECT 2,id,'play',unixepoch()-3600*(10-id) FROM scenes WHERE id<4");
+    sql(&a, "DELETE FROM history; INSERT INTO history(profile_id,scene_id,what,at) SELECT 12,id,'play',unixepoch()-3600*(10-id) FROM scenes WHERE id<4");
     install(&a, "eyes", &crate::visual_tests::manifest("eyes", 'a'));
     put(&a, "example-search"); put(&a, "not-seen-for-long");
     a
@@ -115,7 +115,7 @@ async fn a_page_that_has_nothing_to_do_with_pictures() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
     put(&a, "not-seen-for-long");
-    sql(&a, "DELETE FROM history; INSERT INTO history(person_id,scene_id,what,at) SELECT 2,id,'play',unixepoch()-86400*20*id FROM scenes");
+    sql(&a, "DELETE FROM history; INSERT INTO history(profile_id,scene_id,what,at) SELECT 12,id,'play',unixepoch()-86400*20*id FROM scenes");
     a.index.load(&a.db).unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     turn(&one, "not-seen-for-long", true).await;

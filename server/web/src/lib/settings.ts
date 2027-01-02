@@ -30,6 +30,13 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'genders', name: 'Show performers who are', words: 'gender women men trans intersex non-binary hide list' },
       { id: 'lists', name: 'Lists for you', words: 'recommendations suggestions curator recommended', needs: 'lists' },
     ] },
+    { id: 'moods', name: 'Moods', icon: 'mood', about: 'What you feel like watching now', words: 'filter everywhere hide leave out feeling only never', settings: [
+      { id: 'make-mood', name: 'Make a mood', words: 'new add filter only never' },
+    ] },
+    { id: 'profiles', name: 'Profiles', icon: 'mood-two', about: 'Other ways in, for who is watching', words: 'user account guest living room company limit hide', settings: [
+      { id: 'switch', name: 'Switch profile', words: 'change use other device' },
+      { id: 'make', name: 'Make a profile', words: 'new add limit only never' },
+    ] },
     { id: 'account', name: 'Account', icon: 'people', about: 'Name, password and devices', words: 'profile user me', settings: [
       { id: 'name', name: 'Name', words: 'username rename' },
       { id: 'password', name: 'Password', words: 'change choose old new security sign in login' },
@@ -118,6 +125,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
 const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', 'account/tour': 'help/tour', 'account/help': 'help/pages', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
 /** The parts of an address in Settings, or null when it is right already. */
 export function moved(path: string[]): string[] | null {
+  if (path[0] === 'moods') return ['settings', ...path]
   const to = path[0] === 'settings' && (MOVED[path.slice(1, 3).join('/')] ?? MOVED[path[1]])
   return to ? ['settings', ...to.split('/')] : null
 }

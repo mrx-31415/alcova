@@ -76,6 +76,7 @@ import io.github.mrx31415.alcova.shared.Order
 import io.github.mrx31415.alcova.shared.PEOPLE_ORDERS
 import io.github.mrx31415.alcova.shared.SCENE_ORDERS
 import androidx.compose.foundation.layout.widthIn
+import io.github.mrx31415.alcova.core.Profile
 import io.github.mrx31415.alcova.shared.Alcova
 import io.github.mrx31415.alcova.shared.Ink
 import io.github.mrx31415.alcova.shared.MomentPicture
@@ -93,7 +94,7 @@ import kotlinx.coroutines.flow.first
     Row(Modifier.padding(start = Edge - 20.dp, end = Edge - 20.dp, top = 20.dp, bottom = 10.dp).fillMaxWidth().clip(round(26)).background(Ink.glass).border(1.dp, Ink.line, round(26)).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         Logo(22)
         // Left of the pages, as having the focus opens one: from Home it is one press away, and no page opens on the way.
-        if (a.moods.moods.isNotEmpty()) MoodButton(a, page)
+        if (a.moods.moods.isNotEmpty() || (a.profiles?.profiles?.size ?: 0) > 1) MoodButton(a, page)
         // Up goes to the page one is on, not to whichever name is above: having the focus is what opens a page.
         Pills(tabs.map { if (it == Tab.Settings && a.update.found != null) "${it.label}  •" else it.label }, at, { a.tab = tabs[it] }, page, "tab", Modifier.otherwise(page), menu)
     }
@@ -131,6 +132,11 @@ import kotlinx.coroutines.flow.first
                     Column(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp)) {
                         Heading(a.me?.let { "Signed in as ${it.name}" } ?: "Alcova")
                         Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.")
+                        a.profiles?.takeIf { it.profiles.size > 1 }?.let { all ->
+                            val menus = LocalMenus.current
+                            Dim("It is in the profile “${all.now?.name ?: ""}”.")
+                            Press("Switch profile", { menus.open = Menu("Profile for this device. It stays in it until you switch again", all.profiles.map { p -> Option(p.name, p.id == all.current, p.icon?.let(MoodIcons::of) ?: MoodIcons.PERSON) { a.profile(p.id) } }) }, Modifier.remembered(page, "profile"))
+                        }
                         val u = a.update; val part = u.part
                         Dim("Alcova for TV ${u.version}" + (u.found?.let { ". Version ${it.version} is out" } ?: "") + (u.note?.let { ". $it" } ?: ""))
                         if (u.own) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -151,15 +157,19 @@ import kotlinx.coroutines.flow.first
     }
 }
 
-/** Which mood everything follows. Without any there is nothing to choose, and they are made in a browser. */
+/** Who is watching, if there are several profiles, and which mood everything follows. With neither there is nothing to choose, and they are made in a browser.
+ *  A profile is only its icon here, as its name took too much of the bar: the list has it. */
 @Composable private fun MoodButton(a: Alcova, page: Page) {
-    val menus = LocalMenus.current; val now = a.moods.now
-    Surface({ menus.open = Menu("Mood, until tomorrow morning. Make and change them in a browser", listOf(Option("No mood", now == null, MoodIcons.NONE) { a.mood(null) }) + a.moods.moods.filter { it.scenes != null }.map { m -> Option(m.name, m.id == now?.id, MoodIcons.of(m.icon)) { a.mood(m.id) } }) },
-        Modifier.testTag("mood").remembered(page, "mood").semantics { contentDescription = "Mood" + (now?.let { ": ${it.name}" } ?: "") }, shape = ClickableSurfaceDefaults.shape(round(20)), scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    val menus = LocalMenus.current; val now = a.moods.now; val all = a.profiles?.takeIf { it.profiles.size > 1 }; val me = all?.now
+    fun face(p: Profile) = p.icon?.let(MoodIcons::of) ?: MoodIcons.PERSON
+    val who = all?.profiles.orEmpty().mapIndexed { i, p -> Option(p.name, p.id == all?.current, face(p), if (i == 0) "Profile" else null) { a.profile(p.id) } }
+    val moods = if (a.moods.moods.isEmpty()) emptyList() else listOf(Option("No mood", now == null, MoodIcons.NONE, if (all != null) "Mood, until tomorrow morning" else null) { a.mood(null) }) + a.moods.moods.filter { it.scenes != null }.map { m -> Option(m.name, m.id == now?.id, MoodIcons.of(m.icon)) { a.mood(m.id) } }
+    Surface({ menus.open = Menu(if (all != null) "Make and change them in a browser" else "Mood, until tomorrow morning. Make and change them in a browser", who + moods) },
+        Modifier.testTag("mood").remembered(page, "mood").semantics { contentDescription = listOfNotNull(me?.let { "Profile: ${it.name}" }, now?.let { "Mood: ${it.name}" }).joinToString().ifEmpty { "Mood" } }, shape = ClickableSurfaceDefaults.shape(round(20)), scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(containerColor = if (now == null) Color.Transparent else Ink.up, contentColor = if (now == null) Ink.dim else Ink.accent, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Drawn(MoodIcons.of(now?.icon), Modifier.size(20.dp))
-            Text(now?.name ?: "Mood", Modifier.widthIn(max = 120.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Drawn(if (now == null && me != null) face(me) else MoodIcons.of(now?.icon), Modifier.size(20.dp))
+            if (now != null || me == null) Text(now?.name ?: "Mood", Modifier.widthIn(max = 120.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

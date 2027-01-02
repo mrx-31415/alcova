@@ -31,7 +31,8 @@ import io.github.mrx31415.alcova.core.Lock
 import io.github.mrx31415.alcova.core.Maker
 import io.github.mrx31415.alcova.core.Me
 import io.github.mrx31415.alcova.core.MomentPage
-import io.github.mrx31415.alcova.core.MoodCookie
+import io.github.mrx31415.alcova.core.DeviceCookies
+import io.github.mrx31415.alcova.core.Profiles
 import io.github.mrx31415.alcova.core.Moods
 import io.github.mrx31415.alcova.core.MomentQuery
 import io.github.mrx31415.alcova.core.MyPage
@@ -53,8 +54,11 @@ import io.github.mrx31415.alcova.core.Thing
 import io.github.mrx31415.alcova.core.say
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -170,9 +174,14 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     /** The plugin that makes lists, and how far it is. */
     var lister by mutableStateOf<Recommender?>(null); private set
     var moods by mutableStateOf(Moods()); private set
-    /** Goes up with each change of mood. What was asked for before that is no longer wanted. */
+    /** Theirs, and the one this device is in. Null on an older server. */
+    var profiles by mutableStateOf<Profiles?>(null); private set
+    /** Goes up with each change of mood or profile. What was asked for before that is no longer wanted. */
     private var turn = 0
     private var ends: Job? = null
+    /** Picks are sent in this. It ends with the profile, or a pick that is still on its way would count for the next one. */
+    private var comparing = child()
+    private fun child() = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
     /** Filters they saved, here or in a browser. */
     var saved by mutableStateOf<List<SavedFilter>>(emptyList()); private set
     var people by mutableStateOf<Paged<PersonCard>?>(null); private set
@@ -217,7 +226,7 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    private fun api(u: HttpUrl, token: String?): Api = Api(u, token, cookies = MoodCookie(u, { keep.mood }, { keep.mood = it }), stranger = { viewModelScope.launch { if ((door as? Door.In)?.api?.token == token) { keep.token(null); forget(); door = Door.SignIn(api(u, null)) } } })
+    private fun api(u: HttpUrl, token: String?): Api = Api(u, token, cookies = DeviceCookies(u, { keep.cookies }, { keep.cookies = it }), stranger = { viewModelScope.launch { if ((door as? Door.In)?.api?.token == token) { keep.token(null); forget(); door = Door.SignIn(api(u, null)) } } })
         .also { getApplication<AlcovaApp>().http = it.http }
 
     fun signedIn(from: Api, token: String) { keep.token(token); enter(api(from.base, token)) }
@@ -245,6 +254,22 @@ class Alcova(app: Application) : AndroidViewModel(app) {
             catch (e: CancellationException) { throw e } catch (e: Exception) { tab = Tab.Home; problem = say(e) }
         }
     }
+    /** Another profile is like another person at the same device: everything starts again, and nothing of the last one is kept. */
+    fun profile(id: Long) {
+        val api = (door as? Door.In)?.api ?: return
+        if (id == profiles?.current) return
+        viewModelScope.launch {
+            try { api.profile(id); other(api, id) } catch (e: CancellationException) { throw e } catch (e: Exception) { tab = Tab.Home; problem = say(e) }
+        }
+    }
+    private suspend fun other(api: Api, id: Long) { turn++; withContext(writing) { keep.clean() }; keep.profile = id; enter(api) }
+    private suspend fun askProfiles(api: Api) {
+        val t = turn; val now: Profiles = api.get("/me/profiles")
+        if (t != turn) return
+        // Removed or changed from elsewhere. What the last start left here belongs to the other one.
+        val was = keep.profile; if (was != null && was != now.current) return other(api, now.current)
+        keep.profile = now.current; profiles = now
+    }
     private fun renew(api: Api) {
         turn++; later { keep.clean() }
         unfinished = null; rows = emptyList(); compared.clear(); looking?.cancel(); found = null
@@ -261,21 +286,22 @@ class Alcova(app: Application) : AndroidViewModel(app) {
         if (other) renew(api)
     }
     private var known = false
-    private fun forget() { turn++; ends?.cancel(); moods = Moods(); known = false;  pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; lister = null; saved = emptyList(); people = null; compared.clear(); typed = ""; problem = null }
+    private fun forget() { turn++; ends?.cancel(); comparing.cancel(); comparing = child(); moods = Moods(); profiles = null; known = false; pages.clear(); pages += Page.Main(); tab = Tab.Home; unfinished = null; newest = null; rows = emptyList(); scenes = null; found = null; me = null; lister = null; saved = emptyList(); people = null; compared.clear(); typed = ""; problem = null }
 
     fun refresh() {
         val api = (door as? Door.In)?.api ?: return; val t = turn
         // An older server has none.
+        viewModelScope.launch { try { askProfiles(api) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         viewModelScope.launch { try { askMoods(api) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         viewModelScope.launch {
             try { val on: List<Card> = api.get("/me/continue?limit=20"); if (t != turn) return@launch; unfinished = on; problem = null; later { keep.remember("on", on) } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) }
         }
         newest?.again(); for (p in pages) { if (p is Page.Some) p.list.again(); if (p is Page.Person) p.list.again(); if (p is Page.Screen) p.now.again(); if (p is Page.Compare) p.now.again() }
         if (tab == Tab.People) people?.again()
-        viewModelScope.launch { try { saved = api.get("/me/filters") } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+        viewModelScope.launch { try { val now: List<SavedFilter> = api.get("/me/filters"); if (t == turn) saved = now } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         update.look()
         // Asked again each time, as plugins come and go.
-        viewModelScope.launch { try { val now: Me = api.get("/me"); me = now; if (tab !in tabs) tab = Tab.Home; later { keep.remember("me", now) } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+        viewModelScope.launch { try { val now: Me = api.get("/me"); if (t != turn) return@launch; me = now; if (tab !in tabs) tab = Tab.Home; later { keep.remember("me", now) } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
         viewModelScope.launch {
             // What was there stays if this fails. Continue watching says that there is no connection.
             try {
@@ -356,9 +382,9 @@ class Alcova(app: Application) : AndroidViewModel(app) {
     } }
     private val compared = HashMap<String, Versus>()
     /** It goes on where it was, as long as the app is open. */
-    private fun compare(p: Plugged) { val api = (door as? Door.In)?.api ?: return; go(Page.Compare(compared.getOrPut(p.id) { Versus(viewModelScope, api, keep, p.name, p.screens) }.also { it.place = Versus.Place.Start; it.again(); if (it.problem != null) it.look() })) }
+    private fun compare(p: Plugged) { val api = (door as? Door.In)?.api ?: return; go(Page.Compare(compared.getOrPut(p.id) { Versus(comparing, api, keep, p.name, p.screens) }.also { it.place = Versus.Place.Start; it.again(); if (it.problem != null) it.look() })) }
     /** A page of an older server doesn't say beforehand that it is for this. */
-    fun compare(kind: String, name: String) { val api = (door as? Door.In)?.api ?: return; back(); go(Page.Compare(compared.getOrPut("$name/$kind") { Versus(viewModelScope, api, keep, name, emptyList(), kind) })) }
+    fun compare(kind: String, name: String) { val api = (door as? Door.In)?.api ?: return; back(); go(Page.Compare(compared.getOrPut("$name/$kind") { Versus(comparing, api, keep, name, emptyList(), kind) })) }
     /** Lets the plugin make lists, or not. */
     fun lists(on: Boolean) { val api = (door as? Door.In)?.api ?: return; viewModelScope.launch { try { lister = api.put<Agree, Recommender>("/me/for-you", Agree(on)); refresh() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = say(e) } } }
     /** A plugin's page, with what was chosen for it already. */

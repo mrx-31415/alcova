@@ -88,7 +88,7 @@ pub struct Collection {
 pub struct Next { pub scene: i64, /** Its number in the collection, from 1 */ pub part: usize, /** Where to go on, in seconds */ pub at: f64 }
 /// Where someone goes on: by the part they watched last. Nothing before the first look, or after the end of the last part.
 fn next(c: &Connection, person: i64, seen: &[i64]) -> Result<Option<Next>> {
-    let mut q = c.prepare_cached("SELECT resume_at,updated_at FROM progress WHERE person_id=?1 AND scene_id=?2")?;
+    let mut q = c.prepare_cached("SELECT resume_at,updated_at FROM progress WHERE profile_id=?1 AND scene_id=?2")?;
     let mut last: Option<(usize, f64, i64)> = None;
     for (i, s) in seen.iter().enumerate() {
         let Some((at, when)) = q.query_row([person, *s], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, i64>(1)?))).optional()? else { continue };
@@ -104,7 +104,7 @@ fn read(a: &App, c: &Connection, who: &Who, id: i64) -> Result<Option<Collection
     let duration = c.prepare_cached("SELECT coalesce(sum(f.duration),0.0) FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id IN (SELECT value FROM json_each(?1))")?.query_row([serde_json::to_string(&seen)?], |r| r.get(0))?;
     let chosen: Option<String> = c.query_row("SELECT picture FROM collections WHERE id=?1", [id], |r| r.get(0))?;
     let picture_chosen = match &chosen { Some(p) => cover_in(c, p, &seen)?, None => false };
-    Ok(Some(Collection { id, name, details, picture: picture(c, id, &seen)?, picture_chosen, scenes: seen.len(), duration, first: seen.first().copied(), next: next(c, who.id, &seen)? }))
+    Ok(Some(Collection { id, name, details, picture: picture(c, id, &seen)?, picture_chosen, scenes: seen.len(), duration, first: seen.first().copied(), next: next(c, who.profile, &seen)? }))
 }
 /// One collection, and where you go on in it
 #[utoipa::path(get, path = "/collections/{id}", tag = "Collections", params(("id" = i64, Path)), responses((status = 200, body = Collection)))]
@@ -179,7 +179,7 @@ async fn make(State(a): S, who: Who, Json(b): Json<NewCollection>) -> R<(axum::h
         let scenes = chosen(&a, &who, Which { scenes: b.scenes, query: b.query })?;
         let (id, run) = a.db.write(|c| {
             let name = named(c, &b.name, None)?;
-            let run = new_run(c, Some(who.id), "New collection")?;
+            let run = new_run(c, Some(who.profile), "New collection")?;
             c.execute("INSERT INTO collections(name,created_at,updated_at) VALUES(?1,?2,?2)", params![name, now()])?;
             let id = c.last_insert_rowid();
             let r = Run { c, id: run, from: "person" };
@@ -250,7 +250,7 @@ fn edit(a: &App, who: &Who, id: i64, what: &str, to: impl FnOnce(&[i64]) -> Vec<
         let before = all_in(c, id)?;
         let after = to(&before);
         if before == after { return Ok((None, 0)); }
-        let run = new_run(c, Some(who.id), what)?;
+        let run = new_run(c, Some(who.profile), what)?;
         note_scenes(&Run { c, id: run, from: "person" }, id, &before, &after)?;
         Ok((Some(run), before.len().abs_diff(after.len())))
     })?;
@@ -274,7 +274,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Collec
         let run = a.db.write(|c| {
             found(c.prepare_cached("SELECT 1 FROM collections WHERE id=?1")?.exists([id])?.then_some(()))?;
             let name = b.name.as_deref().map(|n| named(c, n, Some(id))).transpose()?;
-            let run = new_run(c, Some(who.id), "Edit collection")?;
+            let run = new_run(c, Some(who.profile), "Edit collection")?;
             let r = Run { c, id: run, from: "person" };
             if let Some(n) = name { r.set("collection", id, "name", json!(n))?; }
             if let Some(d) = details { r.set("collection", id, "details", d)?; }
@@ -301,7 +301,7 @@ async fn delete(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Collection
             let scenes = all_in(c, id)?;
             if scenes.len() != seen.len() { return Err(Problem::forbidden("Someone who sees every scene in this collection has to delete it").into()); }
             let g = found(c.query_row("SELECT name,details,picture,created_at FROM collections WHERE id=?1", [id], |r| Ok(Gone { name: r.get(0)?, details: r.get(1)?, picture: r.get(2)?, created_at: r.get(3)?, scenes })).optional()?)?;
-            let run = new_run(c, Some(who.id), "Delete collection")?;
+            let run = new_run(c, Some(who.profile), "Delete collection")?;
             Run { c, id: run, from: "person" }.note("collection", id, "gone", &serde_json::to_value(&g)?, &Value::Null)?;
             c.execute("DELETE FROM collections WHERE id=?1", [id])?;
             Ok(run)

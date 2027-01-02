@@ -630,7 +630,7 @@ async fn learn(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>
         let step = s.main.iter().find_map(|x| if let Block::Exam { ask, .. } = x { Some(if b.draw { &ask.draw } else { &ask.step }) } else { None }).ok_or_else(Problem::not_found)?;
         if !plugin_api::read(&folder, &m).unwrap_or_default().get(step).is_some_and(|r| r.may(&who)) { return Err(Problem::forbidden("This isn't for you to ask").into()) }
         let task = if b.draw { crate::learn::DRAWING } else { crate::learn::LEARNING };
-        crate::learn::add(&a, who.id, &crate::learn::Learn { only: format!("{plugin}:{task}"), step: step.clone(), run: b.run, admin: who.scope == crate::auth::Scope::Admin })?;
+        crate::learn::add(&a, who.profile, &crate::learn::Learn { only: format!("{plugin}:{task}"), step: step.clone(), run: b.run, admin: who.scope == crate::auth::Scope::Admin })?;
         Ok(Json(GoesOn { paused: a.work.settings().paused }))
     }).await
 }

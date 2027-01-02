@@ -250,8 +250,8 @@ async fn tags_for_a_scene_wait_are_added_with_the_moments_and_can_be_undone() {
     assert!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({"scenes": [5]}))).await.status.is_success());
     assert_eq!((count(&a, "SELECT count(*) FROM runs WHERE undone_at IS NULL AND what='Add found moments'"), tags_on(&a, 1)), (1, vec![2, 4, made]));
     // Nobody adds to a run that isn't theirs.
-    a.db.write(|c| Ok(c.execute("UPDATE runs SET person_id=2", [])?)).unwrap(); let other = go(json!({"add_tags": ["Lighthouse"], "run": r["run"]})).await; assert_ne!(other, r["run"]);
-    a.db.write(|c| Ok(c.execute("UPDATE runs SET person_id=1", [])?)).unwrap(); assert!(one.ask("POST", &format!("/runs/{other}/undo"), Some(json!({}))).await.status.is_success());
+    a.db.write(|c| Ok(c.execute("UPDATE runs SET profile_id=12", [])?)).unwrap(); let other = go(json!({"add_tags": ["Lighthouse"], "run": r["run"]})).await; assert_ne!(other, r["run"]);
+    a.db.write(|c| Ok(c.execute("UPDATE runs SET profile_id=11", [])?)).unwrap(); assert!(one.ask("POST", &format!("/runs/{other}/undo"), Some(json!({}))).await.status.is_success());
     says(&one, said).await;
     // Not waiting any more, so not a second time; and what was answered isn't proposed again.
     assert_eq!(one.ask("POST", "/scenes/1/found", Some(json!({"add_tags": ["Other4"]}))).await.status, StatusCode::BAD_REQUEST);

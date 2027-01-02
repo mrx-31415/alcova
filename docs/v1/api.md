@@ -142,6 +142,25 @@ A mood is a filter with a name that applies to everything that is listed, instea
   or found by a plugin while nobody answered (not with `guesses: false`). Elsewhere it is on the scene or a moment for
   sure. So a guess can hide a scene, but never let one in.
 
+### Profiles
+A person signs in, and a device of theirs is in one of their profiles. Personal is everything of the profile: history,
+ratings, favourites, picks, moods, saved filters, settings and what plugins made for it. The name, password, devices and keys
+are the person's.
+
+| | |
+|---|---|
+| `GET /me/profiles` | Mine: `name` and `icon`, and `current`, the one this device is in. Also `edits`, and where `limits` is true the `limit` of each and how many `scenes` it leaves. Elsewhere that is null, whatever the profile has |
+| `POST /me/profiles` | Make one. `filter` is its limit, as for `/scenes/query` and with the meaning it has in a mood; without it everything is there. With `edits` false the library can't be changed in it. `copy` brings ratings, favourites and picks along, as far as they are within the limit |
+| `PATCH`, `DELETE /me/profiles/{id}` | Change or remove one. The one this device is in can't be limited or removed, and neither can the last one without a limit. Devices in a removed one open in the first without a limit |
+| `PUT /me/profile` | Put this device in another one with `id`. It goes with the sign-in, or with a cookie while sign-in is off, and ends the mood |
+
+- **Outside the limit is not found.** Unlike in a mood, one thing asked for by its number isn't there either, and no header
+  says so.
+- **No lock.** Every profile can be changed from every other, and the password, keys and devices are the person's in all of them.
+  Only a limit is set from a profile without one, and there is no administrator within a limit or without `edits`. To keep someone
+  out, make them a person of their own.
+- **A limit that no longer works** shows nothing, rather than everything.
+
 ## Playing
 | | |
 |---|---|

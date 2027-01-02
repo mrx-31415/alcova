@@ -17,7 +17,7 @@ fn setup() -> T {
     a.sign_in.store(false, std::sync::atomic::Ordering::Relaxed);
     let lib = t.path().join("lib");
     fs::create_dir_all(&lib).unwrap();
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO people(id,name,role,created_at) VALUES(1,'One','admin',0); INSERT INTO libraries(id,name) VALUES(1,'All')")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("UPDATE sqlite_sequence SET seq=10 WHERE name='profiles'; INSERT INTO people(id,name,role,created_at) VALUES(1,'One','admin',0); INSERT INTO libraries(id,name) VALUES(1,'All')")?)).unwrap();
     let x = T { _t: t, a, lib };
     x.root(1, &x.lib);
     x
@@ -108,7 +108,7 @@ fn added_moved_rewritten_deleted_and_back() {
     assert_eq!(counts(&t.scan(Mode::Quick)), [1, 0, 1, 1, 0]);
     assert_eq!(t.n("SELECT f.id FROM files f JOIN folders d ON d.id=f.folder_id WHERE d.path='c' AND f.name='one.mp4'"), one, "it keeps everything known about it");
     assert_eq!(t.n("SELECT count(*) FROM scenes_fts WHERE scenes_fts MATCH 'one'"), 1, "and is found by its new name");
-    let who = crate::index::Viewer { person: 1, libraries: None, edits: false, within: None };
+    let who = crate::index::Viewer { profile: 11, libraries: None, edits: false, within: None };
     let gone = |t: &T| t.a.db.read(|c| t.a.index.query(c, &who, Some(&json!({"field": "file", "op": "is_null"})), "", "id", false)).unwrap();
     assert_eq!(gone(&t), [two]);
     // Back again, and another one rewritten in place, which only a full scan sees.

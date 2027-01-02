@@ -32,7 +32,7 @@ pub enum Scope { Read, Edit, Admin }
 
 /// The person asking, and how they came in.
 #[derive(Clone, Debug)]
-pub struct Who { pub id: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<crate::moods::In> }
+pub struct Who { /** The person, for what has to do with signing in, libraries and what they may do */ pub id: i64, /** The one of their profiles that is in use. Everything personal goes by this */ pub profile: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** What its limit says. It is on the viewer already */ pub limit: Option<(String, bool)>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<crate::moods::In> }
 impl Who {
     pub fn must_administer(&self) -> R<()> {
         if self.admin && self.scope == Scope::Admin { Ok(()) } else { Err(Problem::forbidden("Only an administrator can do this")) }
@@ -64,12 +64,33 @@ pub fn password_fits(password: &str, stored: Option<&str>) -> bool {
     ok && stored.is_some()
 }
 
-pub(crate) fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<u8>>) -> Result<Option<Who>> {
+/// Someone in their first profile without a limit.
+pub(crate) fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<u8>>) -> Result<Option<Who>> { who(c, id, None, scope, session) }
+/// The person a profile is of, in that profile: for work in the background that began with it.
+pub(crate) fn of_profile(a: &App, profile: i64, scope: Scope) -> Result<Option<Who>> {
+    a.db.read(|c| {
+        let Some(id) = c.prepare_cached("SELECT person_id FROM profiles WHERE id=?1")?.query_row([profile], |r| r.get(0)).optional()? else { return Ok(None) };
+        who(c, id, Some(profile), scope, None)
+    })?.map(|w| limited(a, w)).transpose()
+}
+/// Puts the limit of the profile on the viewer. One that no longer works, such as after a field it uses went, lets nothing through.
+fn limited(a: &App, mut who: Who) -> Result<Who> {
+    if let Some((f, guesses)) = &who.limit {
+        who.viewer.within = Some(crate::moods::within(a, &who.viewer, &serde_json::from_str(f)?, *guesses).unwrap_or_else(|e| { tracing::warn!("the limit of a profile doesn't work, so nothing is shown in it: {e:#}"); Arc::new(crate::index::Within::new([])) }));
+    }
+    Ok(who)
+}
+fn who(c: &Connection, id: i64, profile: Option<i64>, scope: Scope, session: Option<Vec<u8>>) -> Result<Option<Who>> {
     let Some((admin, can_edit)) = c.prepare_cached("SELECT role='admin',can_edit FROM people WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
+    // Never one of somebody else, whatever was asked for.
+    type Row = (i64, Option<String>, bool, bool);
+    let (profile, filter, guesses, edits): Row = c.prepare_cached("SELECT id,filter,guesses,edits FROM profiles WHERE person_id=?1 ORDER BY id IS ?2 DESC,filter IS NULL DESC,id LIMIT 1")?.query_row((id, profile), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    // Looking after the library shows all of it, so nobody does that within a limit.
+    let (admin, can_edit) = (admin && edits && filter.is_none(), (admin || can_edit) && edits);
     // Administrators too: a library that isn't for them stays out of sight until they are added to it.
     let seen: Vec<i64> = c.prepare_cached("SELECT id FROM libraries l WHERE everyone OR EXISTS(SELECT 1 FROM library_people WHERE library_id=l.id AND person_id=?1)")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let all: i64 = c.prepare_cached("SELECT count(*) FROM libraries")?.query_row([], |r| r.get(0))?;
-    Ok(Some(Who { id, admin, can_edit, viewer: Viewer { person: id, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit, within: None }, scope, session, mood: None }))
+    Ok(Some(Who { id, profile, admin, can_edit, viewer: Viewer { profile, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit, within: None }, scope, session, limit: filter.map(|f| (f, guesses)), mood: None }))
 }
 
 fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
@@ -86,19 +107,23 @@ fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
     }
     if let Some(token) = cookie(h) && let Some(who) = of_session(app, &token, now)? { return Ok(Some(who)); }
     if app.sign_in.load(Relaxed) { return Ok(None); }
-    let who = app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; person(c, one, Scope::Admin, None) })?;
+    let who = app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; who(c, one, in_cookie(h, PROFILE).and_then(|p| p.parse().ok()), Scope::Admin, None) })?;
     Ok(who.map(|w| Who { mood: in_cookie(h, MOOD).and_then(|m| crate::moods::In::read(&m)), ..w }))
 }
 fn of_session(app: &App, token: &str, now: i64) -> Result<Option<Who>> {
     let token = hash(token);
-    let found: Option<(i64, i64, Option<i64>, Option<i64>)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at,mood_id,mood_until FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
-    let Some((id, used, mood, until)) = found else { return Ok(None) };
+    type Row = (i64, i64, Option<i64>, Option<i64>, Option<i64>);
+    let found: Option<Row> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at,mood_id,mood_until,profile_id FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?))?;
+    let Some((id, used, mood, until, profile)) = found else { return Ok(None) };
     if now - used > 3600 { app.db.write(|c| Ok(c.execute("UPDATE sessions SET used_at=?2,expires_at=?3 WHERE hash=?1", (&token, now, now + SESSION))?))?; }
-    Ok(app.db.read(|c| person(c, id, Scope::Admin, Some(token)))?.map(|w| Who { mood: crate::moods::In::new(mood, until), ..w }))
+    Ok(app.db.read(|c| who(c, id, profile, Scope::Admin, Some(token)))?.map(|w| Who { mood: crate::moods::In::new(mood, until), ..w }))
 }
 fn cookie(h: &HeaderMap) -> Option<String> { in_cookie(h, COOKIE) }
 /// The mood of a browser while sign-in is off, as it has no session then.
 const MOOD: &str = "alcova_mood";
+/// And its profile.
+const PROFILE: &str = "alcova_profile";
+pub fn profile_cookie(id: i64, secure: bool) -> String { format!("{PROFILE}={id}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION}{}", if secure { "; Secure" } else { "" }) }
 pub fn mood_cookie(mood: Option<crate::moods::In>, secure: bool) -> String {
     let (value, age) = mood.map_or((String::new(), 0), |m| (m.write(), m.until.map_or(SESSION, |u| u - db::now())));
     format!("{MOOD}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={age}{}", if secure { "; Secure" } else { "" })
@@ -133,7 +158,7 @@ pub async fn gate(State(app): State<Arc<App>>, req: Request, next: Next) -> Resp
     }
     let open = OPEN.contains(&path.as_str()) || APPS.contains(&path.as_str()) || path == "/api/v1/sessions" && req.method() == Method::POST;
     let (a, headers) = (app.clone(), h.clone());
-    let who = match crate::timing::blocking(move || identify(&a, &headers)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
+    let who = match crate::timing::blocking(move || identify(&a, &headers)?.map(|w| limited(&a, w)).transpose()).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
     match who {
         None if !open => return stranger().into_response(),
         // Which of a plugin's requests change nothing is known where they are answered.
@@ -150,13 +175,12 @@ async fn in_mood(app: Arc<App>, mut who: Who, path: String, mut req: Request, ne
     let without = req.headers().get(moods::HEADER).is_some_and(|v| v == "none");
     let reach = if who.mood.is_some() && !without { moods::reach(req.method(), &path["/api/v1/".len()..]) } else { Reach::Whole };
     let whole = who.viewer.clone();
-    #[cfg(test)]
-    { let only = app.only.lock().unwrap().clone(); if let Some(f) = only { who.viewer.within = Some(moods::within(&app, &who.viewer, &f, true).unwrap()); } }
+    let mut in_it = false;
     if reach != Reach::Whole {
         let w = who.clone();
-        match crate::timing::blocking(move || moods::of(&app, &w)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => who.viewer.within = w, Err(e) => return Problem::from(e).into_response() }
+        match crate::timing::blocking(move || moods::of(&app, &w)).await.map_err(Into::into).and_then(|r| r) { Ok(Some(w)) => { who.viewer.within = Some(w); in_it = true }, Ok(None) => {}, Err(e) => return Problem::from(e).into_response() }
     }
-    if reach != Reach::One || who.viewer.within.is_none() { req.extensions_mut().insert(who); return crate::timing::for_person(next.run(req)).await }
+    if reach != Reach::One || !in_it { req.extensions_mut().insert(who); return crate::timing::for_person(next.run(req)).await }
     let mut again = Request::new(axum::body::Body::empty());
     (*again.method_mut(), *again.uri_mut(), *again.headers_mut(), *again.extensions_mut()) = (req.method().clone(), req.uri().clone(), req.headers().clone(), req.extensions().clone());
     again.extensions_mut().insert(Who { viewer: whole, ..who.clone() });

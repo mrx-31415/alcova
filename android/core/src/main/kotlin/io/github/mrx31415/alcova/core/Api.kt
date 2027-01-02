@@ -71,6 +71,8 @@ class Api(val base: HttpUrl, val token: String?, shared: OkHttpClient = OkHttpCl
     /** Stars and hearts. `kind` is scene or performer. Null takes the rating away. */
     suspend fun rate(kind: String, id: Long, rating: Int?) { val at = "/me/ratings/$kind/$id"; if (rating == null) delete(at) else ask("PUT", at, json.encodeToString(Rated(rating))) }
     suspend fun like(kind: String, id: Long, on: Boolean) { ask(if (on) "PUT" else "DELETE", "/me/favorites/$kind/$id", null) }
+    /** Puts this device in another profile. */
+    suspend fun profile(id: Long) { ask("PUT", "/me/profile", json.encodeToString(InProfile(id))) }
     /** Puts this device in a mood until the next morning, or in none. */
     suspend fun mood(id: Long?) { ask("PUT", "/me/mood", json.encodeToString(InMood(id, id?.let { morning() }))) }
     suspend fun signOut() { ask("DELETE", "/sessions/current", null) }

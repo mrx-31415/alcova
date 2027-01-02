@@ -20,8 +20,8 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub fn routes() -> OpenApiRouter<std::sync::Arc<App>> { OpenApiRouter::new().routes(routes!(list, give)).routes(routes!(places)).routes(routes!(whose)).routes(routes!(take_back)) }
 pub fn media() -> OpenApiRouter<std::sync::Arc<App>> { OpenApiRouter::new().routes(routes!(picture)).routes(routes!(clip)) }
 
-/// All of one person's by scene, also those counted in Stash before: `UNION ALL` of both, without names in it.
-pub const OF_SCENES: &str = "SELECT scene_id FROM history WHERE person_id=?1 AND what='o' UNION ALL SELECT scene_id FROM sparks WHERE person_id=?1 AND scene_id IS NOT NULL";
+/// All of one profile's by scene, also those counted in Stash before: `UNION ALL` of both, without names in it.
+pub const OF_SCENES: &str = "SELECT scene_id FROM history WHERE profile_id=?1 AND what='o' UNION ALL SELECT scene_id FROM sparks WHERE profile_id=?1 AND scene_id IS NOT NULL";
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -51,8 +51,8 @@ struct Whose { /** Of one scene, at most 100 */ sparks: Vec<i64>, /** `null` for
 async fn list(State(a): S, who: Who, Query(q): Query<OfScene>) -> R<Json<Vec<Spark>>> {
     blocking(move || {
         found(a.index.can_see(&who.viewer, q.scene).then_some(()))?;
-        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT id,performer_id,seconds,at FROM sparks WHERE person_id=?1 AND scene_id=?2 ORDER BY id")?
-            .query_map([who.id, q.scene], |r| Ok(Spark { id: r.get(0)?, performer: r.get(1)?, seconds: r.get(2)?, at: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?))?))
+        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT id,performer_id,seconds,at FROM sparks WHERE profile_id=?1 AND scene_id=?2 ORDER BY id")?
+            .query_map([who.profile, q.scene], |r| Ok(Spark { id: r.get(0)?, performer: r.get(1)?, seconds: r.get(2)?, at: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?))?))
     }).await
 }
 fn in_scene(c: &Connection, scene: i64, performer: i64) -> Result<()> {
@@ -72,10 +72,10 @@ async fn give(State(a): S, who: Who, Json(b): Json<NewSpark>) -> R<Json<SparkKep
         if let Some(p) = b.performer { found(a.db.read(|c| Ok(a.index.name(c, &who.viewer, "performers", p)))?)?; }
         let id = a.db.write(|c| {
             if let (Some(s), Some(p)) = (b.scene, b.performer) { in_scene(c, s, p)?; }
-            c.execute("INSERT OR IGNORE INTO sparks(person_id,scene_id,performer_id,seconds,at,request) VALUES(?1,?2,?3,?4,?5,?6)", params![who.id, b.scene, b.performer, b.seconds, now(), b.request])?;
+            c.execute("INSERT OR IGNORE INTO sparks(profile_id,scene_id,performer_id,seconds,at,request) VALUES(?1,?2,?3,?4,?5,?6)", params![who.profile, b.scene, b.performer, b.seconds, now(), b.request])?;
             // Several are often given in a row, so their pictures wait for a moment.
             if let (Some(s), Some(_)) = (b.scene, b.seconds) { work::add(c, &work::NewJob { delay_s: 5, ..work::pictures(s, 20) })?; }
-            Ok(c.query_row("SELECT id FROM sparks WHERE person_id=?1 AND request=?2", params![who.id, b.request], |r| r.get(0)).optional()?)
+            Ok(c.query_row("SELECT id FROM sparks WHERE profile_id=?1 AND request=?2", params![who.profile, b.request], |r| r.get(0)).optional()?)
         })?;
         if b.seconds.is_some() { a.work.changed(); }
         changed(&a, &who, b.scene)?;
@@ -89,14 +89,14 @@ async fn whose(State(a): S, who: Who, Json(b): Json<Whose>) -> R<StatusCode> {
     blocking(move || {
         a.db.write(|c| {
             for i in &b.sparks {
-                let scene: Option<i64> = c.prepare_cached("SELECT scene_id FROM sparks WHERE id=?1 AND person_id=?2")?.query_row([*i, who.id], |r| r.get(0)).optional()?.flatten();
+                let scene: Option<i64> = c.prepare_cached("SELECT scene_id FROM sparks WHERE id=?1 AND profile_id=?2")?.query_row([*i, who.profile], |r| r.get(0)).optional()?.flatten();
                 let scene = found(scene.filter(|s| a.index.can_see(&who.viewer, *s)))?;
                 if let Some(p) = b.performer { in_scene(c, scene, p)?; }
                 c.prepare_cached("UPDATE sparks SET performer_id=?2 WHERE id=?1")?.execute(params![i, b.performer])?;
             }
             Ok(())
         })?;
-        a.mine_moved(who.id);
+        a.mine_moved(who.profile);
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
@@ -104,20 +104,20 @@ async fn whose(State(a): S, who: Who, Json(b): Json<Whose>) -> R<StatusCode> {
 #[utoipa::path(delete, path = "/me/sparks/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Gone")))]
 async fn take_back(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
     blocking(move || {
-        let scene: Option<Option<i64>> = a.db.write(|c| Ok(c.query_row("DELETE FROM sparks WHERE id=?1 AND person_id=?2 RETURNING scene_id", [id, who.id], |r| r.get(0)).optional()?))?;
+        let scene: Option<Option<i64>> = a.db.write(|c| Ok(c.query_row("DELETE FROM sparks WHERE id=?1 AND profile_id=?2 RETURNING scene_id", [id, who.profile], |r| r.get(0)).optional()?))?;
         changed(&a, &who, found(scene)?)?;
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
-fn changed(a: &App, who: &Who, scene: Option<i64>) -> Result<()> { match scene { Some(s) => a.changed_mine(who.id, s), None => { a.mine_moved(who.id); Ok(()) } } }
+fn changed(a: &App, who: &Who, scene: Option<i64>) -> Result<()> { match scene { Some(s) => a.changed_mine(who.profile, s), None => { a.mine_moved(who.profile); Ok(()) } } }
 
 /// How many each performer has from this person: their own, and those of scenes they are in that were for nobody in particular.
 pub fn of_performers(a: &App, c: &Connection, who: &Viewer) -> Result<HashMap<i64, i64>> {
     let mut n = HashMap::new();
-    let mut q = c.prepare_cached("SELECT scene_id,performer_id FROM sparks WHERE person_id=?1 AND performer_id IS NOT NULL
-        UNION ALL SELECT s.scene_id,x.performer_id FROM sparks s JOIN scene_performers x ON x.scene_id=s.scene_id WHERE s.person_id=?1 AND s.performer_id IS NULL
-        UNION ALL SELECT h.scene_id,x.performer_id FROM history h JOIN scene_performers x ON x.scene_id=h.scene_id WHERE h.person_id=?1 AND h.what='o'")?;
-    let mut rows = q.query([who.person])?;
+    let mut q = c.prepare_cached("SELECT scene_id,performer_id FROM sparks WHERE profile_id=?1 AND performer_id IS NOT NULL
+        UNION ALL SELECT s.scene_id,x.performer_id FROM sparks s JOIN scene_performers x ON x.scene_id=s.scene_id WHERE s.profile_id=?1 AND s.performer_id IS NULL
+        UNION ALL SELECT h.scene_id,x.performer_id FROM history h JOIN scene_performers x ON x.scene_id=h.scene_id WHERE h.profile_id=?1 AND h.what='o'")?;
+    let mut rows = q.query([who.profile])?;
     while let Some(r) = rows.next()? { if r.get::<_, Option<i64>>(0)?.is_none_or(|s| a.index.can_see(who, s)) { *n.entry(r.get(1)?).or_insert(0) += 1; } }
     Ok(n)
 }
@@ -128,9 +128,9 @@ pub fn of_performers(a: &App, c: &Connection, who: &Viewer) -> Result<HashMap<i6
 const BEFORE: f64 = 3.0;
 /// Sparks with a time, close together in a video, are one place: `first` is its earliest. `of` says which, as `k` of scene `s`.
 fn placed(of: &str) -> String {
-    format!("WITH mine AS (SELECT k.id,k.person_id,k.scene_id,k.performer_id,k.seconds,k.at,max(3.0,coalesce(f.duration,0)/150) AS near FROM sparks k JOIN scenes s ON s.id=k.scene_id LEFT JOIN files f ON f.id=s.file_id WHERE k.seconds IS NOT NULL AND {of}),
-        steps AS (SELECT *,coalesce(seconds-lag(seconds) OVER w>near,1) AS first FROM mine WINDOW w AS (PARTITION BY person_id,scene_id ORDER BY seconds,id)),
-        placed AS (SELECT *,sum(first) OVER (PARTITION BY person_id,scene_id ORDER BY seconds,id) AS place FROM steps)")
+    format!("WITH mine AS (SELECT k.id,k.profile_id,k.scene_id,k.performer_id,k.seconds,k.at,max(3.0,coalesce(f.duration,0)/150) AS near FROM sparks k JOIN scenes s ON s.id=k.scene_id LEFT JOIN files f ON f.id=s.file_id WHERE k.seconds IS NOT NULL AND {of}),
+        steps AS (SELECT *,coalesce(seconds-lag(seconds) OVER w>near,1) AS first FROM mine WINDOW w AS (PARTITION BY profile_id,scene_id ORDER BY seconds,id)),
+        placed AS (SELECT *,sum(first) OVER (PARTITION BY profile_id,scene_id ORDER BY seconds,id) AS place FROM steps)")
 }
 /// Where the pictures and clips of a scene's sparks start, whoever gave them.
 pub fn starts(c: &Connection, scene: i64) -> Result<Vec<f64>> {
@@ -163,18 +163,18 @@ async fn places(State(a): S, who: Who, Query(q): Query<WhichPlaces>) -> R<Json<S
     if q.scene.is_some() == q.performer.is_some() { return Err(Problem::field("scene", "Say which scene or which performer")); }
     blocking(move || {
         let (sql, of) = match (q.scene, q.performer) {
-            (Some(s), _) => { found(a.index.can_see(&who.viewer, s).then_some(()))?; (format!("{} SELECT max(iif(first,id,NULL)),scene_id,min(seconds),count(*),json_group_array(DISTINCT performer_id) FILTER (WHERE performer_id IS NOT NULL) FROM placed GROUP BY scene_id,place ORDER BY min(seconds)", placed("k.person_id=?1 AND k.scene_id=?2")), s) }
+            (Some(s), _) => { found(a.index.can_see(&who.viewer, s).then_some(()))?; (format!("{} SELECT max(iif(first,id,NULL)),scene_id,min(seconds),count(*),json_group_array(DISTINCT performer_id) FILTER (WHERE performer_id IS NOT NULL) FROM placed GROUP BY scene_id,place ORDER BY min(seconds)", placed("k.profile_id=?1 AND k.scene_id=?2")), s) }
             (_, p) => {
                 let p = p.unwrap_or_default();
                 found(a.db.read(|c| Ok(a.index.name(c, &who.viewer, "performers", p)))?)?;
                 // A place is the same whoever is asked about, so that its picture is too. Only what counts for them is counted.
                 (format!("{} SELECT max(iif(first,id,NULL)),scene_id,min(seconds),count(*) FILTER (WHERE coalesce(performer_id,?2)=?2) AS n,json_group_array(DISTINCT performer_id) FILTER (WHERE performer_id=?2) FROM placed GROUP BY scene_id,place HAVING n>0 ORDER BY max(at) FILTER (WHERE coalesce(performer_id,?2)=?2) DESC,max(id) DESC",
-                    placed("k.person_id=?1 AND k.scene_id IN (SELECT scene_id FROM scene_performers WHERE performer_id=?2)")), p)
+                    placed("k.profile_id=?1 AND k.scene_id IN (SELECT scene_id FROM scene_performers WHERE performer_id=?2)")), p)
             }
         };
         Ok(Json(a.db.read(|c| {
             type Row = (i64, i64, f64, i64, String);
-            let mut all: Vec<Row> = c.prepare_cached(&sql)?.query_map([who.id, of], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+            let mut all: Vec<Row> = c.prepare_cached(&sql)?.query_map([who.profile, of], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
             all.retain(|r| a.index.can_see(&who.viewer, r.1));
             let total = all.len();
             let some: Vec<Row> = all.into_iter().skip(q.offset).take(limit).collect();
@@ -185,7 +185,7 @@ async fn places(State(a): S, who: Who, Query(q): Query<WhichPlaces>) -> R<Json<S
     }).await
 }
 fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
-    let (scene, seconds): (i64, f64) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT scene_id,seconds FROM sparks WHERE id=?1 AND person_id=?2 AND scene_id IS NOT NULL AND seconds IS NOT NULL")?.query_row([id, who.id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?)?;
+    let (scene, seconds): (i64, f64) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT scene_id,seconds FROM sparks WHERE id=?1 AND profile_id=?2 AND scene_id IS NOT NULL AND seconds IS NOT NULL")?.query_row([id, who.profile], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?)?;
     found(a.index.can_see(&who.viewer, scene).then_some(()))?;
     let (p, k) = a.db.read(|c| Ok(scenes::oshash(c, scene)?.map(|h| moments::files_of(a, c, scene, &h, (seconds - BEFORE).max(0.0)))))?.unwrap_or_default();
     Ok(found(if clip { k } else { p })?)

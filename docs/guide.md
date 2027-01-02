@@ -7,7 +7,7 @@ On a phone the pages are at the bottom of the screen, and the rest is behind **M
 You can also type what you're after in **Search everything**, also the name of a setting.
 
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
-- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [choose a mood](#choose-a-mood), [play](#play)
+- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [choose a mood](#choose-a-mood), [use profiles](#use-profiles), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [make one of a performer who is there twice](#make-one-of-a-performer-who-is-there-twice), [undo a change](#undo-a-change)
 - For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
@@ -82,7 +82,7 @@ You should see its name where it said **Saved filters**, and **Edited** once you
 
 A mood is a filter for all of Alcova at once: every list, count and search follows it, and so do the lists plugins make for you.
 
-1. Press **Mood** in the bar at the top, and then **Make a mood**.
+1. Press **Mood** in the bar at the top, and then **Make a mood**. They are also in **Settings**, under **Moods**.
 2. Give it a name, and an icon if you like: it takes the place of the moon in the bar while you are in this mood. Under **Only**, choose tags, performers or studios a scene must have at least one of. Under **Never**, choose
    what you don't want to see.
 3. Press **Save and use**. The line above the button says how many scenes are left.
@@ -98,6 +98,29 @@ filter on **Scenes** and press **Save as mood**.
 tagged can still show. **Only** is the safer choice there.
 
 You should see the name of the mood in the bar. Pages that look after the library, such as Duplicates, always show all of it.
+
+## Use profiles
+
+A profile is another way into your Alcova, with its own history, ratings, moods and look. It can be limited, for when you watch
+with someone else.
+
+1. Open **Settings**, then **Profiles**, and press **Make a profile**.
+2. Give it a name. Under **Only** and **Never**, choose what is in it, as for a mood. Leave both empty for everything.
+3. Turn **Allow changes** off if someone else will have the remote and nothing should change. Keep **Start with your taste** on to
+   bring your ratings, favourites and picks along.
+4. Press **Save**. Then press the button with the moon at the top, which now shows the icon of your profile, and choose the other one under
+   **Profile**. The device stays in that profile until you switch again in the same place.
+
+What is outside the limit is not there at all: not in lists, not in search and not by its address. Nothing on the screen says
+that something is left out, but everyone can see the names of your profiles in the list, and switch. To keep someone out, give them a sign-in of their own
+instead.
+
+You should see the number of scenes change. Profiles can be changed from any of them, but what one shows is chosen in a profile
+without a limit. Settings for the library itself are only there too.
+
+On a TV, press Left from **Home**, and then OK. The button shows once there are two. **Switch profile** in **Settings** does the same.
+
+**Undo:** switch to your own profile, press **Remove** next to the other one, and confirm. Its history and ratings go with it.
 
 ## Play
 

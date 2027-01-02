@@ -3,6 +3,8 @@ package io.github.mrx31415.alcova.tv
 /** What a mood can have, drawn as in the web app's index.html under the same names. */
 object MoodIcons {
     val NONE = listOf(Stroked("M6 6l12 12M18 6L6 18"))
+    /** A profile without one of its own. */
+    val PERSON = listOf(Stroked("M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0zM4.5 20.5c.6-4 3.7-6 7.5-6s6.9 2 7.5 6"))
     private val ANY = listOf(Stroked("M19.5 14.3A8 8 0 1 1 10.2 4.3a6.5 6.5 0 0 0 9.3 10zM17 3.5l.9 2.1 2.1.9-2.1.9L17 9.5l-.9-2.1-2.1-.9 2.1-.9z"))
     private val ALL = mapOf(
         "sun" to "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4",

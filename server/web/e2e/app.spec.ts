@@ -4044,7 +4044,7 @@ test('settings that moved open by their old address, and System has tabs', async
 test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
   await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
-  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(6)
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(8)
 })
 
 test('the menu says in how many scenes a plugin’s moments wait, counted when it opens', async ({ page }) => {
@@ -4904,7 +4904,7 @@ test('a mood is made, used everywhere on this device, and left again', async ({ 
   const left = page.locator('.left'); await expect(left).toHaveText(/^Leaves \d+ scenes$/); const n = (await left.textContent())!.match(/\d+/)![0]; expect(+n).toBeLessThan(+everything)
   await noSideScroll(page); await save.click()
   // Every list follows, and the button says which mood it is.
-  await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName(`Mood: ${name}`); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-leaf')
+  await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName(new RegExp(`Mood: ${name}$`)); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-leaf')
   expect(await count({})).toBe(+n); expect(await count({}, { 'alcova-mood': 'none' })).toBe(+everything)
   expect(await count({ filter: { field: 'tags', op: 'any', value: [never.id] } })).toBe(0)
   // A scene outside it, by its address.
@@ -4913,7 +4913,7 @@ test('a mood is made, used everywhere on this device, and left again', async ({ 
   await page.getByRole('button', { name: 'Show anyway' }).click(); await expect(page.locator('.scene h1')).toBeVisible(); await expect(page.getByText('Not in this mood')).toHaveCount(0)
   // Without the mood it is there at once.
   await page.goto('/#/scenes'); await page.goto('/#/scene/' + out); await expect(page.getByText('Not in this mood')).toBeVisible()
-  if (await button.isVisible()) { await button.click(); await menu.getByRole('button', { name: 'No mood' }).click(); await expect(page.locator('.scene h1')).toBeVisible(); await button.click(); await menu.getByRole('button', { name, exact: true }).click(); await expect(button).toHaveAccessibleName(`Mood: ${name}`) }
+  if (await button.isVisible()) { await button.click(); await menu.getByRole('button', { name: 'No mood' }).click(); await expect(page.locator('.scene h1')).toBeVisible(); await button.click(); await menu.getByRole('button', { name, exact: true }).click(); await expect(button).toHaveAccessibleName(new RegExp(`Mood: ${name}$`)) }
   // Looking after the library is about all of it, and says so.
   await page.goto('/#/health'); await expect(page.getByText('This page shows the whole library, whatever mood is on.')).toBeVisible()
   // Changing it finds what it leaves out itself.
@@ -4921,11 +4921,48 @@ test('a mood is made, used everywhere on this device, and left again', async ({ 
   await row.getByRole('link', { name: 'Change ' + name }).click(); await page.getByRole('button', { name: 'Remove ' + never.name }).click(); await expect(left).toHaveText('Choose something for Only or Never')
   await list('Only').fill(never.name); await page.locator('.mlist .sug button').filter({ hasText: 'Tag' }).filter({ hasText: never.name }).first().click(); await expect(left).toHaveText(/^Leaves [1-9]/); await list('Only').fill(only.name)
   await page.locator('.mlist .sug button').filter({ hasText: 'Tag' }).filter({ hasText: only.name }).first().click(); await expect(page.getByRole('list', { name: 'Only' }).locator('li')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page).toHaveURL(/#\/moods$/); await expect(row).toContainText('in use')
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page).toHaveURL(/#\/settings\/moods$/); await expect(row).toContainText('in use')
   await page.goto('/#/scenes'); await expect(total(page)).not.toHaveText(n); await expect(total(page)).not.toHaveText(everything)
-  // Left again with two presses.
-  await button.click(); await menu.getByRole('button', { name: 'No mood' }).click(); await expect(menu).toBeHidden(); await expect(total(page)).toHaveText(everything); await expect(button).toHaveAccessibleName('Mood'); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood')
+  // Left again with two presses. The button then says Mood, or shows a profile if another test made one meanwhile.
+  await button.click(); await menu.getByRole('button', { name: 'No mood' }).click(); await expect(menu).toBeHidden(); await expect(total(page)).toHaveText(everything); await expect(button).not.toHaveAccessibleName(/Mood: /); await expect(button).not.toHaveClass(/\bon\b/); await expect(button.locator('use')).not.toHaveAttribute('href', '#i-mood-leaf')
   await page.goto('/#/moods'); await row.getByRole('button', { name: 'Remove ' + name }).click(); await row.getByRole('button', { name: 'Remove this mood' }).click(); await expect(row).toHaveCount(0)
+})
+
+test('a profile is made, has only what is within its limit, and is left again', async ({ page, baseURL }, info) => {
+  test.slow(); await ownDevice(page, baseURL!)
+  const headers = { origin: baseURL! }, name = mine(info, 'Den'), rows = page.locator('#s-switch .set1'), row = rows.filter({ has: page.getByRole('heading', { name, exact: true }) })
+  const tags = ((await (await page.request.get('/api/v1/tags')).json()) as { tags: { id: number; name: string; scenes: number }[] }).tags.filter(t => t.scenes > 5 && t.scenes < 60), [never] = tags
+  const out = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter: { field: 'tags', op: 'any', value: [never.id] }, limit: 1 } })).json()) as { items: { id: number }[] }).items[0].id
+  await open(page); const everything = (await total(page).textContent())!
+  await page.goto('/#/settings/profiles'); const first = (await rows.first().locator('h3').textContent())!; await expect(rows.first()).toContainText('This device is in it'); await expect(rows.first().getByRole('button')).toHaveCount(0); await noSideScroll(page)
+  await page.getByRole('link', { name: 'Make a profile' }).click()
+  await page.getByLabel('Name of the profile').fill(name); await page.getByRole('group', { name: 'Icon' }).getByRole('button', { name: 'Sofa' }).click(); await expect(page.locator('.left')).toHaveText('No limit: everything you see is in it')
+  await page.getByLabel('Never: find a tag, performer or studio').fill(never.name); await page.locator('.mlist .sug button').filter({ hasText: 'Tag' }).filter({ hasText: never.name }).first().click()
+  const left = page.locator('.left'); await expect(left).toHaveText(/^Leaves \d+ scenes$/); const n = (await left.textContent())!.match(/\d+/)![0]; expect(+n).toBeLessThan(+everything); await noSideScroll(page)
+  // The filters can say more, and come back here.
+  await page.getByRole('button', { name: 'Open the filters' }).click(); await expect(page.getByRole('region', { name: 'Changing a profile' })).toContainText(name)
+  if (page.viewportSize()!.width < 1080) { await expect(page.locator('#side h2')).toBeInViewport(); await closeFilters(page) }
+  await page.getByRole('button', { name: 'Use this filter' }).click()
+  await expect(page.getByLabel('Name of the profile')).toHaveValue(name); await expect(left).toHaveText(`Leaves ${n} scenes`)
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(row).toContainText(`${n} scenes`)
+  // In it, the rest isn't there, and nothing says so.
+  // From the bar, where the button shows its icon and the list its name. With a mood on, the button says that.
+  const button = page.locator('#bar .moodb'), choices = page.locator('#moods'), who = choices.locator('.profs button')
+  await button.click(); await expect(who.filter({ hasText: first })).toHaveAttribute('aria-pressed', 'true'); await expect(choices).toBeInViewport({ ratio: 1 }); await expect(choices.getByRole('link', { name: 'Change profiles' })).toBeVisible(); await noSideScroll(page)
+  await who.filter({ hasText: name }).click(); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName('Profile: ' + name); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-sofa'); await expect(button).toHaveText('')
+  await button.click(); await expect(who.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true'); await expect(choices.getByRole('link', { name: 'Change profiles' })).toBeVisible(); await page.keyboard.press('Escape')
+  expect((await page.request.get('/api/v1/scenes/' + out)).status()).toBe(404)
+  await page.goto('/#/settings/profiles'); await expect(row).toContainText('This device is in it'); await expect(row).not.toContainText('scenes'); await expect(page.getByRole('link', { name: 'Make a profile' })).toBeVisible()
+  // It can be changed from within, but not what it shows. Editing goes off at once.
+  await expect(page.locator('#bar')).toBeVisible(); await row.getByRole('link', { name: 'Change ' + name }).click(); await expect(page.getByText('What a profile shows is chosen in one without a limit')).toBeVisible(); await expect(page.getByLabel('Never: find a tag, performer or studio')).toHaveCount(0); await noSideScroll(page)
+  await page.getByRole('switch', { name: 'Allow changes' }).click(); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(row).toContainText('no editing')
+  await expect.poll(async () => (await (await page.request.get('/api/v1/me')).json()).can_edit).toBe(false)
+  await page.goto('/#/settings/account'); await expect(page.getByRole('heading', { name: 'Signed-in devices' })).toBeVisible(); await expect(page.getByLabel('New password')).toBeVisible()
+  await page.goto('/#/settings/profiles'); await page.getByRole('button', { name: 'Switch to ' + first, exact: true }).click(); await expect(total(page)).toHaveText(everything); await expect(button).toHaveAccessibleName('Profile: ' + first)
+  // Changed and removed from one's own.
+  await page.goto('/#/settings/profiles'); await row.getByRole('link', { name: 'Change ' + name }).click(); await page.getByRole('button', { name: 'Remove ' + never.name }).click(); await page.getByRole('switch', { name: 'Allow changes' }).click(); await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(row).toContainText('Everything you see'); await expect(row).not.toContainText('no editing')
+  await row.getByRole('button', { name: 'Remove ' + name }).click(); await row.getByRole('button', { name: 'Remove this profile' }).click(); await expect(row).toHaveCount(0)
 })
 
 test('a filter is saved as a mood, and a mood is changed with all the filters', async ({ page, baseURL }, info) => {
@@ -4935,7 +4972,7 @@ test('a filter is saved as a mood, and a mood is changed with all the filters', 
   await expect(side.getByRole('button', { name: 'Save as mood' })).toHaveCount(0)
   await side.getByLabel('Not watched yet').check(); await side.getByRole('button', { name: 'Save as mood' }).click()
   await expect(page.getByRole('heading', { name: 'New mood' })).toBeVisible(); await expect(page.locator('.says')).toHaveText('Not watched yet'); await expect(left).toHaveText(/^Leaves \d/)
-  await page.getByLabel('Name of the mood').fill(name); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page).toHaveURL(/#\/moods$/)
+  await page.getByLabel('Name of the mood').fill(name); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page).toHaveURL(/#\/settings\/moods$/)
   const row = page.locator('.set1').filter({ has: page.getByRole('heading', { name, exact: true }) }); await expect(row).toBeVisible(); await expect(row).not.toContainText('in use')
   // In the panel it can be anything. One's own filter is there again after that.
   await row.getByRole('link', { name: 'Change ' + name }).click(); await page.getByRole('button', { name: 'Open the filters' }).click()

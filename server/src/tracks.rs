@@ -169,7 +169,7 @@ async fn tracks(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Tracks>> {
                 Some(t) => t.as_ref().clone(),
                 None => { let Some(data): Option<String> = c.prepare_cached("SELECT data FROM plugin_tracks WHERE scene_id=?1 AND plugin=?2 AND file=?3")?.query_row(params![id, plugin, v.id], |r| r.get(0)).optional()? else { return Ok(None) }; serde_json::from_str(&data)? }
             };
-            let own: Option<String> = c.prepare_cached("SELECT settings->'$.skip_to' FROM people WHERE id=?1")?.query_row([who.id], |r| r.get(0))?;
+            let own: Option<String> = c.prepare_cached("SELECT settings->'$.skip_to' FROM profiles WHERE id=?1")?.query_row([who.profile], |r| r.get(0))?;
             let mut tags = std::collections::HashMap::new();
             for r in c.prepare_cached("SELECT label,tag_id FROM plugin_labels WHERE plugin=?1 AND tag_id IS NOT NULL")?.query_map([&plugin], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
                 let (label, tag) = r?;

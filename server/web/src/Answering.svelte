@@ -25,10 +25,10 @@
   const against = $derived(others.find(o => o.id === other) ?? others[0])
   // What only this one is under comes first: that is what tells the two apart.
   const under2 = $derived(picks?.of === needs ? picks.tags : [...new Set([...(mine?.parents ?? [])].sort((a, b) => +!!against?.parents.includes(a) - +!!against?.parents.includes(b)).flatMap(p => could?.all.find(o => o.id === p)?.tag ?? []))].slice(0, 2))
-  const scope = $derived(need && against ? `round/${app.me?.id}/${plugin}/${mine?.id}/${against.id}/${under2.join()}` : '')
+  const scope = $derived(need && against ? `round/${app.me?.profile}/${plugin}/${mine?.id}/${against.id}/${under2.join()}` : '')
   $effect(() => { const n = needs; if (n) untrack(() => { load().catch(() => {}); find(n) }) })
   // The tags someone chose are part of which round it is, so they are kept with it.
-  const tagsAt = (of: string) => `round/tags/${app.me?.id}/${of}`
+  const tagsAt = (of: string) => `round/tags/${app.me?.profile}/${of}`
   async function find(of: string) {
     const n = need!, text = (x: unknown) => String(x ?? ''), ids = (x: unknown) => (Array.isArray(x) ? x.map(text) : [])
     try {
@@ -47,7 +47,7 @@
   function resume() { try { const r = JSON.parse(localStorage.getItem(scope) ?? 'null') as { all: number; queue: Item[] } | null; if (r) { round = { all: r.all }; queue = r.queue } } catch { /* Then it can begin again. */ } }
   $effect(() => { if (round && scope) try { localStorage.setItem(scope, JSON.stringify({ all: round.all, queue })) } catch { /* Then a reload loses the rest. */ } })
   const waits = $derived(block.waits || (!!need && !round))
-  const more = $derived(JSON.stringify(block.with)), store = $derived(`review/${app.me?.id}/${plugin}/${block.ask.save}`)
+  const more = $derived(JSON.stringify(block.with)), store = $derived(`review/${app.me?.profile}/${plugin}/${block.ask.save}`)
   let queue = $state.raw<Item[]>([]), view = $state(0), says = $state.raw<Says>({}), keep = $state(false), group = $state(0)
   let groups = $state.raw<Group[]>([]), packs = $state.raw<Pack[]>([]), wrong = $state(''), stuck = $state(''), seen = $state(''), broken = $state('')
   let jobs = $state.raw<Job[]>([]), done = $state.raw<{ receipt?: string; job: Job }[]>([]), sending = $state(false), loading = $state(false), ended = $state(false), unavailable = $state(false), undoing = $state(false), run = 0

@@ -71,7 +71,7 @@ async fn a_spark_has_to_make_sense_and_be_about_something_one_sees() {
     assert_eq!(one.ask("PUT", "/me/sparks/whose", Some(json!({"sparks": [id], "performer": 3}))).await.status, StatusCode::BAD_REQUEST);
     assert_eq!(one.ask("PUT", "/me/sparks/whose", Some(json!({"sparks": [], "performer": 1}))).await.status, StatusCode::BAD_REQUEST);
     // A scene in a library someone doesn't see.
-    let hidden: i64 = a.db.write(|c| { let s = c.query_row("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.folder_id=2 LIMIT 1", [], |r| r.get(0))?; c.execute("INSERT INTO scene_performers VALUES(?1,1)", [s])?; c.execute("INSERT INTO sparks(person_id,scene_id,at,request) VALUES(2,?1,0,'old')", [s])?; Ok(s) }).unwrap();
+    let hidden: i64 = a.db.write(|c| { let s = c.query_row("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.folder_id=2 LIMIT 1", [], |r| r.get(0))?; c.execute("INSERT INTO scene_performers VALUES(?1,1)", [s])?; c.execute("INSERT INTO sparks(profile_id,scene_id,at,request) VALUES(12,?1,0,'old')", [s])?; Ok(s) }).unwrap();
     a.index.load(&a.db).unwrap();
     assert_eq!(two.ask("POST", "/me/sparks", Some(json!({"request": "a", "scene": hidden}))).await.status, StatusCode::NOT_FOUND);
     assert_eq!(two.ask("GET", &format!("/me/sparks?scene={hidden}"), None).await.status, StatusCode::NOT_FOUND);
@@ -86,7 +86,7 @@ async fn sparks_follow_what_is_merged_and_come_back() {
     give(&me, json!({"request": "b", "scene": 1, "performer": 3})).await;
     give(&me, json!({"request": "c", "performer": 3})).await;
     // What Stash counted before counts too, without a place in the video.
-    a.db.write(|c| Ok(c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(1,2,'o',1)", [])?)).unwrap();
+    a.db.write(|c| Ok(c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,2,'o',1)", [])?)).unwrap();
     a.index.load(&a.db).unwrap();
     assert_eq!((scene(&me, 2).await, people(&me).await), (json!(2), vec![2, 2, 2]));
     let run = me.ask("POST", "/performers/merge", Some(json!({"into": 1, "performers": [3]}))).await.json()["run"].clone();

@@ -99,7 +99,7 @@ async fn changes_here_go_to_stash_after_a_dry_run_and_come_back_with_undo() {
 
     // A play here goes to Stash once.
     let owner = stash_sync::owner(&s.a, &s.saved()).unwrap();
-    s.a.db.write(|c| Ok(c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',?3)", [owner, scene, db::now() + 60])?)).unwrap();
+    s.a.db.write(|c| Ok(c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(?1,?2,'play',?3)", [owner, scene, db::now() + 60])?)).unwrap();
     let plays = s.there("SELECT count(*) FROM scenes_view_dates WHERE scene_id=1").as_i64().unwrap();
     assert_eq!(sync_now(&s.a, &one).await["last_send"]["plays"], 1);
     sync_now(&s.a, &one).await;
@@ -261,7 +261,7 @@ async fn moments_references_other_names_and_favourites_go_too() {
             UPDATE studios SET parent_id=NULL WHERE id={studio};
             INSERT INTO aliases VALUES('performer',{performer},'Called here');
             DELETE FROM scene_performers WHERE scene_id={scene};
-            DELETE FROM favorites WHERE person_id={owner} AND kind='tag' AND item={tag};
+            DELETE FROM favorites WHERE profile_id={owner} AND kind='tag' AND item={tag};
             UPDATE scenes SET organized=1-organized, studio_id={parent} WHERE id={scene};
             DELETE FROM links WHERE kind='scene' AND item={scene}; INSERT INTO links VALUES('scene',{scene},0,'https://example.com/here');"))?;
         Ok(())
@@ -323,7 +323,7 @@ async fn a_scene_that_went_into_another_is_left_alone_in_stash() {
     let [(x, xs), (y, ys)] = &all[..] else { panic!("two scenes from Stash") };
     let owner = stash_sync::owner(&s.a, &s.saved()).unwrap();
     s.turn_on();
-    s.a.db.write(|c| Ok(c.execute_batch(&format!("UPDATE files SET duration=600; UPDATE scenes SET details=NULL WHERE id={x}; UPDATE scenes SET title='Hers',details='From the other' WHERE id={y}; INSERT INTO history(person_id,scene_id,what,at) VALUES({owner},{y},'play',{})", db::now()))?)).unwrap();
+    s.a.db.write(|c| Ok(c.execute_batch(&format!("UPDATE files SET duration=600; UPDATE scenes SET details=NULL WHERE id={x}; UPDATE scenes SET title='Hers',details='From the other' WHERE id={y}; INSERT INTO history(profile_id,scene_id,what,at) VALUES({owner},{y},'play',{})", db::now()))?)).unwrap();
     s.send();
     let row = |id: &str| s.there(&format!("SELECT json_object('title',coalesce(title,''),'details',details,'tags',(SELECT json_group_array(tag_id) FROM scenes_tags WHERE scene_id=scenes.id),'plays',(SELECT count(*) FROM scenes_view_dates WHERE scene_id=scenes.id)) FROM scenes WHERE id={id}"));
     let (kept, gone) = (row(xs), row(ys));

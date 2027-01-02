@@ -26,7 +26,7 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
     db::upgrade(&mut c, None).unwrap();
     let hash = auth::password_hash("password 1").unwrap();
     let r = &mut StdRng::seed_from_u64(1);
-    c.execute_batch(&format!("INSERT INTO people(id,name,password,role,can_edit,created_at) VALUES(1,'One','{hash}','admin',1,0),(2,'Two','{hash}','member',0,0);
+    c.execute_batch(&format!("UPDATE sqlite_sequence SET seq=10 WHERE name='profiles'; INSERT INTO people(id,name,password,role,can_edit,created_at) VALUES(1,'One','{hash}','admin',1,0),(2,'Two','{hash}','member',0,0);
         INSERT INTO server_settings VALUES('sign_in','true');
         INSERT INTO libraries(id,name,everyone) VALUES(1,'All',1),(2,'hidden',0); INSERT INTO library_people VALUES(2,1);
         INSERT INTO roots VALUES(1,1,'{0}/a'),(2,2,'{0}/hidden'); INSERT INTO folders VALUES(1,1,'',NULL),(2,2,'x',NULL);
@@ -62,9 +62,9 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
             for _ in 0..r.random_range(0..s) { c.execute(&format!("INSERT OR IGNORE INTO {t} VALUES(?1,?2)"), [i, r.random_range(1..11)]).unwrap(); }
             if own { c.execute(&format!("INSERT INTO {t} VALUES(?1,11)"), [i]).unwrap(); }
         }
-        for p in 1..=2 {
+        for p in 11..=12 {
             if let Some(x) = maybe(r, 99) { c.execute("INSERT INTO ratings VALUES(?1,'scene',?2,?3)", [p, i, x + 1]).unwrap(); }
-            for _ in 0..r.random_range(0..3) { c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',?3)", [p, i, r.random_range(0..99)]).unwrap(); }
+            for _ in 0..r.random_range(0..3) { c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(?1,?2,'play',?3)", [p, i, r.random_range(0..99)]).unwrap(); }
             c.execute("INSERT INTO progress VALUES(?1,?2,20,30,0)", [p, i]).unwrap();
         }
         c.execute("INSERT INTO scenes_fts(rowid,title,performers,studio,path,details) VALUES(?1,?2,'','','','')", params![i, title.unwrap_or_default()]).unwrap();
@@ -127,19 +127,19 @@ pub(crate) fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> Strin
     let col = match f {
         "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "production_date" => "CAST(substr(replace(nullif(s.production_date,''),'-','')||'0000',1,8) AS INT)".into(),
         "tag_count" => "(SELECT count(DISTINCT tag_id) FROM scene_tags WHERE scene_id=s.id)".into(), "performer_count" => "(SELECT count(DISTINCT performer_id) FROM scene_performers WHERE scene_id=s.id)".into(), "duration" | "height" | "size" | "width" | "frame_rate" | "bit_rate" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
-        "my.favorite_performer" => format!("EXISTS(SELECT 1 FROM scene_performers x JOIN favorites v ON v.kind='performer' AND v.item=x.performer_id AND v.person_id={person} WHERE x.scene_id=s.id)"),
+        "my.favorite_performer" => format!("EXISTS(SELECT 1 FROM scene_performers x JOIN favorites v ON v.kind='performer' AND v.item=x.performer_id AND v.profile_id={person} WHERE x.scene_id=s.id)"),
         "service_count" => "(SELECT count(DISTINCT service) FROM external_ids WHERE kind='scene' AND item=s.id)".into(),
-        "file_count" => format!("(SELECT count(*) FROM scene_files x JOIN files g ON g.id=x.file_id JOIN folders gd ON gd.id=g.folder_id WHERE x.scene_id=s.id{})", if person == 2 { " AND gd.root_id=1" } else { "" }),
-        "my.rating" => format!("(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id={person})"),
-        "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
-        "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
-        "my.favorite" => format!("EXISTS(SELECT 1 FROM favorites WHERE kind='scene' AND item=s.id AND person_id={person})"),
-        "my.sparks" => format!("((SELECT count(*) FROM history WHERE what='o' AND scene_id=s.id AND person_id={person})+(SELECT count(*) FROM sparks WHERE scene_id=s.id AND person_id={person}))"),
-        "my.resume" => format!("coalesce((SELECT resume_at FROM progress WHERE scene_id=s.id AND person_id={person}),0)"),
+        "file_count" => format!("(SELECT count(*) FROM scene_files x JOIN files g ON g.id=x.file_id JOIN folders gd ON gd.id=g.folder_id WHERE x.scene_id=s.id{})", if person == 12 { " AND gd.root_id=1" } else { "" }),
+        "my.rating" => format!("(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND profile_id={person})"),
+        "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND profile_id={person})"),
+        "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND profile_id={person})"),
+        "my.favorite" => format!("EXISTS(SELECT 1 FROM favorites WHERE kind='scene' AND item=s.id AND profile_id={person})"),
+        "my.sparks" => format!("((SELECT count(*) FROM history WHERE what='o' AND scene_id=s.id AND profile_id={person})+(SELECT count(*) FROM sparks WHERE scene_id=s.id AND profile_id={person}))"),
+        "my.resume" => format!("coalesce((SELECT resume_at FROM progress WHERE scene_id=s.id AND profile_id={person}),0)"),
         "duplicate" | "fingerprint" | "looks" => print(f, person),
-        "my.unfinished" => format!("EXISTS(SELECT 1 FROM progress WHERE scene_id=s.id AND person_id={person} AND resume_at>0)"),
-        "my.watched" => format!("(SELECT watched FROM progress WHERE scene_id=s.id AND person_id={person})"),
-        "my.watched_part" => format!("(SELECT watched*100/nullif(f.duration,0) FROM progress WHERE scene_id=s.id AND person_id={person})"),
+        "my.unfinished" => format!("EXISTS(SELECT 1 FROM progress WHERE scene_id=s.id AND profile_id={person} AND resume_at>0)"),
+        "my.watched" => format!("(SELECT watched FROM progress WHERE scene_id=s.id AND profile_id={person})"),
+        "my.watched_part" => format!("(SELECT watched*100/nullif(f.duration,0) FROM progress WHERE scene_id=s.id AND profile_id={person})"),
         "age_at_scene" => years.into(), "moment.seconds" => "m.seconds".into(), "moment.length" => "(m.end_seconds-m.seconds)".into(), "moment.created_at" => "m.created_at".into(),
         _ => format!("s.{f}"),
     };
@@ -151,7 +151,7 @@ pub(crate) fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> Strin
 fn print(f: &str, person: i64) -> String {
     match f {
         "duplicate" => format!("EXISTS(SELECT 1 FROM fingerprints p JOIN fingerprints q ON q.type=p.type AND lower(q.value)=lower(p.value) AND q.file_id<>p.file_id JOIN files g ON g.id=q.file_id JOIN folders gd ON gd.id=g.folder_id
-            WHERE p.file_id=f.id AND f.missing_since IS NULL AND p.type<>'phash' AND p.value<>'' AND g.size=f.size AND g.missing_since IS NULL AND EXISTS(SELECT 1 FROM scene_files WHERE file_id=g.id){})", if person == 2 { " AND gd.root_id=1" } else { "" }),
+            WHERE p.file_id=f.id AND f.missing_since IS NULL AND p.type<>'phash' AND p.value<>'' AND g.size=f.size AND g.missing_since IS NULL AND EXISTS(SELECT 1 FROM scene_files WHERE file_id=g.id){})", if person == 12 { " AND gd.root_id=1" } else { "" }),
         f => format!("EXISTS(SELECT 1 FROM fingerprints p WHERE p.file_id=f.id AND p.value<>'' AND p.type{}'phash')", if f == "looks" { "=" } else { "<>" }),
     }
 }
@@ -213,7 +213,7 @@ pub(crate) fn uneven(dir: &std::path::Path) -> Arc<App> {
         UPDATE scenes SET code=CASE id%5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN ' AB 1 ' WHEN 3 THEN 'xab' ELSE 'c' END,director=iif(id%3,NULL,'Ab '||id%4),production_date=CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN '2011' WHEN 3 THEN '2012-03' ELSE '2013-05-0'||(id%9+1) END,
         details=CASE id%4 WHEN 0 THEN 'A paper kite' WHEN 1 THEN 'a%b' END,updated_at=id%40,cover=iif(id%7,cover,NULL);
         INSERT INTO folders VALUES(3,1,'films',NULL),(4,1,'films/new',NULL),(5,1,'filmsx',NULL); UPDATE files SET folder_id=1+id%5 WHERE folder_id=1 AND id%5>1; UPDATE files SET missing_since=9 WHERE id%11=0;
-        INSERT INTO favorites SELECT 1+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(person_id,scene_id,what,at) SELECT 1+id%2,id,'o',7 FROM scenes WHERE id%4=0; INSERT INTO sparks(person_id,scene_id,seconds,at,request) SELECT 1+id%2,id,id,7,'s'||id FROM scenes WHERE id%6=0; UPDATE progress SET resume_at=(scene_id*person_id)%4*(scene_id%13),watched=(scene_id*7)%90; DELETE FROM progress WHERE scene_id%6=0;
+        INSERT INTO favorites SELECT 11+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(profile_id,scene_id,what,at) SELECT 11+id%2,id,'o',7 FROM scenes WHERE id%4=0; INSERT INTO sparks(profile_id,scene_id,seconds,at,request) SELECT 11+id%2,id,id,7,'s'||id FROM scenes WHERE id%6=0; UPDATE progress SET resume_at=(scene_id*profile_id)%4*(scene_id%13),watched=(scene_id*7)%90; DELETE FROM progress WHERE scene_id%6=0;
         INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT 10000+id,id,id%30,iif(id%3,id%30+id%20,NULL),CASE id%6 WHEN 1 THEN 'Kite '||id WHEN 3 THEN '' END,iif(id%5,1+id%11,NULL),id%35 FROM scenes WHERE id%2;
         INSERT INTO marker_tags SELECT id,1+id%7 FROM markers WHERE id%3=0;
         INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes WHERE file_id IS NOT NULL;
@@ -223,7 +223,7 @@ pub(crate) fn uneven(dir: &std::path::Path) -> Arc<App> {
         DELETE FROM external_ids WHERE kind='scene'; DELETE FROM links WHERE kind='scene';
         INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,'https://a.example','x'||id FROM scenes WHERE id%3 UNION ALL SELECT 'scene',id,'https://b.example','y'||id FROM scenes WHERE id%4=0 UNION ALL SELECT 'scene',id,'https://b.example','z'||id FROM scenes WHERE id%8=0;
         INSERT INTO links(kind,item,position,url) SELECT 'scene',id,0,iif(id%5,'https://A.example/'||id,' ') FROM scenes WHERE id%2 UNION ALL SELECT 'scene',id,1,'https://c.example/' FROM scenes WHERE id%7=0;
-        DELETE FROM performer_tags; INSERT INTO performer_tags SELECT id,1+id%5 FROM performers WHERE id%4 UNION SELECT id,9 FROM performers WHERE id%3=0; INSERT INTO favorites SELECT 1+id%2,'performer',id FROM performers WHERE id%3")?)).unwrap();
+        DELETE FROM performer_tags; INSERT INTO performer_tags SELECT id,1+id%5 FROM performers WHERE id%4 UNION SELECT id,9 FROM performers WHERE id%3=0; INSERT INTO favorites SELECT 11+id%2,'performer',id FROM performers WHERE id%3")?)).unwrap();
     a.index.load(&a.db).unwrap();
     a
 }
@@ -235,8 +235,8 @@ fn the_index_agrees_with_sql_for_two_people() {
     let r = &mut StdRng::seed_from_u64(2);
     let (mut some, mut performers) = (0, 0);
     for round in 0..2000 {
-        let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false, within: None };
+        let person = 11 + round % 2;
+        let who = Viewer { profile: person, libraries: (person == 12).then(|| vec![1]), edits: false, within: None };
         if round % 25 == 5 {
             // Scenes that change and new ones, read again in place.
             let s = r.random_range(1..300);
@@ -258,13 +258,13 @@ fn the_index_agrees_with_sql_for_two_people() {
         if round % 500 == 499 { let s = 301 + round as i64 / 100; assert_eq!(a.db.write(|c| Ok(c.execute("DELETE FROM scenes WHERE id=?1", [s])?)).unwrap(), 1); a.library_changed(&[s]).unwrap(); }
         if round % 10 == 0 {
             let s = r.random_range(1..300);
-            a.db.write(|c| { c.execute("INSERT INTO ratings VALUES(?1,'scene',?2,?3) ON CONFLICT DO UPDATE SET rating=excluded.rating", [person, s, r.random_range(1..100)])?; c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',50)", [person, s])?; Ok(()) }).unwrap();
+            a.db.write(|c| { c.execute("INSERT INTO ratings VALUES(?1,'scene',?2,?3) ON CONFLICT DO UPDATE SET rating=excluded.rating", [person, s, r.random_range(1..100)])?; c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(?1,?2,'play',50)", [person, s])?; Ok(()) }).unwrap();
             a.changed_mine(person, s).unwrap();
         }
         let f = filter(r, 0, false);
         a.db.read(|c| {
             let mut args = vec![];
-            let text = format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=1) AND {} ORDER BY s.id", sql(&f, person, false, &mut args));
+            let text = format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=11) AND {} ORDER BY s.id", sql(&f, person, false, &mut args));
             let want: Vec<i64> = c.prepare(&text)?.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let got = a.index.query(c, &who, Some(&f), "", "id", false)?;
             assert_eq!(got, want, "round {round}, {f}\n{text}");
@@ -307,12 +307,12 @@ async fn moments_and_pages_agree_with_sql_for_two_people() {
     let r = &mut StdRng::seed_from_u64(3);
     let mut some = 0;
     for round in 0..1000 {
-        let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false, within: None };
+        let person = 11 + round % 2;
+        let who = Viewer { profile: person, libraries: (person == 12).then(|| vec![1]), edits: false, within: None };
         let f = filter(r, 0, true);
         a.db.read(|c| {
             let mut args = vec![];
-            let text = format!("SELECT m.id FROM markers m JOIN scenes s ON s.id=m.scene_id JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=1) AND {} ORDER BY m.id", sql(&f, person, true, &mut args));
+            let text = format!("SELECT m.id FROM markers m JOIN scenes s ON s.id=m.scene_id JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=11) AND {} ORDER BY m.id", sql(&f, person, true, &mut args));
             let want: Vec<i64> = c.prepare(&text)?.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let mut got = a.index.moments(c, &who, Some(&f), "", ["created_at", "seconds", "name", "date", "title"][round as usize % 5], round % 3 == 0)?;
             got.sort();
@@ -347,10 +347,10 @@ fn how_long_filters_take() {
         INSERT INTO scenes(id,title,date,studio_id,organized,created_at,updated_at,file_id,cover,details) SELECT id+k,title,date,studio_id,organized,created_at,updated_at,id+k,cover,details FROM scenes,n WHERE id<=300;
         INSERT INTO scene_files SELECT id+k,id+k FROM scenes,n WHERE id<=300; INSERT INTO fingerprints SELECT file_id+k,type,value||'-'||k FROM fingerprints,n WHERE file_id<=300;
         INSERT INTO scene_tags SELECT scene_id+k,tag_id FROM scene_tags,n WHERE scene_id<=300; INSERT INTO scene_performers SELECT scene_id+k,performer_id FROM scene_performers,n WHERE scene_id<=300;
-        INSERT INTO history(person_id,scene_id,what,at) SELECT person_id,scene_id+k,what,at FROM history,n WHERE scene_id<=300;
+        INSERT INTO history(profile_id,scene_id,what,at) SELECT profile_id,scene_id+k,what,at FROM history,n WHERE scene_id<=300;
         INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT scene_id+k,seconds,end_seconds,title,tag_id,created_at FROM markers,n WHERE scene_id<=300")?)).unwrap();
     a.index.load(&a.db).unwrap();
-    let who = Viewer { person: 2, libraries: Some(vec![1]), edits: false, within: None };
+    let who = Viewer { profile: 12, libraries: Some(vec![1]), edits: false, within: None };
     let is = |field: &str, op: &str, value: Value| json!({"field": field, "op": op, "value": value});
     let mut slow = json!([]); for i in 0..12 { slow.as_array_mut().unwrap().push(json!({"any": [is("duration", "gt", json!(i * 7)), {"not": is("tags", "any", json!([i + 1]))}, {"performer": {"age": [20 + i, null]}}]})); }
     println!("{:<34}{:>8}{:>10}{:>10}  (ms)", "", "found", "median", "slowest");
@@ -376,9 +376,9 @@ fn ages_and_orders() {
     assert_eq!((age("1990-05-10", "2020-05-09"), age("1990-05-10", "2020-05-10"), age("1990", "2020-02"), age("", "2020")), (Some(29.0), Some(30.0), Some(30.0), None));
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
-    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
+    let who = Viewer { profile: 11, libraries: None, edits: false, within: None };
     a.db.read(|c| {
-        for (sort, col) in [("date", "s.date"), ("my.rating", "(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id=1)"), ("title", "lower(coalesce(s.title,f.name))")] {
+        for (sort, col) in [("date", "s.date"), ("my.rating", "(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND profile_id=11)"), ("title", "lower(coalesce(s.title,f.name))")] {
             for desc in [false, true] {
                 let d = if desc { "DESC" } else { "ASC" };
                 let want: Vec<i64> = c.prepare(&format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id ORDER BY {col} {d} NULLS LAST,s.id {d}"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -394,7 +394,7 @@ fn ages_and_orders() {
 fn stash_conditions_become_the_same_question() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
-    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
+    let who = Viewer { profile: 11, libraries: None, edits: false, within: None };
     let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
     let none = |f: &str| json!({"field": f, "op": "is_null"});
     let not = |v: Value| json!({"not": v});
@@ -452,7 +452,7 @@ fn text_services_ages_and_what_is_missing() {
         INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,iif(id%2,'https://one.example','https://two.example'),'x'||id FROM scenes WHERE id%3=0;").unwrap();
     drop(c);
     let a = App::open(t.path(), serve::Config::default(), false).unwrap();
-    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
+    let who = Viewer { profile: 11, libraries: None, edits: false, within: None };
     let year = "CAST(substr(s.date,1,4) AS INT)-CAST(substr(p.birthdate,1,4) AS INT)-(substr(iif(length(s.date)=4,s.date||'-01-01',s.date),6)<substr(p.birthdate,6))";
     let aged = |w: &str| format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id AND {year} {w})");
     let table = [
@@ -530,6 +530,7 @@ pub(crate) const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
     ("get", "/me/moods", "", ""), ("post", "/me/moods", "", r#"{"name":"m","filter":{"field":"organized","op":"eq","value":true}}"#), ("patch", "/me/moods/{id}", "/me/moods/999", "{}"), ("delete", "/me/moods/{id}", "/me/moods/999", ""), ("post", "/me/moods/count", "", r#"{"filter":{"field":"id","op":"any","value":[1]}}"#), ("put", "/me/mood", "", r#"{"id":null}"#),
+    ("get", "/me/profiles", "", ""), ("post", "/me/profiles", "", r#"{"name":"p"}"#), ("patch", "/me/profiles/{id}", "/me/profiles/999", "{}"), ("delete", "/me/profiles/{id}", "/me/profiles/999", ""), ("put", "/me/profile", "", r#"{"id":999}"#),
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/scenes/filter-lists", "", r#"{"lists":[{"list":"tags","limit":7}]}"#), ("post", "/moments/filter-lists", "", r#"{"lists":[{"list":"folder","limit":7}]}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
@@ -593,17 +594,17 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         DELETE FROM scene_performers;
         INSERT INTO scene_performers VALUES(2,1),(5,1);
         INSERT OR IGNORE INTO scene_tags VALUES(2,7),(5,7);
-        INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
+        INSERT OR REPLACE INTO ratings VALUES(12,'scene',2,50),(12,'scene',5,50);
         UPDATE files SET captions=id%2 WHERE id<9;
         INSERT INTO visual_profiles(id,plugin,model,weights,preparation,dims,made_at) VALUES(1,'eyes','a','w','p',16,1),(2,'eyes','b','w','p',16,1);
         INSERT INTO visual_sets(profile_id,file_id,size,mtime_ns,spacing,stream,tb_num,tb_den,start_us,frames,missed,segment,at_byte,bytes,hash,made_at)
             SELECT p.id,f.id,f.size+(f.id%4=0),f.mtime_ns,10,0,1,1000,0,1,'[]',1,0,28,'x',1 FROM files f, visual_profiles p WHERE f.id<11 AND f.id%(p.id+1)=0;
-        INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
-        INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
+        INSERT INTO favorites VALUES(12,'scene',2),(12,'scene',5);
+        INSERT INTO history(profile_id,scene_id,what,at) VALUES(12,2,'o',12),(12,5,'o',12);
         INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0); INSERT INTO collection_scenes VALUES(1,2,0),(1,5,1);
         INSERT INTO external_ids(kind,item,service,id) VALUES('scene',2,'https://one.example','x'),('scene',5,'https://one.example','y');
         INSERT INTO links(kind,item,position,url) VALUES('scene',2,0,'https://one.example/2'),('scene',5,0,'https://two.example/5');
-        INSERT OR IGNORE INTO performer_tags SELECT performer_id,7 FROM scene_performers WHERE scene_id=2; INSERT INTO favorites SELECT 2,'performer',performer_id FROM scene_performers WHERE scene_id=5;
+        INSERT OR IGNORE INTO performer_tags SELECT performer_id,7 FROM scene_performers WHERE scene_id=2; INSERT INTO favorites SELECT 12,'performer',performer_id FROM scene_performers WHERE scene_id=5;
         INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at)
         VALUES(900,2,12,24,'Kite flies',7,12),(901,5,12,24,'Kite flies',7,12),(902,2,5,NULL,NULL,NULL,8);
     ")?)).unwrap();
@@ -669,17 +670,17 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "performers.tags" => ("(SELECT t.tag_id FROM performer_tags t JOIN scene_performers x USING(performer_id) WHERE x.scene_id=s.id ORDER BY t.tag_id=7 DESC LIMIT 1)", json!([7])),
                 "orientation" => ("CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' WHEN f.width=f.height THEN 'square' END", json!(["landscape"])),
                 "file_count" => ("(SELECT count(*) FROM scene_files WHERE scene_id=s.id)", json!(1)),
-                "my.favorite_performer" => ("EXISTS(SELECT 1 FROM scene_performers x JOIN favorites v ON v.kind='performer' AND v.item=x.performer_id WHERE v.person_id=2 AND x.scene_id=s.id)", json!(true)),
+                "my.favorite_performer" => ("EXISTS(SELECT 1 FROM scene_performers x JOIN favorites v ON v.kind='performer' AND v.item=x.performer_id WHERE v.profile_id=12 AND x.scene_id=s.id)", json!(true)),
                 "age_at_scene" => ("(SELECT CAST(substr(s.date,1,4) AS INT)-1981-1 FROM scene_performers WHERE scene_id=s.id)", json!(38)),
-                "my.rating" => ("(SELECT rating FROM ratings WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(50)),
-                "my.favorite" => ("EXISTS(SELECT 1 FROM favorites WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(true)),
-                "my.plays" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(1)),
-                "my.last_played" => ("(SELECT max(at) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(12)),
-                "my.sparks" => ("((SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='o')+(SELECT count(*) FROM sparks WHERE person_id=2 AND scene_id=s.id))", json!(1)),
-                "my.unfinished" => ("coalesce((SELECT resume_at>0 FROM progress WHERE person_id=2 AND scene_id=s.id),0)", json!(true)),
-                "my.watched" => ("(SELECT watched FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(30)),
-                "my.watched_part" => ("(SELECT watched*100.0/nullif(f.duration,0) FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(250)),
-                "my.resume" => ("(SELECT resume_at FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(20)),
+                "my.rating" => ("(SELECT rating FROM ratings WHERE profile_id=12 AND kind='scene' AND item=s.id)", json!(50)),
+                "my.favorite" => ("EXISTS(SELECT 1 FROM favorites WHERE profile_id=12 AND kind='scene' AND item=s.id)", json!(true)),
+                "my.plays" => ("(SELECT count(*) FROM history WHERE profile_id=12 AND scene_id=s.id AND what='play')", json!(1)),
+                "my.last_played" => ("(SELECT max(at) FROM history WHERE profile_id=12 AND scene_id=s.id AND what='play')", json!(12)),
+                "my.sparks" => ("((SELECT count(*) FROM history WHERE profile_id=12 AND scene_id=s.id AND what='o')+(SELECT count(*) FROM sparks WHERE profile_id=12 AND scene_id=s.id))", json!(1)),
+                "my.unfinished" => ("coalesce((SELECT resume_at>0 FROM progress WHERE profile_id=12 AND scene_id=s.id),0)", json!(true)),
+                "my.watched" => ("(SELECT watched FROM progress WHERE profile_id=12 AND scene_id=s.id)", json!(30)),
+                "my.watched_part" => ("(SELECT watched*100.0/nullif(f.duration,0) FROM progress WHERE profile_id=12 AND scene_id=s.id)", json!(250)),
+                "my.resume" => ("(SELECT resume_at FROM progress WHERE profile_id=12 AND scene_id=s.id)", json!(20)),
                 "duplicate" | "fingerprint" | "looks" => (prints.iter().find(|p| p.0 == field).unwrap().1.as_str(), json!(true)),
                 "moment.seconds" => ("m.seconds", json!(12)),
                 "moment.length" => ("m.end_seconds-m.seconds", json!(12)),
@@ -2173,8 +2174,8 @@ async fn scenes_become_one_and_come_back_exactly_as_they_were() {
         DELETE FROM scene_tags WHERE scene_id IN ({x},{y},{z}); INSERT INTO scene_tags VALUES({x},1),({y},1),({y},2),({z},3);
         DELETE FROM fingerprints; INSERT INTO fingerprints SELECT file_id,'oshash','one' FROM scenes WHERE id IN ({x},{y},{z}); UPDATE files SET size=1000 WHERE id IN (SELECT file_id FROM scenes WHERE id IN ({x},{y},{z}));
         INSERT INTO sources VALUES('scene',{y},'date','https://box.example/graphql',5); INSERT OR IGNORE INTO external_ids(kind,item,service,id) VALUES('scene',{y},'https://box.example/graphql','abc');
-        INSERT INTO ratings VALUES(1,'scene',{x},80),(1,'scene',{y},20),(2,'scene',{y},60); INSERT INTO favorites VALUES(2,'scene',{y});
-        INSERT INTO history(person_id,scene_id,what,at) VALUES(1,{x},'play',10),(1,{y},'play',20),(2,{y},'o',30); INSERT INTO progress VALUES(1,{x},5,100,10),(1,{y},50,30,20),(2,{y},7,9,30);
+        INSERT INTO ratings VALUES(11,'scene',{x},80),(11,'scene',{y},20),(12,'scene',{y},60); INSERT INTO favorites VALUES(12,'scene',{y});
+        INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,{x},'play',10),(11,{y},'play',20),(12,{y},'o',30); INSERT INTO progress VALUES(11,{x},5,100,10),(11,{y},50,30,20),(12,{y},7,9,30);
         INSERT INTO markers(id,scene_id,seconds,title,tag_id,created_at) VALUES(901,{x},10,'Start',1,0),(902,{y},10.4,'Start',1,0),(903,{y},99,'Later',2,0); INSERT INTO marker_tags VALUES(902,3),(903,3);
         UPDATE scenes SET intro=12.5 WHERE id={y}; INSERT INTO custom_fields VALUES('scene',{x},'shelf',1),('scene',{y},'shelf',2),('scene',{y},'weight',1.5); INSERT INTO collections(id,name,created_at,updated_at) VALUES(5,'Kites',0,0),(6,'Boats',0,0); INSERT INTO collection_scenes VALUES(5,{x},1),(5,{y},2),(6,{y},1);
         INSERT INTO stash_links(stash,kind,stash_id,item) VALUES('s','scene','71',{y}),('s','moment','72',902),('s','moment','73',903); INSERT INTO stash_agreed(stash,kind,item,field,value) VALUES('s','scene',{y},'title','\"Other\"')"))?)).unwrap();
@@ -2193,8 +2194,8 @@ async fn scenes_become_one_and_come_back_exactly_as_they_were() {
     // Where an intro ends is about the other video.
     assert_eq!(n(format!("SELECT count(*) FROM scenes WHERE id={x} AND intro IS NULL")), 1);
     // Each person keeps their own.
-    assert_eq!((n(format!("SELECT rating FROM ratings WHERE person_id=1 AND item={x}")), n(format!("SELECT rating FROM ratings WHERE person_id=2 AND item={x}")), n(format!("SELECT count(*) FROM history WHERE scene_id={x}"))), (80, 60, 3));
-    assert_eq!((n(format!("SELECT CAST(watched AS INTEGER) FROM progress WHERE person_id=1 AND scene_id={x}")), n(format!("SELECT CAST(resume_at AS INTEGER) FROM progress WHERE person_id=1 AND scene_id={x}"))), (130, 50));
+    assert_eq!((n(format!("SELECT rating FROM ratings WHERE profile_id=11 AND item={x}")), n(format!("SELECT rating FROM ratings WHERE profile_id=12 AND item={x}")), n(format!("SELECT count(*) FROM history WHERE scene_id={x}"))), (80, 60, 3));
+    assert_eq!((n(format!("SELECT CAST(watched AS INTEGER) FROM progress WHERE profile_id=11 AND scene_id={x}")), n(format!("SELECT CAST(resume_at AS INTEGER) FROM progress WHERE profile_id=11 AND scene_id={x}"))), (130, 50));
     // Nothing new is ever taken for what a connected Stash called it.
     assert_eq!((n("SELECT count(*) FROM stash_links WHERE item<0".into()), n("SELECT item FROM stash_links WHERE stash_id='73'".into())), (2, 903));
     // Of the three files of it now, those that are the same as the one to keep can go. Nobody else hears where they are.
@@ -2211,7 +2212,7 @@ async fn scenes_become_one_and_come_back_exactly_as_they_were() {
     for (table, rows) in &before { assert_eq!(&after[table], rows, "{table}"); }
     assert_eq!(one.ask("GET", &format!("/scenes/{y}"), None).await.json()["title"], "Other");
     // An older change of a scene that is part of another one now still shows, and undoing it does the rest.
-    let run = a.db.write(|c| { let r = crate::lookup::Run { c, id: crate::lookup::new_run(c, Some(1), "Edit")?, from: "you" }; for s in [x, y] { r.set("scene", s, "code", json!("K-1"))?; } Ok(r.id) }).unwrap();
+    let run = a.db.write(|c| { let r = crate::lookup::Run { c, id: crate::lookup::new_run(c, Some(11), "Edit")?, from: "you" }; for s in [x, y] { r.set("scene", s, "code", json!("K-1"))?; } Ok(r.id) }).unwrap();
     let merged = one.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [y]}))).await.json()["run"].as_i64().unwrap();
     assert_eq!(one.ask("GET", &format!("/runs/{run}"), None).await.json()["total"], 1);
     assert_eq!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status, StatusCode::OK);
@@ -2245,7 +2246,7 @@ async fn performers_become_one_and_come_back_exactly_as_they_were() {
         INSERT INTO sources VALUES('performer',2,'eye_color','https://box.example/graphql',5); INSERT INTO links VALUES('performer',1,0,'https://one.example'),('performer',2,0,'https://two.example'),('performer',2,1,'https://one.example');
         INSERT INTO external_ids(kind,item,service,id,updated_at) VALUES('performer',1,'https://box.example/graphql','a',NULL),('performer',2,'https://box.example/graphql','b',7);
         INSERT OR IGNORE INTO performer_tags VALUES(1,1),(2,1),(2,2);
-        INSERT INTO ratings VALUES(1,'performer',1,80),(1,'performer',2,20),(2,'performer',2,60); INSERT INTO favorites VALUES(2,'performer',2);
+        INSERT INTO ratings VALUES(11,'performer',1,80),(11,'performer',2,20),(12,'performer',2,60); INSERT INTO favorites VALUES(12,'performer',2);
         INSERT INTO custom_fields VALUES('performer',1,'shelf',1),('performer',2,'shelf',2),('performer',2,'weight',1.5);
         INSERT INTO matches(id,kind,item,service,external_id,score,data,at) VALUES(70,'performer',2,'https://box.example/graphql','c',0,'{{}}',1);
         INSERT INTO stash_links(stash,kind,stash_id,item,made) VALUES('s','performer','71',1,1),('s','performer','72',2,1),('z','performer','73',2,1),('s','performer','74',-1,1);
@@ -2272,7 +2273,7 @@ async fn performers_become_one_and_come_back_exactly_as_they_were() {
     assert_eq!((&p["name"], &p["country"], &p["eye_color"], &p["picture"], &p["measurements"]), (&json!("Ada Birch"), &json!("SE"), &json!("Green"), &json!(PIC[0]), &json!("34C-25-36")), "{p}");
     assert_eq!((&p["aliases"], p["links"].as_array().unwrap().len(), n("SELECT count(*) FROM performer_tags WHERE performer_id=1")), (&json!(["A. Birch", "Birdie"]), 2, 2), "a name is there once, however it is written");
     assert_eq!((n("SELECT count(*) FROM scene_performers WHERE performer_id=1"), n("SELECT bust FROM performers WHERE id=1"), words("SELECT source FROM sources WHERE kind='performer' AND item=1 AND field='eye_color'")), (5, 34, "https://box.example/graphql".into()));
-    assert_eq!((n("SELECT rating FROM ratings WHERE person_id=1 AND item=1"), n("SELECT rating FROM ratings WHERE person_id=2 AND item=1"), n("SELECT count(*) FROM favorites WHERE item=1"), n("SELECT count(*) FROM custom_fields WHERE item=1")), (80, 60, 1, 2));
+    assert_eq!((n("SELECT rating FROM ratings WHERE profile_id=11 AND item=1"), n("SELECT rating FROM ratings WHERE profile_id=12 AND item=1"), n("SELECT count(*) FROM favorites WHERE item=1"), n("SELECT count(*) FROM custom_fields WHERE item=1")), (80, 60, 1, 2));
     assert_eq!((one.ask("GET", "/performers/2", None).await.status, &list(&one).await["total"]), (StatusCode::NOT_FOUND, &json!(0)));
     assert_eq!(n("SELECT count(*) FROM scenes_fts WHERE rowid=3 AND performers='Ada Birch'"), 1, "scenes are found by the one that stays");
     // A Stash that knows both goes on with the one that stays; the other's own details are nobody's. One that knew only the
@@ -2302,7 +2303,7 @@ async fn performers_become_one_and_come_back_exactly_as_they_were() {
     }
     // One after the other: the first can only be undone once the one it went into is back. An older change of someone who
     // is part of another one now doesn't stop the rest of its run from being undone.
-    let older = a.db.write(|c| { let r = crate::lookup::Run { c, id: crate::lookup::new_run(c, Some(1), "Find performer details")?, from: "you" }; for p in [2, 4] { r.set("performer", p, "details", json!("Long story"))?; c.execute("INSERT INTO run_people VALUES(?1,?2,'filled')", [r.id, p])?; } Ok(r.id) }).unwrap();
+    let older = a.db.write(|c| { let r = crate::lookup::Run { c, id: crate::lookup::new_run(c, Some(11), "Find performer details")?, from: "you" }; for p in [2, 4] { r.set("performer", p, "details", json!("Long story"))?; c.execute("INSERT INTO run_people VALUES(?1,?2,'filled')", [r.id, p])?; } Ok(r.id) }).unwrap();
     let mut runs = vec![];
     for (into, from) in [(2, 3), (1, 2)] { runs.push(one.ask("POST", "/performers/merge", Some(json!({"into": into, "performers": [from]}))).await.json()["run"].as_i64().unwrap()); }
     assert_eq!(n("SELECT count(*) FROM scene_performers WHERE performer_id=1"), 6);
@@ -2313,9 +2314,9 @@ async fn performers_become_one_and_come_back_exactly_as_they_were() {
     assert_eq!((n("SELECT count(*) FROM scene_performers WHERE performer_id=1"), n("SELECT count(*) FROM scene_performers WHERE performer_id=2"), n("SELECT count(*) FROM scene_performers WHERE performer_id=3")), (2, 4, 1));
     // What was done since stays, also when someone new has the number.
     let run = one.ask("POST", "/performers/merge", Some(json!({"into": 1, "performers": [2]}))).await.json()["run"].as_i64().unwrap();
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO performers(id,name,created_at,updated_at) VALUES(2,'New',9,9); UPDATE performers SET eye_color='Blue' WHERE id=1; UPDATE ratings SET rating=99 WHERE person_id=2 AND item=1")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO performers(id,name,created_at,updated_at) VALUES(2,'New',9,9); UPDATE performers SET eye_color='Blue' WHERE id=1; UPDATE ratings SET rating=99 WHERE profile_id=12 AND item=1")?)).unwrap();
     assert_eq!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status, StatusCode::OK);
-    assert_eq!((words("SELECT name FROM performers WHERE id=2"), words("SELECT eye_color FROM performers WHERE id=1"), n("SELECT rating FROM ratings WHERE person_id=2 AND item=1"), n("SELECT count(*) FROM performers WHERE name='ada birch' COLLATE BINARY AND id<>2")), ("New".into(), "Blue".into(), 99, 1));
+    assert_eq!((words("SELECT name FROM performers WHERE id=2"), words("SELECT eye_color FROM performers WHERE id=1"), n("SELECT rating FROM ratings WHERE profile_id=12 AND item=1"), n("SELECT count(*) FROM performers WHERE name='ada birch' COLLATE BINARY AND id<>2")), ("New".into(), "Blue".into(), 99, 1));
 
     // Refused: themselves, nobody, someone hidden, and by someone who may not edit.
     for b in [json!({"into": 1, "performers": [1]}), json!({"into": 1, "performers": []}), json!({"into": 1, "performers": [4, 4]})] { assert_eq!(one.ask("POST", "/performers/merge", Some(b.clone())).await.status, StatusCode::BAD_REQUEST, "{b}"); }
@@ -2374,7 +2375,7 @@ async fn likely_doubles_are_found_and_can_be_left_alone() {
     leave(&one, json!({"performers": [9, 10], "leave": true})).await;
     set("UPDATE performers SET created_at=5 WHERE id=10");
     assert!(pairs(&one, "").await.0.contains(&w("entry", 9, 10)));
-    set("UPDATE performers SET gender='MALE' WHERE id=10; UPDATE people SET settings='{\"hide_genders\":[\"MALE\"]}' WHERE id=1");
+    set("UPDATE performers SET gender='MALE' WHERE id=10; UPDATE profiles SET settings='{\"hide_genders\":[\"MALE\"]}' WHERE id=11");
     assert!(!pairs(&one, "").await.0.contains(&w("entry", 9, 10)));
 }
 
@@ -2591,7 +2592,7 @@ async fn watching_is_filtered_on_as_it_happens() {
     let scene = before["items"][0]["scene"]["id"].as_i64().unwrap();
     watch(scene, 0.0, 0.0).await;
     assert!(moments().await["total"].as_i64() < before["total"].as_i64(), "{scene} is still not opened");
-    a.db.write(|c| Ok(c.execute("DELETE FROM progress WHERE scene_id=?1", [scene])?)).unwrap(); a.changed_mine(2, scene).unwrap();
+    a.db.write(|c| Ok(c.execute("DELETE FROM progress WHERE scene_id=?1", [scene])?)).unwrap(); a.changed_mine(12, scene).unwrap();
     // Longer than it lasts, in every way it can be asked.
     assert_eq!((found(&two, is("my.watched_part", "gt", json!(100))).await, found(&two, is("my.watched", "gt", json!(200))).await), (vec![3], vec![3]));
     // Stopped part-way without it counting as a play.
@@ -2624,8 +2625,8 @@ async fn for_you_is_unwatched_scenes_in_the_order_of_ones_own_favourites_and_rat
     let a = library(t.path(), 12);
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM history; DELETE FROM ratings; DELETE FROM favorites; DELETE FROM scene_performers; DELETE FROM scene_tags; UPDATE scenes SET studio_id=NULL, created_at=id;
         INSERT INTO scene_performers VALUES(1,1),(2,2),(3,1),(4,3),(5,1),(6,1),(7,1); INSERT INTO scene_tags VALUES(2,4),(8,4),(9,5); UPDATE scenes SET studio_id=2 WHERE id IN (3,9);
-        INSERT INTO favorites VALUES(1,'performer',1),(1,'studio',2),(2,'tag',4),(1,'scene',11),(2,'performer',11); INSERT INTO ratings VALUES(1,'performer',2,90),(1,'performer',3,10),(1,'tag',4,50),(1,'performer',1,100);
-        INSERT INTO history(person_id,scene_id,what,at) VALUES(1,6,'play',1),(2,12,'play',1),(1,11,'o',1); UPDATE files SET missing_since=1 WHERE id=7")?)).unwrap();
+        INSERT INTO favorites VALUES(11,'performer',1),(11,'studio',2),(12,'tag',4),(11,'scene',11),(12,'performer',11); INSERT INTO ratings VALUES(11,'performer',2,90),(11,'performer',3,10),(11,'tag',4,50),(11,'performer',1,100);
+        INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,6,'play',1),(12,12,'play',1),(11,11,'o',1); UPDATE files SET missing_since=1 WHERE id=7")?)).unwrap();
     a.names_changed().unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     let get = async |c: &Client<'_>, q: &str| { let r = c.ask("GET", &format!("/me/for-you{q}"), None).await; assert_eq!(r.status, StatusCode::OK); r.json() };

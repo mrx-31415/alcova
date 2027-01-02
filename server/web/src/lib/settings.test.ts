@@ -76,6 +76,7 @@ test('pages that moved are found by their old address', () => {
   expect(moved(['settings', 'access', 'ask'])).toEqual(['settings', 'system'])
   expect(moved(['settings', 'look', 'autoplay'])).toEqual(['settings', 'playback', 'autoplay'])
   expect(moved(['settings', 'account', 'genders'])).toEqual(['settings', 'taste', 'genders'])
+  expect(moved(['moods', '3'])).toEqual(['settings', 'moods', '3'])
   for (const right of [['settings'], ['settings', 'look'], ['settings', 'look', 'theme'], ['settings', 'system', 'log'], ['people']]) expect(moved(right)).toBeNull()
 })
 

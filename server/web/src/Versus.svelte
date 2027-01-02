@@ -23,7 +23,7 @@
   /** Two to choose between, one pair after another. The next one is there at once: what was said is sent behind it, and kept until
    * the server has it. */
   let { kind }: { kind: Kind } = $props()
-  const store = $derived(`picks/${app.me?.id}/${kind}`)
+  const store = $derived(`picks/${app.me?.profile}/${kind}`)
   type Next = { run: Run; two: Two | null }
   let jobs = $state.raw<Job[]>([]), done = $state.raw<{ id?: number; job: Job }[]>([]), picked = $state(0), sending = false, undoing = $state(false), wrong = $state(''), stuck = $state(''), chosen = $state<Way | ''>('')
   let ladder = $state.raw<Schemas['Ladder'] | null>(null), moved = $state.raw<Moved[]>([]), sound = $state({ left: false, right: false }), rating = $state(false), said = $state(''), asks = 0
@@ -34,7 +34,7 @@
   const at = $derived(new Map(ladder?.rungs.map((r, i) => [r.id, { r, place: i + 1 }])))
   // Picks in a row, what the last one did, and the minute of a quick round.
   let streak = $state(0), ended = $state(0), told = $state.raw<ReturnType<typeof tells>>(null), round = $state.raw<Round | null>(null), clock = $state(0), high = $state(0), since = 0, matches = $state(false)
-  const base = $derived(`#/screen/${app.path[1]}/${app.path[2]}`), page = $derived(`${base}/%7B%7D/ladder`), whole = $derived(app.path[4] === 'ladder'), bests = $derived(`matchups/quick/${app.me?.id}/${kind}`)
+  const base = $derived(`#/screen/${app.path[1]}/${app.path[2]}`), page = $derived(`${base}/%7B%7D/ladder`), whole = $derived(app.path[4] === 'ladder'), bests = $derived(`matchups/quick/${app.me?.profile}/${kind}`)
   const counts = $derived(new Map(ladder?.rungs.map(r => [r.id, r.won + r.lost + r.same])))
   const others = $derived((app.me?.screens ?? []).filter(s => s.plugin === app.path[1] && s.id !== app.path[2]).map(s => ({ name: s.name, to: address(s.plugin, s.id), icon: icon(s.icon) })))
   /** How much is above the two. Their clips take what is left, so that both end above the buttons: two under each other, or a large one where two would be small. */

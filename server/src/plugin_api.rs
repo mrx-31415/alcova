@@ -296,7 +296,7 @@ impl Host {
                 let (b, p, what) = (app.clone(), plugin.clone(), if tags { crate::tags::READ } else if vision { crate::vision::READ } else if examples { crate::examples::READ } else if groups { crate::groups::READ } else { crate::visual_api::READ });
                 let who = blocking(move || {
                     if !plugins::may_read(&b, &p, what)? { return Err(Problem::forbidden("The plugin may not ask that").into()) }
-                    b.db.read(|c| crate::auth::person(c, person, Scope::Read, None))?.ok_or_else(|| Problem::not_found().into())
+                    crate::auth::of_profile(&b, person, Scope::Read)?.ok_or_else(|| Problem::not_found().into())
                 }).await?;
                 if tags { let b = app.clone(); return blocking(move || crate::tags::tree(&b, &who)).await }
                 if examples { let b = app.clone(); return blocking(move || crate::examples::asked(&b, &who, input)).await }
@@ -446,12 +446,12 @@ pub fn copy(a: &App, id: &str, version: &str, now: bool) -> Result<Option<PathBu
 
 // Asking ----------------------------------------------------------------------------------------------
 
-/// A name for a person that this plugin alone knows. A number of ours can be given again after someone is removed, and
+/// A name for someone's profile that this plugin alone knows. A number of ours can be given again after someone is removed, and
 /// whoever got it would find the other's things.
 fn person(a: &App, plugin: &str, who: &Who) -> Result<String> {
     use sha2::{Digest, Sha256};
-    let since: i64 = a.db.read(|c| Ok(c.prepare_cached("SELECT created_at FROM people WHERE id=?1")?.query_row([who.id], |r| r.get(0))?))?;
-    Ok(format!("p-{}", Sha256::digest(format!("{plugin} {} {since}", who.id)).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()))
+    let since: i64 = a.db.read(|c| Ok(c.prepare_cached("SELECT created_at FROM profiles WHERE id=?1")?.query_row([who.profile], |r| r.get(0))?))?;
+    Ok(format!("p-{}", Sha256::digest(format!("{plugin} {} {since}", who.profile)).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()))
 }
 /// A plugin that is on and may answer requests.
 fn on(a: &App, id: &str) -> Result<Option<Manifest>> {
@@ -503,7 +503,7 @@ pub async fn asked(a: &Arc<App>, who: Who, id: String, name: String, input: Valu
     let (tx, rx) = oneshot::channel();
     let gone = || failed(&id, "It stopped");
     program.waiting.lock().unwrap().as_mut().ok_or_else(gone)?.insert(n, tx);
-    program.asks.lock().unwrap().insert(n, (who.id, None));
+    program.asks.lock().unwrap().insert(n, (who.profile, None));
     let began = Instant::now();
     *program.used.lock().unwrap() = began;
     if !program.say(json!({"type": "request", "id": format!("r-{n}"), "name": name, "person": person, "input": input})) { return Err(gone()) }

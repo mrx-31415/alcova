@@ -132,7 +132,7 @@ fn known(c: &Connection, plugin: &str, base: &str, question: &str, v: &found::Vi
 /// Answers at once with what is known, and has the rest looked at. Nothing asked is how to stop.
 pub fn asked(a: &App, who: &Who, by: &str, turn: u64, input: Value) -> Result<Value> {
     let q: Ask = serde_json::from_value(input).map_err(|e| Problem::field("input", e.to_string()))?;
-    let me = (by.to_string(), who.id, q.background);
+    let me = (by.to_string(), who.profile, q.background);
     if q.scenes.is_empty() {
         want(a, me, turn, HashSet::new())?;
         return Ok(json!({"scenes": [], "left": 0, "moving": true}))
@@ -278,7 +278,7 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
     if by.is_empty() || a.vision.has_failed(&job) { return Ok(None) }
     // Someone who waits has to see the scene still: that can have changed since they asked.
     let mut who = vec![];
-    for (plugin, person, _) in by { if plugins::may_read(a, &plugin, READ)? { who.extend(a.db.read(|c| crate::auth::person(c, person, crate::auth::Scope::Read, None))?); } }
+    for (plugin, person, _) in by { if plugins::may_read(a, &plugin, READ)? { who.extend(crate::auth::of_profile(a, person, crate::auth::Scope::Read)?); } }
     let Some((m, base, settings)) = plugins::working(a, &id, KIND)? else { return Ok(None) };
     if options["base"] != base.as_str() { return Ok(None) }
     let question = options["question"].as_str().context("no question")?;

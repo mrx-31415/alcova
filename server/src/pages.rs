@@ -163,9 +163,9 @@ pub fn check(pages: &[Page]) -> Result<()> {
 }
 /// Takes the place of all pages the plugin made for this person before.
 pub fn keep(c: &Connection, plugin: &str, who: i64, pages: &[Page]) -> Result<()> {
-    c.execute("DELETE FROM plugin_pages WHERE person_id=?1 AND plugin=?2", params![who, plugin])?;
+    c.execute("DELETE FROM plugin_pages WHERE profile_id=?1 AND plugin=?2", params![who, plugin])?;
     for (i, p) in pages.iter().enumerate() {
-        c.execute("INSERT INTO plugin_pages(person_id,plugin,id,place,name,body) VALUES(?1,?2,?3,?4,?5,?6)", params![who, plugin, p.id, i as i64, p.name.trim(), serde_json::to_string(p)?])?;
+        c.execute("INSERT INTO plugin_pages(profile_id,plugin,id,place,name,body) VALUES(?1,?2,?3,?4,?5,?6)", params![who, plugin, p.id, i as i64, p.name.trim(), serde_json::to_string(p)?])?;
     }
     Ok(())
 }
@@ -176,11 +176,11 @@ pub fn keep(c: &Connection, plugin: &str, who: i64, pages: &[Page]) -> Result<()
 #[derive(Serialize, ToSchema, Debug, PartialEq)]
 pub struct MyPage { #[schema(example = "curator")] pub plugin: String, #[schema(example = "insights")] pub id: String, #[schema(example = "Insights")] pub name: String }
 // Counts and shares can't be taken apart by scene. So pages made when a person saw other libraries don't show at all.
-const MINE: &str = "FROM plugin_pages g JOIN plugin_people p USING(person_id,plugin) JOIN plugins l ON l.id=g.plugin WHERE g.person_id=?1 AND l.state='on' AND instr(p.made_from,?2)>0 AND EXISTS(SELECT 1 FROM json_each(l.granted,'$.adds') WHERE value='pages')";
+const MINE: &str = "FROM plugin_pages g JOIN plugin_people p USING(profile_id,plugin) JOIN plugins l ON l.id=g.plugin WHERE g.profile_id=?1 AND l.state='on' AND instr(p.made_from,?2)>0 AND EXISTS(SELECT 1 FROM json_each(l.granted,'$.adds') WHERE value='pages')";
 /// How what a plugin's work was made from says which libraries the person saw.
 pub fn access(who: &Viewer) -> String { format!("/{:?}/", who.libraries) }
 pub fn mine(c: &Connection, who: &Viewer) -> Result<Vec<MyPage>> {
-    Ok(c.prepare_cached(&format!("SELECT g.plugin,g.id,g.name {MINE} ORDER BY g.plugin,g.place"))?.query_map(params![who.person, access(who)], |r| Ok(MyPage { plugin: r.get(0)?, id: r.get(1)?, name: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?)
+    Ok(c.prepare_cached(&format!("SELECT g.plugin,g.id,g.name {MINE} ORDER BY g.plugin,g.place"))?.query_map(params![who.profile, access(who)], |r| Ok(MyPage { plugin: r.get(0)?, id: r.get(1)?, name: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?)
 }
 /// Keeps the rows about things this person sees, and gives those their names.
 struct Names(HashMap<(Kind, i64), String>);
@@ -217,7 +217,7 @@ struct ShownPage { page: Page, /** The plugin's name */ #[schema(example = "Cura
 #[utoipa::path(get, path = "/me/pages/{plugin}/{page}", tag = "Me", params(("plugin" = String, Path), ("page" = String, Path)), responses((status = 200, body = ShownPage), (status = 404, description = "It isn't there")))]
 async fn page(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>) -> R<Json<ShownPage>> {
     blocking(move || {
-        let row: Option<(String, i64)> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT g.body,p.made_at {MINE} AND g.plugin=?3 AND g.id=?4"))?.query_row(params![who.id, access(&who.viewer), plugin, id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+        let row: Option<(String, i64)> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT g.body,p.made_at {MINE} AND g.plugin=?3 AND g.id=?4"))?.query_row(params![who.profile, access(&who.viewer), plugin, id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
         let Some((body, at)) = row else { return Err(Problem::not_found().into()) };
         let mut page: Page = serde_json::from_str(&body)?;
         let by = crate::plugins::called(&a, &plugin);

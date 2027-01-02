@@ -21,6 +21,8 @@
   import SignInDevice from './SignInDevice.svelte'
   import ThemeEditor from './ThemeEditor.svelte'
   import Plugins from './Plugins.svelte'
+  import Moods from './Moods.svelte'
+  import Profiles from './Profiles.svelte'
   import Tabs from './Tabs.svelte'
   import { allowed, findSettings, PARTS } from './lib/settings'
   import { phoneApp } from './lib/phone-app'
@@ -82,7 +84,7 @@
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
   $effect(() => { note = wrong = ''; made = null; if (here === 'account' || here === 'api') read() })
-  async function read() { try { if (here === 'account') sessions = await api.get('/sessions'); else keys = await api.get('/me/keys') } catch (e) { wrong = (e as Error).message } }
+  async function read() { try { if (here === 'account') sessions = await api.get('/sessions'); else if (here === 'api') keys = await api.get('/me/keys') } catch (e) { wrong = (e as Error).message } }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; try { await f(); note = done } catch (e) { wrong = (e as Error).message } }
   const leave = () => save(async () => { await api.delete('/sessions/current'); location.hash = '#/scenes'; await app.enter() })
 
@@ -128,6 +130,8 @@
       <div class="sets"><div class="set1 tall" id="s-genders"><div><h3>Show performers who are</h3><p>For the list of performers. Those whose gender isn't known are always shown.</p></div>
       <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!hidden().includes(g)} onchange={e => hide(g, !e.currentTarget.checked)} />{t}</label>{/each}</div></div>
         {#if lister}<div class="set1" id="s-lists"><div><h3>Lists for you</h3><p>{lister.name} makes them from what you watched, rated and marked as a favourite. You turn them on and off on their page.</p></div><a class="do" href="#/for-you" style="display:grid;place-items:center">Open</a></div>{/if}</div>
+    {:else if here === 'moods'}<Moods />
+    {:else if here === 'profiles'}<Profiles />
     {:else if here === 'account'}<h2>Account</h2><p class="scope">On all your devices</p>
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall" id="s-name"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { password: fresh, old_password: old || null }); old = fresh = ''; if (app.me) app.me.has_password = true }, 'Password saved. Your other devices have to sign in again') }}><div class="set1 tall" id="s-password"><div><h3>{app.me?.has_password ? 'Change password' : 'Choose a password'}</h3></div>

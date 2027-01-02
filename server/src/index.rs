@@ -33,7 +33,7 @@ impl Bits {
 
 /// Who asks: whose `my.` fields these are, and which libraries they may see. None means all of them.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>>, /** May change things, so also sees what waits for review */ pub edits: bool, /** Only these scenes, such as those that fit a mood */ pub within: Option<Arc<Within>> }
+pub struct Viewer { pub profile: i64, pub libraries: Option<Vec<i64>>, /** May change things, so also sees what waits for review */ pub edits: bool, /** Only these scenes, such as those that fit a mood */ pub within: Option<Arc<Within>> }
 impl Viewer {
     /// Nothing is kept from them, so nothing has to be checked. Ask this, never whether `libraries` is empty.
     pub fn sees_all(&self) -> bool { self.libraries.is_none() && self.within.is_none() }
@@ -400,11 +400,11 @@ impl Data {
         if let Some(s) = scene.and_then(|s| self.slot(s)) { for (i, v) in m.iter_mut().enumerate() { v[s as usize] = if UNKNOWN.contains(&i) { f64::NAN } else { 0.0 }; } }
         let one = |col: &str| scene.map_or(String::new(), |s| format!(" AND {col}={s}"));
         for (sql, into) in [
-            (format!("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![0]),
-            (format!("SELECT item,1 FROM favorites WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![1]),
-            (format!("SELECT scene_id,count(*),max(at) FROM history WHERE person_id=?1 AND what='play'{} GROUP BY 1", one("scene_id")), vec![2, 3]),
+            (format!("SELECT item,rating FROM ratings WHERE profile_id=?1 AND kind='scene'{}", one("item")), vec![0]),
+            (format!("SELECT item,1 FROM favorites WHERE profile_id=?1 AND kind='scene'{}", one("item")), vec![1]),
+            (format!("SELECT scene_id,count(*),max(at) FROM history WHERE profile_id=?1 AND what='play'{} GROUP BY 1", one("scene_id")), vec![2, 3]),
             (format!("SELECT scene_id,count(*) FROM ({}) WHERE 1{} GROUP BY 1", crate::sparks::OF_SCENES, one("scene_id")), vec![4]),
-            (format!("SELECT scene_id,resume_at,watched,CAST(resume_at>0 AS REAL) FROM progress WHERE person_id=?1{}", one("scene_id")), vec![5, 6, 7]),
+            (format!("SELECT scene_id,resume_at,watched,CAST(resume_at>0 AS REAL) FROM progress WHERE profile_id=?1{}", one("scene_id")), vec![5, 6, 7]),
         ] {
             let mut q = c.prepare_cached(&sql)?;
             let mut rows = q.query([person])?;
@@ -723,10 +723,10 @@ impl Ask<'_> {
         // Its name until 0.5, which scripts may still ask by.
         let field = if field == "my.o" { "my.sparks" } else { field };
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
-        if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
+        if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.profile)?[i].clone().into()); }
         if PRINTS.contains(&field) { return Ok(self.prints(field)?.into()); }
         if field == PART {
-            let (seen, long) = (self.d.mine(self.c, self.who.person)?, self.numbers("duration")?);
+            let (seen, long) = (self.d.mine(self.c, self.who.profile)?, self.numbers("duration")?);
             return Ok(seen[6].iter().zip(long.iter()).map(|(w, l)| if *l > 0.0 { w * 100.0 / l } else { f64::NAN }).collect::<Vec<_>>().into());
         }
         if field == CAPTIONS || field == INDEXED {
@@ -739,7 +739,7 @@ impl Ask<'_> {
         }
         if COUNTED.contains(&field) { return Ok(self.counted(field)?.into()); }
         if field == LIKED {
-            let who: Vec<i64> = self.c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([self.who.person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let who: Vec<i64> = self.c.prepare_cached("SELECT item FROM favorites WHERE profile_id=?1 AND kind='performer'")?.query_map([self.who.profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let b = self.from_sets(who.iter().filter_map(|p| self.d.people.get(p)));
             return Ok((0..self.n() as u32).map(|i| b.has(i) as i64 as f64).collect::<Vec<_>>().into());
         }

@@ -135,11 +135,11 @@ fn show_sending(a: &App) {
 }
 /// Whose ratings, favourites and plays go both ways: whoever made the copy. Stash has one person.
 pub(crate) fn owner(a: &App, saved: &Saved) -> Result<i64> {
-    match saved.owner { Some(o) => Ok(o), None => a.db.read(|c| Ok(c.query_row("SELECT r.person_id FROM runs r WHERE r.id=?1", [stash_copy::copied(c, &saved.id)?], |r| r.get::<_, Option<i64>>(0))?))?.context("nobody to sync for") }
+    match saved.owner { Some(o) => Ok(o), None => a.db.read(|c| Ok(c.query_row("SELECT r.profile_id FROM runs r WHERE r.id=?1", [stash_copy::copied(c, &saved.id)?], |r| r.get::<_, Option<i64>>(0))?))?.context("nobody to sync for") }
 }
 fn sync(a: &Arc<App>, job: i64, saved: &Saved) -> Result<Option<(i64, Brought, Synced)>> {
     let owner = owner(a, saved)?;
-    let who = Viewer { person: owner, libraries: saved.libraries.clone(), edits: false, within: None };
+    let who = Viewer { profile: owner, libraries: saved.libraries.clone(), edits: false, within: None };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let staged = stash_copy::read(a, job, saved, &a.data.join("stash-sync"), true, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
     let took = std::time::Instant::now();
@@ -438,12 +438,12 @@ pub fn gone_list(a: &App, who: &Viewer, stash: &str) -> Result<Vec<StashGone>> {
 /// Someone chose: Stash's value, which is brought here through a run that can be undone, or Alcova's, which then counts
 /// as changed here. Either way, both sides agree on what Stash has, so the field isn't asked about again.
 pub fn choose(a: &App, who: &Viewer, stash: &str, kind: &str, item: i64, field: &str, stash_side: bool) -> Result<bool> {
-    let field_full = if matches!(field, "rating" | "favorite") { format!("{field}@{}", who.person) } else { field.to_string() };
+    let field_full = if matches!(field, "rating" | "favorite") { format!("{field}@{}", who.profile) } else { field.to_string() };
     let done = a.db.write(|c| {
         if !visible(a, c, who, kind, item)? { return Ok(false); }
         let Some((_, theirs)) = choice(c, stash, kind, item, &field_full)? else { return Ok(false) };
         let theirs: Value = serde_json::from_str(&theirs)?;
-        let run = lookup::new_run(c, Some(who.person), stash_copy::SYNC)?;
+        let run = lookup::new_run(c, Some(who.profile), stash_copy::SYNC)?;
         let r = Run { c, id: run, from: "stash" };
         let before = agreed(c, stash, kind, item, &field_full)?;
         note(c, run, "agreed", json!({"kind": kind, "item": item, "field": field_full, "before": before}))?;

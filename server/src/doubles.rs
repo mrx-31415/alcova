@@ -57,7 +57,7 @@ fn left(c: &Connection) -> Result<BTreeSet<(One, One)>> { Ok(db::setting_in(c, L
 struct Someone { name: String, born: Option<String>, made: i64, scenes: u64 }
 /// Everyone this person sees, without the genders they hid.
 fn everyone(a: &App, c: &Connection, who: &Who) -> Result<HashMap<i64, Someone>> {
-    let hidden: String = c.query_row("SELECT coalesce(json_extract(settings,'$.hide_genders'),'[]') FROM people WHERE id=?1", [who.viewer.person], |r| r.get(0))?;
+    let hidden: String = c.query_row("SELECT coalesce(json_extract(settings,'$.hide_genders'),'[]') FROM profiles WHERE id=?1", [who.viewer.profile], |r| r.get(0))?;
     let hidden: Vec<String> = serde_json::from_str(&hidden).unwrap_or_default();
     let mut more: HashMap<i64, (Option<String>, i64, Option<String>)> = c.prepare_cached("SELECT id,birthdate,created_at,gender FROM performers")?.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?.collect::<rusqlite::Result<_>>()?;
     Ok(a.index.performers(c, &who.viewer, "").into_iter().filter_map(|(id, name, _, scenes, _)| {
@@ -324,7 +324,7 @@ async fn merge(State(a): S, who: Who, Json(b): Json<MergePerformers>) -> R<Json<
         found(a.db.read(|c| Ok(all.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())))?.then_some(()))?;
         let (run, photo) = a.db.write(|c| {
             let me = format!("person {}", who.id);
-            let r = Run { c, id: lookup::new_run(c, Some(who.id), WHAT)?, from: &me };
+            let r = Run { c, id: lookup::new_run(c, Some(who.profile), WHAT)?, from: &me };
             for p in &b.performers { take(&r, *p, b.into)?; }
             Ok((r.id, c.query_row("SELECT 1 FROM changes WHERE run_id=?1 AND field='picture'", [r.id], |_| Ok(())).optional()?.is_some()))
         })?;
@@ -363,9 +363,9 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         db.write(|c| {
-            c.execute_batch("INSERT INTO people(id,name,role,created_at) SELECT 1,'One','admin',0 WHERE NOT EXISTS(SELECT 1 FROM people WHERE id=1);
+            c.execute_batch("UPDATE sqlite_sequence SET seq=10 WHERE name='profiles'; INSERT INTO people(id,name,role,created_at) SELECT 1,'One','admin',0 WHERE NOT EXISTS(SELECT 1 FROM people WHERE id=1);
                 INSERT INTO performers(id,name,created_at,updated_at) VALUES(1,'Ada',0,0),(2,'Ada B',0,0),(3,'Bea',0,0);
-                INSERT INTO picks(id,person_id,kind,left_id,right_id,says,at,request) VALUES(1,1,'performer',2,3,'left',1,'a'),(2,1,'performer',1,2,'right',2,'b'),(3,1,'performer',3,1,'left',3,'c')")?;
+                INSERT INTO picks(id,profile_id,kind,left_id,right_id,says,at,request) VALUES(1,11,'performer',2,3,'left',1,'a'),(2,11,'performer',1,2,'right',2,'b'),(3,11,'performer',3,1,'left',3,'c')")?;
             let all = || -> anyhow::Result<Vec<String>> { Ok(c.prepare("SELECT id||':'||left_id||'-'||right_id FROM picks ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) };
             let before = all()?;
             super::take(&crate::lookup::Run { c, id: crate::lookup::new_run(c, None, super::WHAT)?, from: "you" }, 2, 1)?;

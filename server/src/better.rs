@@ -75,7 +75,7 @@ pub fn by_itself(a: &App, plugin: &str, who: &Who, s: &plugins::Selection) -> Re
             Ok(of.seen(a, c, &who.viewer, &ids).into_iter().collect())
         })?;
         if ids.is_empty() { continue }
-        let options = json!({"plugin": plugin, "kind": KIND, "of": of.name(), "by": who.id, "itself": true});
+        let options = json!({"plugin": plugin, "kind": KIND, "of": of.name(), "by": who.profile, "itself": true});
         a.db.write(|c| { for i in &ids { work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options.clone(), priority: NEW, delay_s: 0 })?; } Ok(()) })?;
         asked += ids.len();
     }
@@ -139,7 +139,7 @@ pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &s
             Ok(true)
         })?;
         let (what, at) = if ctx["itself"] == true {
-            let last: Option<i64> = a.db.read(|c| Ok(c.prepare_cached("SELECT at FROM runs WHERE person_id=?1 AND what=?2 AND undone_at IS NULL AND at>?3 ORDER BY id DESC LIMIT 1")?.query_row(params![by, ITSELF, now() - TOGETHER_S], |r| r.get(0)).optional()?))?;
+            let last: Option<i64> = a.db.read(|c| Ok(c.prepare_cached("SELECT at FROM runs WHERE profile_id=?1 AND what=?2 AND undone_at IS NULL AND at>?3 ORDER BY id DESC LIMIT 1")?.query_row(params![by, ITSELF, now() - TOGETHER_S], |r| r.get(0)).optional()?))?;
             (ITSELF, Some(last.unwrap_or_else(now)))
         } else { (if ctx["many"] == true { "Sharper pictures" } else { "Sharper picture" }, ctx["at"].as_i64()) };
         if set { change(a, by, of, what, &[(item, new.hash.clone())], at)?; }
@@ -285,7 +285,7 @@ async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk
         if b.count || now.is_empty() { return Ok(Json(said)) }
         // A few that someone waits for come before all others.
         let priority = if b.ids.is_some() && now.len() <= 20 { 70 } else { 20 };
-        let options = options(&m.plugin, of, who.id, crate::db::now(), now.len() > 1);
+        let options = options(&m.plugin, of, who.profile, crate::db::now(), now.len() > 1);
         a.db.write(|c| {
             let waiting = queued(c, of)?;
             for i in &now {
@@ -367,7 +367,7 @@ async fn answer(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterA
         let kept = new.len();
         let set = new.iter().map(|(id, k)| (*id, k.hash.clone())).collect::<Vec<_>>();
         a.db.write(|c| { for (_, k) in &new { k.note(c)?; } Ok(()) })?;
-        Ok(Json(BetterDone { run: change(&a, who.id, of, if kept == 1 { "Sharper picture" } else { "Sharper pictures" }, &set, None)?, kept }))
+        Ok(Json(BetterDone { run: change(&a, who.profile, of, if kept == 1 { "Sharper picture" } else { "Sharper pictures" }, &set, None)?, kept }))
     }).await
 }
 /// Gives each its picture, as one change. With `at`, it joins the change of that moment: what was asked for at once comes in one by one.
@@ -375,11 +375,11 @@ fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)], at: Opti
     if set.is_empty() { return Ok(None) }
     let (table, column, _) = of.table();
     let run = a.db.write(|c| {
-        let who = c.query_row("SELECT id FROM people WHERE id=?1", [who], |r| r.get::<_, i64>(0)).optional()?;
-        let joined = match at { Some(at) => c.query_row("SELECT id FROM runs WHERE person_id IS ?1 AND what=?2 AND at=?3 AND undone_at IS NULL", params![who, what, at], |r| r.get(0)).optional()?, None => None };
+        let who = c.query_row("SELECT id FROM profiles WHERE id=?1", [who], |r| r.get::<_, i64>(0)).optional()?;
+        let joined = match at { Some(at) => c.query_row("SELECT id FROM runs WHERE profile_id IS ?1 AND what=?2 AND at=?3 AND undone_at IS NULL", params![who, what, at], |r| r.get(0)).optional()?, None => None };
         let r = match joined { Some(r) => r, None => lookup::new_run(c, who, what)? };
         if let Some(at) = at { c.execute("UPDATE runs SET at=?2 WHERE id=?1", [r, at])?; }
-        let from = format!("person {}", who.unwrap_or(0));
+        let from = lookup::typed(c, who.unwrap_or(0))?;
         let run = lookup::Run { c, id: r, from: &from };
         for (id, hash) in set {
             run.set(of.name(), *id, column, json!(hash))?;
@@ -442,7 +442,7 @@ async fn original(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<J
             of.sees(&a, c, &who.viewer, id)?;
             Ok(c.query_row(&format!("SELECT m.photo FROM plugin_media m JOIN {table} t ON t.id=m.item_id AND t.{column}=m.hash WHERE m.item_kind=?1 AND m.item_id=?2 AND m.kind='{KIND}'"), params![of.name(), id], |r| r.get::<_, String>(0)).optional()?)
         })?;
-        Ok(Json(BetterDone { run: change(&a, who.id, of, "Original picture", &[(id, found(photo)?)], None)?, kept: 0 }))
+        Ok(Json(BetterDone { run: change(&a, who.profile, of, "Original picture", &[(id, found(photo)?)], None)?, kept: 0 }))
     }).await
 }
 

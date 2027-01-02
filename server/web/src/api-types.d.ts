@@ -1186,6 +1186,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put this device in another profile. It stays there, in no mood
+         * @description It belongs to the sign-in, so other devices stay as they are. While sign-in is off it is a cookie. A key belongs to no device.
+         */
+        put: operations["switch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My profiles, and the one this device is in */
+        get: operations["profiles"];
+        put?: never;
+        /**
+         * Make a profile
+         * @description It looks as yours does, and has nothing else of yours unless you ask for a copy.
+         */
+        post: operations["make"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a profile, with its history, ratings and moods
+         * @description Devices that are in it open in the first one without a limit then, so the last of those stays.
+         */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a profile. Devices that are in it follow with their next request
+         * @description What one shows is chosen from a profile without a limit, and that one can't be limited itself.
+         */
+        patch: operations["change"];
+        trace?: never;
+    };
     "/api/v1/me/ratings/{kind}/{id}": {
         parameters: {
             query?: never;
@@ -4826,6 +4891,17 @@ export interface components {
             icon?: string | null;
             name?: string | null;
         };
+        /** @description What is left out stays as it is */
+        ChangeProfile: {
+            editor?: Record<string, never> | null;
+            edits?: boolean | null;
+            /** @description None takes the limit away. The choices of the one before go with it, so send `editor` as well if you have them */
+            filter?: Record<string, never> | null;
+            guesses?: boolean | null;
+            /** @description None takes it away */
+            icon?: string | null;
+            name?: string | null;
+        };
         /** @enum {string} */
         Check: "often" | "hourly" | "nightly" | "never";
         Choice: {
@@ -6461,6 +6537,20 @@ export interface components {
             /** Format: int64 */
             scenes: number;
         };
+        /** @description What is in a profile. What doesn't fit isn't there */
+        Limit: {
+            /** @description Optional editable choices for the client that saved it */
+            editor?: Record<string, never> | null;
+            /** @description As for `/scenes/query` */
+            filter: Record<string, never>;
+            /** @description What a plugin found and nobody answered yet also leaves a scene out */
+            guesses: boolean;
+            /**
+             * Format: int64
+             * @description How many scenes fit. Nothing if the filter no longer works: then the profile is empty
+             */
+            scenes?: number | null;
+        };
         Line: {
             /**
              * Format: int64
@@ -6714,10 +6804,15 @@ export interface components {
             pages: components["schemas"]["MyPage"][];
             /** @description All plugins that are on */
             plugins: components["schemas"]["MyPlugin"][];
+            /**
+             * Format: int64
+             * @description The profile this device is in
+             */
+            profile: number;
             scope: components["schemas"]["Scope"];
             /** @description Interactive pages of plugins */
             screens: components["schemas"]["MyScreen"][];
-            /** @description Whatever clients keep for this person */
+            /** @description Whatever clients keep for this profile */
             settings: Record<string, never>;
             setup?: components["schemas"]["SetupStep"] | null;
             /** @description Say how long pages took to show, with `POST /server/timings/pages` */
@@ -7180,6 +7275,38 @@ export interface components {
              * @description The scene both were shown from, if that is what was asked
              */
             scene?: number | null;
+        };
+        /**
+         * @example {
+         *       "copy": true,
+         *       "filter": {
+         *         "not": {
+         *           "children": true,
+         *           "field": "tags",
+         *           "op": "any",
+         *           "value": [
+         *             12
+         *           ]
+         *         }
+         *       },
+         *       "name": "Living room"
+         *     }
+         */
+        NewProfile: {
+            /** @description Start with a copy of your ratings, favorites and picks, of what is within its limit */
+            copy?: boolean;
+            editor?: Record<string, never> | null;
+            /**
+             * @description Whether the library can be changed in it, if you may
+             * @default true
+             */
+            edits: boolean;
+            /** @description Its limit, as for a mood. Without one everything you see is in it */
+            filter?: Record<string, never> | null;
+            /** @default true */
+            guesses: boolean;
+            icon?: string | null;
+            name: string;
         };
         NewScene: {
             /** @description Whether its library may ask services */
@@ -8235,6 +8362,27 @@ export interface components {
              * @example There is no such scene
              */
             message: string;
+        };
+        Profile: {
+            /** @description Whether the library can be changed in it, if you may */
+            edits: boolean;
+            /** @description As that of a mood */
+            icon?: string | null;
+            /** Format: int64 */
+            id: number;
+            limit?: components["schemas"]["Limit"] | null;
+            /** @example Living room */
+            name: string;
+        };
+        Profiles: {
+            /**
+             * Format: int64
+             * @description The one this device is in
+             */
+            current: number;
+            /** @description Whether limits are told and can be set from here: only in a profile without one, as elsewhere not everything is there to choose from */
+            limits: boolean;
+            profiles: components["schemas"]["Profile"][];
         };
         Progress: {
             /** Format: int64 */
@@ -10137,6 +10285,10 @@ export interface components {
              */
             revision: number;
             total: number;
+        };
+        Switch: {
+            /** Format: int64 */
+            id: number;
         };
         /** @description Keeping in step: whether, how often, how it goes and what waits. */
         SyncState: components["schemas"]["Every"] & {
@@ -13718,6 +13870,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Counted"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Switch"];
+            };
+        };
+        responses: {
+            /** @description From the next request on */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profiles"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProfile"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeProfile"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
                 };
             };
             /** @description It didn't work. `code` says why */

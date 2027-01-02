@@ -35,15 +35,15 @@ fn a_mood_agrees_with_sql_for_two_people() {
     let r = &mut StdRng::seed_from_u64(7);
     let (mut some, mut tags) = (0, 0);
     for round in 0..1200 {
-        let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false, within: None };
+        let person = 11 + round % 2;
+        let who = Viewer { profile: person, libraries: (person == 12).then(|| vec![1]), edits: false, within: None };
         // Half of them are about tags for sure, as most of what is special is about those.
         let tag = |r: &mut StdRng| json!({"field": "tags", "op": "any", "value": [r.random_range(1..12)], "children": r.random_bool(0.5)});
         let f = match round % 4 { 0 => json!({"all": [filter(r, 1, false), {"not": tag(r)}]}), 1 => json!({"any": [tag(r), {"not": {"all": [tag(r), {"not": tag(r)}]}}]}), _ => filter(r, 0, false) };
         let w = within(&a, &who, &f, true).unwrap();
         a.db.read(|c| {
             let mut args = vec![];
-            let text = format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=1) AND {} ORDER BY s.id", meant(&f, false, person, &mut args));
+            let text = format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=11) AND {} ORDER BY s.id", meant(&f, false, person, &mut args));
             let want: Vec<i64> = c.prepare(&text)?.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let limited = Viewer { within: Some(w.clone()), ..who.clone() };
             assert_eq!(a.index.query(c, &limited, None, "", "id", false)?, want, "round {round}, {f}\n{text}");
@@ -87,7 +87,8 @@ async fn walk(scene: i64) {
         INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0),(11,'hidden collection','hidden',NULL,0,0); INSERT INTO collection_scenes VALUES(1,1,0),(1,5,1),(11,5,0)")?)).unwrap();
     let two = Client::signed_in(&a, "Two").await;
     assert_eq!(two.ask("GET", "/scenes/5", None).await.status, 200, "without a limit it is there");
-    *a.only.lock().unwrap() = Some(serde_json::from_str(NOT_HIDDEN).unwrap());
+    // The device is in it, and not just in the only one there is: some of these calls make another.
+    a.db.write(|c| { c.execute("UPDATE profiles SET filter=?1 WHERE person_id=2", [NOT_HIDDEN])?; Ok(c.execute("UPDATE sessions SET profile_id=(SELECT id FROM profiles WHERE person_id=2) WHERE person_id=2", [])?) }).unwrap();
     let mut tells = vec![];
     for c in CALLS.iter().filter(|c| !["/setup", "/sessions"].contains(&c.1)) {
         let m = c.0.to_uppercase();
@@ -192,7 +193,7 @@ async fn finds_that_wait_leave_a_scene_out() {
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_tags; DELETE FROM markers; DELETE FROM performer_tags; INSERT INTO plugin_labels VALUES('finder','kite',3);
         INSERT INTO plugin_found(scene_id,plugin,label,seconds,at) VALUES(1,'finder','kite',5,0)")?)).unwrap();
     a.index.load(&a.db).unwrap();
-    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
+    let who = Viewer { profile: 11, libraries: None, edits: false, within: None };
     let (kite, never) = (json!({"field": "tags", "op": "any", "value": [3]}), json!({"not": {"field": "tags", "op": "any", "value": [3]}}));
     let n = |f: &Value, guesses: bool| within(&a, &who, f, guesses).unwrap().len();
     assert_eq!((n(&never, true), n(&never, false), n(&kite, true)), (19, 20, 0), "a guess hides a scene and never lets one in");
@@ -219,7 +220,7 @@ fn where_a_mood_reaches() {
 fn a_kept_mood_follows_scenes_that_move() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 20);
-    let who = Viewer { person: 1, libraries: None, edits: false, within: None };
+    let who = Viewer { profile: 11, libraries: None, edits: false, within: None };
     let limited = Viewer { within: Some(within(&a, &who, &json!({"field": "id", "op": "any", "value": [4, 9]}), true).unwrap()), ..who };
     let all = || a.db.read(|c| a.index.query(c, &limited, None, "", "id", false)).unwrap();
     assert_eq!(all(), [4, 9]);
@@ -276,4 +277,165 @@ async fn a_mood_has_an_icon_of_its_own() {
         assert_eq!(one.ask("PATCH", &path, Some(json!({"icon": bad}))).await.status, 400, "{bad}");
     }
     assert_eq!(one.ask("GET", "/me/moods", None).await.json()["moods"][0]["icon"], Value::Null);
+}
+
+/// A second profile starts empty, keeps its own, and has the sign-in, keys and libraries of its person.
+#[tokio::test]
+async fn what_is_personal_goes_by_profile_and_the_rest_by_person() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 12);
+    let set = |sql: &str| a.db.write(|c| Ok(c.execute_batch(sql)?)).unwrap();
+    set("DELETE FROM ratings; DELETE FROM history; DELETE FROM progress; DELETE FROM sessions WHERE person_id=1; INSERT INTO profiles(id,person_id,name,created_at) VALUES(21,1,'Other',0)");
+    let own = &Client::signed_in(&a, "One").await;
+    set("UPDATE sessions SET profile_id=11 WHERE person_id=1");
+    let other = &Client::signed_in(&a, "One").await;
+    set("UPDATE sessions SET profile_id=21 WHERE person_id=1 AND profile_id IS NULL");
+    assert_eq!(own.ask("PATCH", "/me", Some(json!({"settings": {"mark": 1}}))).await.status, 204);
+    assert_eq!((own.ask("GET", "/me", None).await.json()["settings"].clone(), other.ask("GET", "/me", None).await.json()["settings"].clone()), (json!({"mark": 1}), json!({})));
+    assert_eq!(other.ask("GET", "/sessions", None).await.json().as_array().unwrap().len(), 2, "both are devices of the same person");
+    // What they do.
+    let make = async |c: &Client, scene: i64| c.ask("POST", "/me/moods", Some(json!({"name": "Calm", "filter": {"field": "id", "op": "any", "value": [scene]}}))).await.status;
+    for (path, b) in [("/me/ratings/scene/1", json!({"rating": 80})), ("/me/favorites/performer/1", json!({}))] { assert!(own.ask("PUT", path, Some(b)).await.status.is_success(), "{path}"); }
+    assert_eq!(make(own, 1).await, 201);
+    assert_eq!(make(other, 2).await, 201, "names are each profile's own");
+    let rated = json!({"filter": {"field": "my.rating", "op": "eq", "value": 80}});
+    let total = async |c: &Client| c.ask("POST", "/scenes/query", Some(rated.clone())).await.json()["total"].clone();
+    assert_eq!((total(own).await, total(other).await), (json!(1), json!(0)));
+    assert_eq!(other.ask("GET", "/me/moods", None).await.json()["moods"].as_array().unwrap().len(), 1);
+    assert!(own.ask("POST", "/me/sparks", Some(json!({"request": "a", "scene": 1, "performer": null, "seconds": 3.0}))).await.status.is_success());
+    assert!(own.ask("POST", "/me/sparks", Some(json!({"request": "b", "performer": 1}))).await.status.is_success());
+    for (c, n) in [(own, 1), (other, 0)] { assert_eq!((c.ask("GET", "/me/sparks?scene=1", None).await.json().as_array().unwrap().len(), c.ask("GET", "/performers/1", None).await.json()["my"]["sparks"].clone()), (n, json!(n))); }
+    // What is the person's.
+    assert!(own.ask("POST", "/me/keys", Some(json!({"name": "Backup", "scope": "read"}))).await.status.is_success());
+    for c in [own, other] {
+        let me = c.ask("GET", "/me", None).await.json();
+        assert_eq!((&me["id"], &me["name"]), (&json!(1), &json!("One")));
+        assert_eq!(c.ask("GET", "/me/keys", None).await.json()[0]["name"], "Backup");
+        assert_eq!(c.ask("GET", "/scenes/5", None).await.status, 200, "the library that only they have");
+    }
+    // A change says who made it, whichever profile they were in.
+    assert!(other.ask("PATCH", "/scenes/1", Some(json!({"title": "Changed"}))).await.status.is_success());
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT source FROM sources WHERE kind='scene' AND item=1 AND field='title'", [], |r| r.get::<_, String>(0))?)).unwrap(), "person 1");
+}
+
+#[tokio::test]
+async fn a_profile_has_only_what_is_within_its_limit() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 60);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM ratings; DELETE FROM favorites; DELETE FROM history; INSERT INTO ratings VALUES(11,'scene',1,90),(11,'scene',5,80),(11,'tag',11,70); INSERT INTO favorites VALUES(11,'performer',11),(11,'performer',1);
+        INSERT INTO picks(profile_id,kind,left_id,right_id,says,scene_id,at,request) VALUES(11,'performer',1,2,'left',5,1,'a'),(11,'performer',1,11,'left',NULL,1,'b')")?)).unwrap();
+    let (own, tv, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let filter: Value = serde_json::from_str(NOT_HIDDEN).unwrap();
+    own.ask("PATCH", "/me", Some(json!({"settings": {"theme": "dusk"}}))).await;
+    let made = own.ask("POST", "/me/profiles", Some(json!({"name": " Living room ", "icon": "sofa", "filter": filter, "edits": false, "copy": true}))).await;
+    let v = made.json();
+    assert_eq!((made.status, &v["name"], &v["limit"]["scenes"], &v["edits"]), (StatusCode::CREATED, &json!("Living room"), &json!(48), &json!(false)));
+    let id = v["id"].as_i64().unwrap();
+    assert_eq!(two.ask("PUT", "/me/profile", Some(json!({"id": id}))).await.status, 404, "someone else's");
+    assert_eq!(tv.ask("PUT", "/me/profile", Some(json!({"id": id}))).await.status, 204);
+    let total = async |c: &Client| c.ask("POST", "/scenes/query", Some(json!({}))).await.json()["total"].as_u64().unwrap();
+    assert_eq!((total(&own).await, total(&tv).await), (60, 48));
+    // What is outside isn't there, also when it is asked for by its number or without a mood.
+    for path in ["/scenes/5", "/tags/11", "/performers/11", "/studios/11"] { let r = tv.ask("GET", path, None).await; assert_eq!((r.status.as_u16(), r.headers.contains_key(crate::moods::HEADER)), (404, false), "{path}"); }
+    assert_eq!(tv.send("POST", "/api/v1/scenes/query", Some(b"{}".to_vec()), &[("alcova-mood", "none")]).await.json()["total"], 48);
+    // A mood in it only narrows, and says nothing of what the limit leaves out.
+    let all = tv.ask("POST", "/me/moods", Some(json!({"name": "All", "filter": {"field": "id", "op": "any", "value": [1, 5]}}))).await.json();
+    assert_eq!(all["scenes"], 1);
+    assert_eq!(tv.ask("PUT", "/me/mood", Some(json!({"id": all["id"]}))).await.status, 204);
+    assert_eq!(total(&tv).await, 1);
+    let outside = |r: &crate::tests::Answer| (r.status.as_u16(), r.headers.contains_key(crate::moods::HEADER));
+    assert_eq!((outside(&tv.ask("GET", "/scenes/2", None).await), outside(&tv.ask("GET", "/scenes/5", None).await)), ((200, true), (404, false)));
+    // Nothing there tells that it has a limit, and looking after the library is elsewhere.
+    let me = tv.ask("GET", "/me", None).await.json();
+    assert_eq!((&me["profile"], &me["administrator"], &me["can_edit"], &me["settings"]), (&json!(id), &json!(false), &json!(false), &json!({"theme": "dusk"})));
+    let list = tv.ask("GET", "/me/profiles", None).await.json();
+    assert_eq!((&list["current"], &list["limits"], &list["profiles"][1]), (&json!(id), &json!(false), &json!({"id": id, "name": "Living room", "icon": "sofa", "limit": null, "edits": false})));
+    for (m, path, b) in [("PATCH", "/scenes/1", json!({"title": "x"})), ("GET", "/libraries/1/folders", Value::Null)] {
+        let r = tv.ask(m, path, (!b.is_null()).then_some(b)).await; assert!([403, 404, 405].contains(&r.status.as_u16()), "{m} {path}: {}", r.status);
+    }
+    // What one shows is chosen where everything is there to choose from, and that one stays.
+    for (m, path, b, field) in [("POST", "/me/profiles".to_string(), json!({"name": "x", "filter": filter}), "filter"), ("PATCH", format!("/me/profiles/{id}"), json!({"filter": null}), "filter"), ("PATCH", "/me/profiles/11".into(), json!({"guesses": false}), "filter"), ("DELETE", "/me/profiles/11".into(), Value::Null, "id"), ("DELETE", format!("/me/profiles/{id}"), Value::Null, "id")] {
+        let r = tv.ask(m, &path, (!b.is_null()).then_some(b)).await; assert_eq!((r.status.as_u16(), &r.json()["error"]["field"]), (400, &json!(field)), "{m} {path}");
+    }
+    // The rest is done from any of them: the account is the person's.
+    let other = tv.ask("POST", "/me/profiles", Some(json!({"name": "Other"}))).await.json();
+    assert_eq!((&other["limit"], &other["edits"]), (&Value::Null, &json!(true)));
+    assert_eq!(own.ask("GET", "/me/profiles", None).await.json()["profiles"][2]["name"], "Other");
+    assert_eq!(tv.ask("PATCH", "/me/profiles/11", Some(json!({"icon": "leaf"}))).await.json()["icon"], "leaf");
+    assert_eq!(tv.ask("DELETE", &format!("/me/profiles/{}", other["id"]), None).await.status, 204);
+    assert_eq!(tv.ask("POST", "/me/keys", Some(json!({"name": "k", "scope": "read"}))).await.status, 201);
+    assert_eq!(tv.ask("GET", "/me/keys", None).await.json().as_array().unwrap().len(), 1);
+    assert_eq!(tv.ask("GET", "/sessions", None).await.json().as_array().unwrap().len(), 2);
+    // The copy has what is within, and goes its own way.
+    let rows = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [id], |r| r.get::<_, Option<String>>(0))?)).unwrap().unwrap_or_default();
+    assert_eq!(rows("SELECT group_concat(kind||item||':'||rating) FROM ratings WHERE profile_id=?1"), "scene1:90");
+    assert_eq!(rows("SELECT group_concat(kind||item) FROM favorites WHERE profile_id=?1"), "performer1");
+    assert_eq!(rows("SELECT group_concat(left_id||'-'||right_id||coalesce(scene_id,'')) FROM picks WHERE profile_id=?1"), "1-2");
+    assert_eq!(tv.ask("PUT", "/me/ratings/scene/1", Some(json!({"rating": 10}))).await.status, 204);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT rating FROM ratings WHERE profile_id=11 AND item=1", [], |r| r.get::<_, i64>(0))?)).unwrap(), 90);
+    // With editing, the scenes within can be changed, but looking after the library stays out.
+    assert_eq!(own.ask("PATCH", &format!("/me/profiles/{id}"), Some(json!({"edits": true}))).await.json()["edits"], true);
+    assert!(tv.ask("PATCH", "/scenes/1", Some(json!({"title": "x"}))).await.status.is_success());
+    assert_eq!((tv.ask("PATCH", "/scenes/5", Some(json!({"title": "x"}))).await.status.as_u16(), tv.ask("GET", "/me", None).await.json()["administrator"].clone()), (404, json!(false)));
+    // A plugin is asked with the limit as well.
+    let p = crate::auth::of_profile(&a, id, crate::auth::Scope::Read).unwrap().unwrap();
+    assert_eq!(p.viewer.within.unwrap().len(), 48);
+    // One that stopped working shows nothing, never everything, and can still be left.
+    a.db.write(|c| Ok(c.execute("UPDATE profiles SET filter='{\"field\":\"gone\",\"op\":\"eq\",\"value\":1}' WHERE id=?1", [id])?)).unwrap();
+    assert_eq!(total(&tv).await, 0);
+    assert_eq!(own.ask("GET", "/me/profiles", None).await.json()["profiles"][1]["limit"]["scenes"], Value::Null);
+    assert_eq!(tv.ask("PUT", "/me/profile", Some(json!({"id": 11}))).await.status, 204);
+    assert_eq!((total(&tv).await, &tv.ask("GET", "/me/moods", None).await.json()["current"]), (60, &Value::Null));
+}
+
+#[tokio::test]
+async fn what_profiles_refuse_and_how_they_go() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 12);
+    let (own, tv) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "One").await);
+    let make = async |b: Value| own.ask("POST", "/me/profiles", Some(b)).await;
+    let id = make(json!({"name": "Guests"})).await.json()["id"].as_i64().unwrap();
+    for (b, field) in [(json!({"name": "guests"}), "name"), (json!({"name": " "}), "name"), (json!({"name": "x", "icon": "A b"}), "icon"), (json!({"name": "x", "filter": {"field": "nope"}}), "filter")] { assert_eq!(make(b.clone()).await.json()["error"]["field"], field, "{b}"); }
+    // The first one goes by the person's name until it has its own.
+    let first = async || own.ask("GET", "/me/profiles", None).await.json()["profiles"][0]["name"].clone();
+    for (path, name, then) in [("/me", "Robin", "Robin"), ("/me/profiles/11", "Me", "Me"), ("/me", "One", "Me")] { assert!(own.ask("PATCH", path, Some(json!({"name": name}))).await.status.is_success()); assert_eq!(first().await, then); }
+    // There is always one left that has everything.
+    assert_eq!(own.ask("DELETE", "/me/profiles/11", None).await.json()["error"]["field"], "id");
+    assert_eq!(own.ask("PATCH", "/me/profiles/11", Some(json!({"filter": {"field": "id", "op": "any", "value": [1]}}))).await.status, 400);
+    // Changing things is turned off and on again in the same one.
+    for on in [false, true] { assert_eq!(own.ask("PATCH", "/me/profiles/11", Some(json!({"edits": on}))).await.json()["edits"], on); let me = own.ask("GET", "/me", None).await.json(); assert_eq!((&me["administrator"], &me["profile"]), (&json!(on), &json!(11)), "still in the same one"); }
+    assert_eq!(own.ask("PATCH", "/me/profiles/12", Some(json!({"name": "Mine"}))).await.status, 404, "someone else's");
+    // A new one may change things unless it is told not to, and is asked for limits as it has none.
+    tv.ask("PUT", "/me/profile", Some(json!({"id": id}))).await;
+    assert_eq!((tv.ask("GET", "/me/profiles", None).await.json()["limits"].clone(), tv.ask("GET", "/me", None).await.json()["can_edit"].clone(), tv.ask("GET", "/scenes/5", None).await.status.as_u16()), (json!(true), json!(true), 200));
+    let v = own.ask("PATCH", &format!("/me/profiles/{id}"), Some(json!({"name": "Den", "filter": {"field": "id", "op": "any", "value": [1]}, "editor": {"a": 1}}))).await.json();
+    assert_eq!((&v["name"], &v["limit"]["scenes"], &v["limit"]["editor"]), (&json!("Den"), &json!(1), &json!({"a": 1})));
+    assert_eq!(tv.ask("GET", "/scenes/5", None).await.status, 404, "with the next request");
+    assert_eq!(own.ask("PATCH", &format!("/me/profiles/{id}"), Some(json!({"filter": null}))).await.json()["limit"], Value::Null);
+    // Keys belong to the person, and to no device.
+    let key = own.ask("POST", "/me/keys", Some(json!({"name": "k", "scope": "edit"}))).await.json()["key"].as_str().unwrap().to_string();
+    let bearer = format!("Bearer {key}"); let h = [("authorization", bearer.as_str())];
+    assert_eq!(own.send("PUT", "/api/v1/me/profile", Some(json!({"id": id}).to_string().into_bytes()), &h).await.status, 400);
+    // Removed, with what was its own.
+    tv.ask("PUT", "/me/ratings/scene/1", Some(json!({"rating": 33}))).await;
+    assert_eq!(own.ask("DELETE", &format!("/me/profiles/{id}"), None).await.status, 204);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM ratings WHERE rating=33", [], |r| r.get::<_, i64>(0))?)).unwrap(), 0);
+    assert_eq!(tv.ask("GET", "/me", None).await.json()["profile"], 11);
+}
+
+#[tokio::test]
+async fn a_profile_without_sign_in() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 12);
+    let one = Client::signed_in(&a, "One").await;
+    let id = one.ask("POST", "/me/profiles", Some(json!({"name": "Den", "filter": {"field": "id", "op": "any", "value": [1, 2]}}))).await.json()["id"].clone();
+    a.sign_in.store(false, std::sync::atomic::Ordering::Relaxed);
+    let none = Client::new(&a);
+    let r = none.ask("PUT", "/me/profile", Some(json!({"id": id}))).await;
+    let cookies: Vec<&str> = r.headers.get_all("set-cookie").iter().map(|v| v.to_str().unwrap()).collect();
+    assert_eq!((r.status.as_u16(), cookies.len()), (204, 2));
+    assert!(cookies[0].starts_with(&format!("alcova_profile={id}; HttpOnly")) && cookies[1].contains("Max-Age=0"), "{cookies:?}");
+    let total = async |cookie: &str| none.send("POST", "/api/v1/scenes/query", Some(b"{}".to_vec()), &[("cookie", cookie)]).await.json()["total"].as_u64().unwrap();
+    // Someone else's, or one that is gone, is as none.
+    assert_eq!((total(&format!("alcova_profile={id}")).await, total("").await, total("alcova_profile=12").await, total("alcova_profile=x").await), (2, 12, 12, 12));
 }

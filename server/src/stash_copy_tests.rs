@@ -27,7 +27,7 @@ pub(crate) fn fresh(dir: &Path) -> Arc<App> {
     std::fs::create_dir_all(dir).unwrap();
     let mut c = Connection::open(dir.join("alcova.db")).unwrap();
     db::upgrade(&mut c, None).unwrap();
-    c.execute("INSERT INTO people(id,name,password,role,can_edit,created_at) VALUES(1,'One',?1,'admin',1,0)", [auth::password_hash("password 1").unwrap()]).unwrap();
+    c.execute("UPDATE sqlite_sequence SET seq=10 WHERE name='profiles'", []).unwrap(); c.execute("INSERT INTO people(id,name,password,role,can_edit,created_at) VALUES(1,'One',?1,'admin',1,0)", [auth::password_hash("password 1").unwrap()]).unwrap();
     c.execute_batch("INSERT INTO server_settings VALUES('sign_in','true')").unwrap();
     drop(c);
     App::open(dir, serve::Config::default(), false).unwrap()
@@ -213,14 +213,14 @@ async fn a_copy_fits_into_a_library_in_use_and_undo_takes_all_of_it_away() {
         ("SELECT r.path=(SELECT path FROM roots WHERE id=1) FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.title='Brand new'", "1"),
         ("SELECT count(*) FROM libraries", "2"),
         ("SELECT count(*) FROM files WHERE name='elsewhere.mp4'", "0"),
-        ("SELECT group_concat(what ORDER BY what) FROM history WHERE scene_id=1 AND person_id=1", "o,play"),
-        ("SELECT rating FROM ratings WHERE kind='scene' AND item=1 AND person_id=1", "70"),
+        ("SELECT group_concat(what ORDER BY what) FROM history WHERE scene_id=1 AND profile_id=11", "o,play"),
+        ("SELECT rating FROM ratings WHERE kind='scene' AND item=1 AND profile_id=11", "70"),
         ("SELECT count(*) FROM markers WHERE scene_id=1", "2"),
-        ("SELECT name FROM saved_filters WHERE person_id=1", "Fresh ones"),
+        ("SELECT name FROM saved_filters WHERE profile_id=11", "Fresh ones"),
         ("SELECT count(*) FROM stash_links WHERE kind='scene' AND made=0", "2"),
     ] { assert_eq!(q(sql), want, "{sql}"); }
     // The saved filter's tag is the tag's number here.
-    let query: Value = serde_json::from_str(&q("SELECT query FROM saved_filters WHERE person_id=1")).unwrap();
+    let query: Value = serde_json::from_str(&q("SELECT query FROM saved_filters WHERE profile_id=11")).unwrap();
     assert_eq!(query["filter"]["all"][0]["value"], json!([q("SELECT id FROM tags WHERE name='Fresh'").parse::<i64>().unwrap()]));
     // Only an administrator sees the copy under Changes, and undoes it, as a whole.
     a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=1 WHERE id=2", [])?)).unwrap();

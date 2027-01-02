@@ -66,7 +66,7 @@ async fn start(State(a): S, who: Who, Json(b): Json<FindPeople>) -> R<(StatusCod
         let mut all = all; all.sort(); all.dedup();
         if !all.is_empty() {
             *FINDING.lock().unwrap() = Some(PeopleFinding { of: all.len() as i64, ..Default::default() });
-            let o = Job { who: who.viewer.person, performers: all.clone(), want: b.want };
+            let o = Job { who: who.viewer.profile, performers: all.clone(), want: b.want };
             a.db.write(|c| work::add(c, &work::NewJob { kind: "people", item: 0, options: serde_json::to_value(&o)?, priority: 40, delay_s: 0 }))?;
             a.work.changed();
         }
@@ -84,7 +84,7 @@ async fn state(State(a): S, who: Who) -> R<Json<PeopleFindState>> {
     who.must_edit()?;
     blocking(move || {
         let last = a.db.read(|c| {
-            let Some((run, at)): Option<(i64, i64)> = c.query_row("SELECT id,at FROM runs WHERE what=?2 AND person_id=?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1", params![who.viewer.person, WHAT], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
+            let Some((run, at)): Option<(i64, i64)> = c.query_row("SELECT id,at FROM runs WHERE what=?2 AND profile_id=?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1", params![who.viewer.profile, WHAT], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
             let people: Vec<i64> = c.prepare_cached("SELECT performer_id FROM run_people WHERE run_id=?1")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let filled: i64 = c.query_row("SELECT count(DISTINCT item) FROM changes WHERE run_id=?1 AND kind='performer'", [run], |r| r.get(0))?;
             Ok((!people.is_empty() && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(LastPeople { run, performers: people.len() as i64, filled, at }))

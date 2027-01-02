@@ -14,8 +14,8 @@ fn setup(t: &Path) -> Arc<App> {
     let a = library(t, 12);
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM history; DELETE FROM ratings; DELETE FROM favorites; DELETE FROM markers; DELETE FROM scene_performers; DELETE FROM scene_tags; UPDATE scenes SET studio_id=1 WHERE id%5>0;
         INSERT INTO scene_performers VALUES(1,1),(2,2),(5,11),(10,1); INSERT INTO scene_tags VALUES(1,4),(5,11); INSERT INTO markers(id,scene_id,seconds,tag_id,created_at) VALUES(1,2,3,6,0),(2,5,3,11,0);
-        INSERT INTO ratings VALUES(1,'scene',1,80),(2,'performer',2,30),(2,'performer',11,90); INSERT INTO favorites VALUES(1,'performer',1),(2,'tag',4),(2,'tag',11);
-        INSERT INTO history(person_id,scene_id,what,at) VALUES(1,1,'play',5),(1,5,'o',6),(2,2,'play',7),(2,5,'play',8)")?)).unwrap();
+        INSERT INTO ratings VALUES(11,'scene',1,80),(12,'performer',2,30),(12,'performer',11,90); INSERT INTO favorites VALUES(11,'performer',1),(12,'tag',4),(12,'tag',11);
+        INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,1,'play',5),(11,5,'o',6),(12,2,'play',7),(12,5,'play',8)")?)).unwrap();
     a.names_changed().unwrap();
     install(&a, "lister", MANIFEST);
     a
@@ -67,7 +67,7 @@ async fn lists_are_only_made_for_who_asks_and_from_what_they_see() {
     says(&one, "good", lists()).await;
     recommend::passes(&a).unwrap(); run(&a);
     let store = a.data.join("plugins/lister/store");
-    assert!(!store.join("person-1").exists() && !store.join("person-2").exists(), "turning the plugin on gives it nobody");
+    assert!(!store.join("person-11").exists() && !store.join("person-12").exists(), "turning the plugin on gives it nobody");
     let v = get(&two, "").await;
     assert_eq!((&v["by"]["state"], &v["by"]["name"], ids(&v)), (&json!("off"), &json!("Fake lister"), simple.clone()));
     // Someone's yes makes theirs at once, and until then the simple order stays.
@@ -76,9 +76,9 @@ async fn lists_are_only_made_for_who_asks_and_from_what_they_see() {
     assert_eq!((&v["by"]["state"], ids(&v), &v["lane"]), (&json!("building"), simple.clone(), &Value::Null));
     run(&a);
     assert_eq!(failures(&a), Vec::<String>::new());
-    assert!(!store.join("person-1").exists(), "another person's yes isn't mine");
+    assert!(!store.join("person-11").exists(), "another person's yes isn't mine");
     // What it got: the scenes this person sees, their own history and ratings, and no trace of the rest.
-    let c = Connection::open(store.join("person-2/seen.sqlite")).unwrap();
+    let c = Connection::open(store.join("person-12/seen.sqlite")).unwrap();
     let list = |sql: &str| c.prepare(sql).unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap().join(" ");
     assert_eq!(list("SELECT concat(id) FROM scenes ORDER BY id"), "1 2 3 4 6 7 8 9 11 12");
     assert_eq!(list("SELECT concat_ws(':',scene_id,what,at) FROM history"), "2:play:7");
@@ -87,7 +87,7 @@ async fn lists_are_only_made_for_who_asks_and_from_what_they_see() {
     assert_eq!((list("SELECT concat(id) FROM studios"), list("SELECT concat_ws(':',id,tag_id) FROM moments"), list("SELECT concat_ws('>',tag_id,parent_id) FROM tag_parents")), ("1".into(), "1:6".into(), "6>4".into()));
     assert_eq!(list("SELECT coalesce(group_concat(rating),'none') FROM scenes"), "none", "someone else's rating");
     drop(c);
-    let bytes = String::from_utf8_lossy(&std::fs::read(store.join("person-2/seen.sqlite")).unwrap()).into_owned();
+    let bytes = String::from_utf8_lossy(&std::fs::read(store.join("person-12/seen.sqlite")).unwrap()).into_owned();
     for no in ["hidden", ".mp4", "One", "Two"] { assert!(!bytes.contains(no), "{no}"); }
     // A hidden scene, one that never was, and reasons about hidden things aren't shown, nor counted.
     let v = get(&two, "").await;
@@ -111,7 +111,7 @@ async fn lists_are_only_made_for_who_asks_and_from_what_they_see() {
     assert_eq!((ids(&get(&two, "").await), jobs(&a)), (vec![], 0));
     // A no deletes the lists and what the plugin kept. The other person never had any.
     assert_eq!(want(&two, false).await["state"], "off");
-    assert!(!store.join("person-2").exists());
+    assert!(!store.join("person-12").exists());
     assert_eq!(get(&one, "").await["by"]["state"], "off");
 }
 
@@ -143,7 +143,7 @@ async fn new_lists_wait_for_quiet_and_a_failure_keeps_the_old_ones() {
     one.ask("PUT", "/me/ratings/performer/2", Some(json!({"rating": 90}))).await;
     assert_eq!((pass(10), pass(1000)), (0, 0));
     earlier(&a, 1800);
-    a.db.write(|c| Ok(c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(1,2,'play',50)", [])?)).unwrap();
+    a.db.write(|c| Ok(c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,2,'play',50)", [])?)).unwrap();
     assert_eq!((pass(1010), pass(1100), pass(1191)), (0, 0, 1), "three minutes after the last change");
     run(&a);
     assert_eq!((failures(&a).len(), pass(1200)), (0, 0));
@@ -151,7 +151,7 @@ async fn new_lists_wait_for_quiet_and_a_failure_keeps_the_old_ones() {
     earlier(&a, 4000);
     let mut at = 1300;
     let waited = loop {
-        a.db.write(|c| Ok(c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(1,2,'o',?1)", [at])?)).unwrap();
+        a.db.write(|c| Ok(c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,2,'o',?1)", [at])?)).unwrap();
         if pass(at) > 0 { break at - 1300 }
         at += 100;
     };
@@ -280,5 +280,5 @@ async fn a_page_shows_only_to_its_person_and_only_what_they_see() {
     assert_eq!((two.ask("GET", "/me", None).await.json()["pages"].clone(), show(&two, "insights").await.status), (json!([]), StatusCode::NOT_FOUND));
     // A no deletes them.
     want(&one, false).await;
-    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM plugin_pages WHERE person_id=1", [], |r| r.get::<_, i64>(0))?)).unwrap(), 0);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM plugin_pages WHERE profile_id=11", [], |r| r.get::<_, i64>(0))?)).unwrap(), 0);
 }
