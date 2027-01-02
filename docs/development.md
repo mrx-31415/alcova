@@ -118,7 +118,7 @@ release-please keeps a pull request open with the next version and its changes. 
 with the programs for Linux (Intel/AMD and arm64), Windows and Mac (Apple chips) and the image, as `mrx31415/alcova` on Docker Hub and `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
 built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.
 The apps are signed with a key of its own, which GitHub keeps in the environment `android`, open to `main` only. `android/certificate.sha256` says which key it is, and
-the release stops if another was used. `gh workflow run android.yml` on `main` tries it without a release. Builds from anywhere else are signed as trials, and Android doesn't replace one with the other. `-Preleases=URL` makes a build that looks for updates elsewhere.
+the release stops if another was used. `gh workflow run android.yml` on `main` tries it without a release. Builds from anywhere else are signed as trials, and Android doesn't replace one with the other. Beside each app is what Android compiles of it while it is installed (`.dm`, one for Android 9 to 11 and one from 12 on); an update brings it along. `-Preleases=URL` makes a build that looks for updates elsewhere.
 `scripts/try.py PROGRAM` tries a program on any system, and `scripts/try-worker.py PROGRAM` as a worker machine. Windows, Mac and arm64 are only built and tried for a release: to do it
 for a branch, `gh workflow run check.yml --ref BRANCH`, with `-f only=mac` for one of them.
 While the repository is private, minutes are limited, and Windows counts twice and Mac ten times.

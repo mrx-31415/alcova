@@ -20,6 +20,11 @@ jobs:
       - run: |
           mkdir made; for app in tv phone; do
             mv "android/$app/build/outputs/apk/release/$app-release.apk" made/
+            # What Android compiles while it installs: one form for Android 9 to 11, one from 12 on. Given the wrong one it says nothing and compiles nothing.
+            for v in 28:android9 31:android12; do
+              dm="$(jq -er --argjson min "${v%:*}" '.baselineProfiles[] | select(.minApi == $min) | .baselineProfiles[0]' "android/$app/build/outputs/apk/release/output-metadata.json")"
+              mv "android/$app/build/outputs/apk/release/$dm" "made/$app-${v#*:}.dm"
+            done
             "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "made/$app-release.apk" | tee signed
             grep -q "SHA-256 digest: $(cat android/certificate.sha256)" signed
           done
