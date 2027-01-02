@@ -72,14 +72,19 @@ test('an API key works until it is removed', async ({ page, playwright, baseURL 
 })
 
 test('the API explorer lists every request and runs one', async ({ page, request }) => {
-  // It checks every request by name, so it grows with the API; Firefox draws the explorer slowly.
+  // Firefox draws the explorer slowly.
   test.slow()
   await page.goto('/api')
   const list = page.locator('aside').first()
   await expect(page.getByRole('heading', { name: 'Alcova', exact: true }).first()).toBeVisible({ timeout: 20_000 })
   const all = Object.values((await (await request.get('/api/v1/openapi.json')).json()).paths).flatMap((p: any) => ['get', 'post', 'put', 'patch', 'delete'].flatMap(m => p[m]?.summary ?? []))
   expect(all.length).toBeGreaterThan(25)
-  for (const name of all) await expect(list.getByText(name, { exact: true }).first()).toBeAttached()
+  // Read in one go: asking for each name by itself took Firefox over a minute.
+  await expect.poll(() => list.evaluate((el, all) => {
+    const plain = (t: string | null) => (t ?? '').replace(/\s+/g, ' ').trim()
+    const there = new Set([...el.querySelectorAll('*')].map(e => plain(e.textContent)))
+    return all.filter(name => !there.has(plain(name)))
+  }, all), { timeout: 20_000 }).toEqual([])
   await list.getByText('Is the server ready, and do I have to sign in?').first().click()
   await page.getByRole('button', { name: /Test Request.*get \/api\/v1\/status/ }).first().click()
   const answer = page.waitForResponse(r => r.url().endsWith('/api/v1/status'))
