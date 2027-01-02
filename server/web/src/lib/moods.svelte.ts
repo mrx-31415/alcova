@@ -6,7 +6,7 @@ import { app } from './state.svelte'
 import { store } from './tags.svelte'
 /** The mood this device is in, and the one that is being made or changed. */
 export type Mood = Schemas['Mood']
-export type Draft = { id: number | null; name: string; icon: string | null; guesses: boolean; view: View }
+export type Draft = { id: number | null; name: string; icon: string | null; guesses: boolean; view: View; /** When it is the limit of a profile and no mood */ profile?: { edits: boolean; copy: boolean } }
 const KEPT = 'alcova.mood', SAID = 'alcova.moodChanged'
 /** What is being changed with the filter panel, and the filter of one's own that stood there. Kept for a reload. */
 type Panel = { draft: Draft; own: View }
@@ -74,7 +74,7 @@ class Moods {
     if (keep) draft.view = { ...($state.snapshot(app.scenes) as View), q: '' }
     this.panel = null; sessionStorage.removeItem(KEPT); all.on = false
     app.scenes = $state.snapshot(p.own) as View; app.changed(); this.#again()
-    this.draft = draft; location.hash = '#/moods/' + (draft.id ?? 'new')
+    this.draft = draft; location.hash = (draft.profile ? '#/settings/profiles/' : '#/moods/') + (draft.id ?? 'new')
   }
   /** Makes one from the filter on the page. */
   from(view: View) { this.draft = { id: null, name: '', icon: null, guesses: true, view: { ...($state.snapshot(view) as View), q: '' } }; location.hash = '#/moods/new' }

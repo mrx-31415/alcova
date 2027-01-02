@@ -48,9 +48,9 @@ async fn next(State(a): S, who: Who, Query(q): Query<Ask>) -> R<Json<PairsNext>>
         let k = q.kind.word();
         // Each plugin's best first, then each one's second. Every other pair changes sides, so that the likelier one isn't always on the left.
         let mut all: Vec<(i64, i64, Option<i64>)> = c.prepare_cached("SELECT left_id,right_id,scene_id FROM (SELECT p.*,row_number() OVER (PARTITION BY p.plugin ORDER BY p.worth DESC,p.left_id,p.right_id) AS place FROM pairs p JOIN plugins g ON g.id=p.plugin AND g.state='on'
-              WHERE p.person_id=?1 AND p.kind=?2 AND NOT EXISTS(SELECT 1 FROM picks x WHERE x.person_id=?1 AND x.kind=?2 AND x.at>=p.made_at AND (x.left_id=p.left_id AND x.right_id=p.right_id OR x.left_id=p.right_id AND x.right_id=p.left_id))
-                AND NOT EXISTS(SELECT 1 FROM pairs_later l WHERE l.person_id=?1 AND l.kind=?2 AND l.one=min(p.left_id,p.right_id) AND l.other=max(p.left_id,p.right_id) AND l.until>?3)) ORDER BY place,plugin")?
-            .query_map(params![who.id, k, now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
+              WHERE p.profile_id=?1 AND p.kind=?2 AND NOT EXISTS(SELECT 1 FROM picks x WHERE x.profile_id=?1 AND x.kind=?2 AND x.at>=p.made_at AND (x.left_id=p.left_id AND x.right_id=p.right_id OR x.left_id=p.right_id AND x.right_id=p.left_id))
+                AND NOT EXISTS(SELECT 1 FROM pairs_later l WHERE l.profile_id=?1 AND l.kind=?2 AND l.one=min(p.left_id,p.right_id) AND l.other=max(p.left_id,p.right_id) AND l.until>?3)) ORDER BY place,plugin")?
+            .query_map(params![who.profile, k, now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
             .into_iter().map(|(l, r, s): (i64, i64, _)| if (l * 7 + r * 13) % 4 < 2 { (l, r, s) } else { (r, l, s) }).collect();
         // Several plugins may have the same pair.
         let mut had = HashSet::new();
@@ -60,7 +60,7 @@ async fn next(State(a): S, who: Who, Query(q): Query<Ask>) -> R<Json<PairsNext>>
             let known = a.index.known(c, &who.viewer, q.kind.names(), &ids);
             all.retain(|p| known.contains(&p.0) && known.contains(&p.1) && p.2.is_none_or(|s| a.index.can_see(&who.viewer, s)));
         }
-        let (total, picked) = (all.len(), c.prepare_cached("SELECT count(*) FROM picks WHERE person_id=?1 AND kind=?2")?.query_row(params![who.id, k], |r| r.get(0))?);
+        let (total, picked) = (all.len(), c.prepare_cached("SELECT count(*) FROM picks WHERE profile_id=?1 AND kind=?2")?.query_row(params![who.profile, k], |r| r.get(0))?);
         all.truncate(limit);
         Ok(PairsNext { pairs: shown(&a, c, &who, q.kind, &all)?, total, picked })
     })?))).await
@@ -89,7 +89,7 @@ fn examples(a: &App, c: &Connection, who: &Who, kind: PickKind, id: i64, other: 
         PickKind::Tag => ("scene_tags x JOIN scenes s ON s.id=x.scene_id WHERE x.tag_id=?1", "EXISTS(SELECT 1 FROM scene_tags y WHERE y.scene_id=s.id AND y.tag_id=?2)", "NULL"),
     };
     let all: Vec<i64> = c.prepare_cached(&format!("SELECT s.id FROM {from} AND s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM files f WHERE f.id=s.file_id AND f.missing_since IS NULL)
-        ORDER BY {both},{first},(SELECT rating FROM ratings WHERE person_id=?3 AND kind='scene' AND item=s.id) DESC,s.id DESC LIMIT 200"))?.query_map([id, other, who.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        ORDER BY {both},{first},(SELECT rating FROM ratings WHERE profile_id=?3 AND kind='scene' AND item=s.id) DESC,s.id DESC LIMIT 200"))?.query_map([id, other, who.profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     Ok(all.into_iter().filter(|s| a.index.can_see(&who.viewer, *s)).take(SCENES).collect())
 }
 
@@ -140,17 +140,17 @@ async fn from(State(a): S, who: Who, Json(b): Json<ChooseFrom>) -> R<Json<Choice
                 PickKind::Studio => a.index.studios(c, &who.viewer)?.into_iter().map(|s| (s.id, s.name, s.picture, s.own)).collect(),
                 PickKind::Tag => a.index.tags(c, &who.viewer).into_iter().map(|t| (t.0, t.1, t.2, t.3)).collect(),
             };
-            let ratings: HashMap<i64, i64> = c.prepare_cached("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind=?2")?.query_map(params![who.id, k], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-            let loved: HashSet<i64> = c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind=?2")?.query_map(params![who.id, k], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let ratings: HashMap<i64, i64> = c.prepare_cached("SELECT item,rating FROM ratings WHERE profile_id=?1 AND kind=?2")?.query_map(params![who.profile, k], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            let loved: HashSet<i64> = c.prepare_cached("SELECT item FROM favorites WHERE profile_id=?1 AND kind=?2")?.query_map(params![who.profile, k], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let least = b.scenes.unwrap_or(1).max(1);
             let mut all: Vec<Choosable> = rows.into_iter().map(|(id, name, picture, scenes)| Choosable { id, name, picture, scenes, favorite: loved.contains(&id), rating: ratings.get(&id).copied() })
                 .filter(|x| x.scenes >= least && b.favorite.is_none_or(|w| w == x.favorite) && b.rated.is_none_or(|w| w == x.rating.is_some())).collect();
             all.sort_by(|x, y| y.scenes.cmp(&x.scenes).then(x.id.cmp(&y.id)));
             let mut met: std::collections::BTreeMap<(i64, i64), i64> = Default::default();
-            for x in c.prepare_cached("SELECT left_id,right_id,CASE says WHEN 'left' THEN left_id WHEN 'right' THEN right_id ELSE 0 END FROM picks WHERE person_id=?1 AND kind=?2 ORDER BY at,id")?.query_map(params![who.id, k], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get(2)?)))? {
+            for x in c.prepare_cached("SELECT left_id,right_id,CASE says WHEN 'left' THEN left_id WHEN 'right' THEN right_id ELSE 0 END FROM picks WHERE profile_id=?1 AND kind=?2 ORDER BY at,id")?.query_map(params![who.profile, k], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get(2)?)))? {
                 let (l, r, w) = x?; met.insert((l.min(r), l.max(r)), w);
             }
-            let later = c.prepare_cached("SELECT one,other FROM pairs_later WHERE person_id=?1 AND kind=?2 AND until>?3")?.query_map(params![who.id, k, now()], |r| Ok([r.get(0)?, r.get(1)?]))?.collect::<rusqlite::Result<_>>()?;
+            let later = c.prepare_cached("SELECT one,other FROM pairs_later WHERE profile_id=?1 AND kind=?2 AND until>?3")?.query_map(params![who.profile, k, now()], |r| Ok([r.get(0)?, r.get(1)?]))?.collect::<rusqlite::Result<_>>()?;
             Ok(ChoicesFrom { all, met: met.into_iter().map(|((a, b), w)| [a, b, w]).collect(), later })
         })?))
     }).await
@@ -167,8 +167,8 @@ async fn later(State(a): S, who: Who, Json(b): Json<NotNow>) -> R<StatusCode> {
     blocking(move || {
         found(a.db.read(|c| Ok([b.left, b.right].iter().all(|i| a.index.name(c, &who.viewer, b.kind.names(), *i).is_some())))?.then_some(()))?;
         let (one, other) = (b.left.min(b.right), b.left.max(b.right));
-        a.db.write(|c| Ok(if b.back { c.execute("DELETE FROM pairs_later WHERE person_id=?1 AND kind=?2 AND one=?3 AND other=?4", params![who.id, b.kind.word(), one, other])? }
-            else { c.execute("INSERT OR REPLACE INTO pairs_later VALUES(?1,?2,?3,?4,?5)", params![who.id, b.kind.word(), one, other, now() + LATER])? }))?;
+        a.db.write(|c| Ok(if b.back { c.execute("DELETE FROM pairs_later WHERE profile_id=?1 AND kind=?2 AND one=?3 AND other=?4", params![who.profile, b.kind.word(), one, other])? }
+            else { c.execute("INSERT OR REPLACE INTO pairs_later VALUES(?1,?2,?3,?4,?5)", params![who.profile, b.kind.word(), one, other, now() + LATER])? }))?;
         Ok(StatusCode::NO_CONTENT)
     }).await
 }

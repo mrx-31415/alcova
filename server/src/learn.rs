@@ -48,7 +48,7 @@ pub fn work(a: &Arc<App>, job: i64, person: i64, options: serde_json::Value) -> 
         if a.work.settings().paused { std::thread::sleep(Duration::from_secs(2)); continue }
         if !plugins::adds(a, plugin, plugin_api::KIND)? { bail!("The plugin is off") }
         // As they are now: someone who was removed, or may no longer change things, learns nothing more.
-        let Some(who) = a.db.read(|c| auth::person(c, person, if l.admin { Scope::Admin } else { Scope::Edit }, None))? else { return Ok(()) };
+        let Some(who) = auth::of_profile(a, person, if l.admin { Scope::Admin } else { Scope::Edit })? else { return Ok(()) };
         let r = match on.block_on(plugin_api::asked(a, who, plugin.into(), l.step.clone(), json!({"request": request, "run": l.run}))) {
             Ok(r) => r,
             Err(e) if [403, 404].contains(&e.status.as_u16()) => bail!("{}", e.message),

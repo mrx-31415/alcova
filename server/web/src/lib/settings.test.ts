@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { Schemas } from './api'
 import { rows } from './plugins'
 import { findSettings, moved, named, PARTS, type Need } from './settings'
-const ALL: Need[] = ['administrator', 'portraits', 'lists', 'signing-in', 'app'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
+const ALL: Need[] = ['administrator', 'manages', 'portraits', 'lists', 'signing-in', 'app'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
 const pages = Object.values(import.meta.glob('../*.svelte', { query: '?raw', import: 'default', eager: true })) as string[]
 const sections = PARTS.flatMap(p => p.sections)
 

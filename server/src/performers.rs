@@ -59,8 +59,8 @@ fn rows(c: &Connection) -> Result<HashMap<i64, Row>> {
 }
 fn mine(c: &Connection, who: i64) -> Result<HashMap<i64, MyPerson>> {
     let mut m: HashMap<i64, MyPerson> = HashMap::new();
-    for (i, r) in c.prepare_cached("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind='performer'")?.query_map([who], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { m.entry(i).or_default().rating = Some(r); }
-    for i in c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([who], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { m.entry(i).or_default().favorite = true; }
+    for (i, r) in c.prepare_cached("SELECT item,rating FROM ratings WHERE profile_id=?1 AND kind='performer'")?.query_map([who], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { m.entry(i).or_default().rating = Some(r); }
+    for i in c.prepare_cached("SELECT item FROM favorites WHERE profile_id=?1 AND kind='performer'")?.query_map([who], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { m.entry(i).or_default().favorite = true; }
     Ok(m)
 }
 /// Today's date as `YYYY-MM-DD`, in UTC: a day either way doesn't change an age much.
@@ -134,12 +134,12 @@ pub fn every(a: &App, who: &Who, q: PeopleQuery) -> Result<Vec<i64>> { Ok(find(a
 pub fn listed(a: &App, who: &Who, q: PeopleQuery) -> Result<Vec<PersonCard>> { Ok(find(a, who, PeopleQuery { offset: 0, limit: Some(usize::MAX), ..q }, usize::MAX)?.items) }
 fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
     a.db.read(|c| {
-        let (rows, my) = (rows(c)?, mine(c, who.viewer.person)?);
+        let (rows, my) = (rows(c)?, mine(c, who.viewer.profile)?);
         // An empty list of genders is everyone.
         let genders: Option<Vec<String>> = q.gender.as_ref().filter(|g| !g.is_empty()).map(|g| g.iter().map(|x| x.to_uppercase()).collect());
         // Someone who hides some genders doesn't see them listed, unless they ask for them. Unknown genders stay.
         let hidden: Vec<String> = if q.gender.is_some() { vec![] } else {
-            let s: String = c.query_row("SELECT coalesce(json_extract(settings,'$.hide_genders'),'[]') FROM people WHERE id=?1", [who.viewer.person], |r| r.get(0))?;
+            let s: String = c.query_row("SELECT coalesce(json_extract(settings,'$.hide_genders'),'[]') FROM profiles WHERE id=?1", [who.viewer.profile], |r| r.get(0))?;
             serde_json::from_str(&s).unwrap_or_default()
         };
         let tagged: Option<std::collections::HashSet<i64>> = match q.tags.as_ref().filter(|t| !t.is_empty()) {
@@ -270,7 +270,7 @@ fn load(a: &App, who: &Who, id: i64) -> Result<Option<Performer>> {
         p.tags = c.prepare_cached("SELECT t.id,t.name FROM performer_tags x JOIN tags t ON t.id=x.tag_id WHERE x.performer_id=?1 ORDER BY t.name")?.query_map([id], |r| Ok(Ref { id: r.get(0)?, name: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
         p.services = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='performer' AND item=?1 ORDER BY service")?.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
             .into_iter().map(|(s, i)| crate::scenes::Service { name: services::name(&s), page: services::person_page(&s, &i), service: s, id: i }).collect();
-        p.my = mine(c, who.viewer.person)?.remove(&id).unwrap_or_default();
+        p.my = mine(c, who.viewer.profile)?.remove(&id).unwrap_or_default();
         p.link_icons = a.work.settings().link_icons;
         p.can_look_up = services::all(a)?.iter().any(|s| s.has_key);
         p.clip = crate::plugins::clips(c, &[id])?.remove(&id);
@@ -400,7 +400,7 @@ async fn edit(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Performe
             }
             None => None,
         };
-        let run = save_from(&a, who.id, id, set, from.as_ref())?;
+        let run = save_from(&a, who.profile, id, set, from.as_ref())?;
         Ok(Json(PerformerEdited { run, performer: found(load(&a, &who, id)?)? }))
     }).await
 }
@@ -411,7 +411,7 @@ struct From { r#match: i64, service: String, external: String, found: serde_json
 fn save_from(a: &App, who: i64, id: i64, set: Vec<(&str, serde_json::Value)>, from: Option<&From>) -> Result<Option<i64>> {
     let run = a.db.write(|c| {
         let r = crate::lookup::new_run(c, Some(who), "Edit performer")?;
-        let you = format!("person {who}");
+        let you = crate::lookup::typed(c, who)?;
         let mine = crate::lookup::Run { c, id: r, from: &you };
         let theirs = from.map(|f| crate::lookup::Run { c, id: r, from: &f.service });
         for (f, v) in set {
@@ -488,7 +488,7 @@ async fn photo(State(a): S, who: Who, Path(id): Path<i64>, body: axum::body::Byt
         found(load(&a, &who, id)?)?;
         let kept = crate::pictures::Kept::new(&a, &body).map_err(|_| bad("picture", "This isn't a picture Alcova can read"))?;
         a.db.write(|c| kept.note(c))?;
-        let run = save(&a, who.id, id, vec![("picture", kept.hash.clone().into())])?;
+        let run = save(&a, who.profile, id, vec![("picture", kept.hash.clone().into())])?;
         // Its old moving portrait is stale now: plugins make a new one.
         if let Err(e) = crate::plugins::passes(&a) { tracing::warn!("plugins: {e:#}"); }
         Ok(Json(PerformerEdited { run, performer: found(load(&a, &who, id)?)? }))

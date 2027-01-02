@@ -180,8 +180,8 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         ("collection", f) if COLLECTION.contains(&f) => one(c, &format!("SELECT {f} FROM collections WHERE id=?1"), item),
         ("moment", "tags") => many("SELECT tag_id FROM marker_tags WHERE marker_id=?1 ORDER BY 1"),
         ("moment", f) if MOMENT.contains(&f) => one(c, &format!("SELECT {f} FROM markers WHERE id=?1"), item),
-        (_, f) if let Some((what, person)) = whose(f) => one(c, &if what == "rating" { format!("SELECT (SELECT rating FROM ratings WHERE person_id={person} AND kind='{kind}' AND item=?1)") }
-            else { format!("SELECT iif(EXISTS(SELECT 1 FROM favorites WHERE person_id={person} AND kind='{kind}' AND item=?1),1,NULL)") }, item),
+        (_, f) if let Some((what, person)) = whose(f) => one(c, &if what == "rating" { format!("SELECT (SELECT rating FROM ratings WHERE profile_id={person} AND kind='{kind}' AND item=?1)") }
+            else { format!("SELECT iif(EXISTS(SELECT 1 FROM favorites WHERE profile_id={person} AND kind='{kind}' AND item=?1),1,NULL)") }, item),
         _ => anyhow::bail!("no field {kind}.{field}"),
     }
 }
@@ -209,10 +209,10 @@ pub(crate) fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value)
         ("moment", "tags") => each("DELETE FROM marker_tags WHERE marker_id=?1", "INSERT OR IGNORE INTO marker_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
         ("moment", f) if MOMENT.contains(&f) => { c.execute(&format!("UPDATE markers SET {f}=?2 WHERE id=?1"), params![item, param(v)])?; Ok(()) }
         (_, f) if let Some((what, person)) = whose(f) => {
-            if what == "rating" && !v.is_null() { c.execute(&format!("INSERT OR REPLACE INTO ratings(person_id,kind,item,rating) VALUES({person},'{kind}',?1,?2)"), params![item, param(v)])?; }
-            else if what == "rating" { c.execute(&format!("DELETE FROM ratings WHERE person_id={person} AND kind='{kind}' AND item=?1"), [item])?; }
-            else if v.is_null() { c.execute(&format!("DELETE FROM favorites WHERE person_id={person} AND kind='{kind}' AND item=?1"), [item])?; }
-            else { c.execute(&format!("INSERT OR IGNORE INTO favorites(person_id,kind,item) VALUES({person},'{kind}',?1)"), [item])?; }
+            if what == "rating" && !v.is_null() { c.execute(&format!("INSERT OR REPLACE INTO ratings(profile_id,kind,item,rating) VALUES({person},'{kind}',?1,?2)"), params![item, param(v)])?; }
+            else if what == "rating" { c.execute(&format!("DELETE FROM ratings WHERE profile_id={person} AND kind='{kind}' AND item=?1"), [item])?; }
+            else if v.is_null() { c.execute(&format!("DELETE FROM favorites WHERE profile_id={person} AND kind='{kind}' AND item=?1"), [item])?; }
+            else { c.execute(&format!("INSERT OR IGNORE INTO favorites(profile_id,kind,item) VALUES({person},'{kind}',?1)"), [item])?; }
             Ok(())
         }
         // When someone last changed a person is left to Run, which knows whether it made them.
@@ -395,7 +395,10 @@ fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pi
     r.known_as("scene", scene, &s.id)?;
     scenes::words_changed(c, scene)
 }
-pub(crate) fn new_run(c: &Connection, who: Option<i64>, what: &str) -> Result<i64> { c.execute("INSERT INTO runs(person_id,what,at) VALUES(?1,?2,?3)", params![who, what, now()])?; Ok(c.last_insert_rowid()) }
+/// Who a value comes from, when it was typed in: the person, in whichever of their profiles.
+pub(crate) fn typed(c: &Connection, profile: i64) -> Result<String> { Ok(format!("person {}", c.prepare_cached("SELECT person_id FROM profiles WHERE id=?1")?.query_row([profile], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(0))) }
+/// `who` is a profile.
+pub(crate) fn new_run(c: &Connection, who: Option<i64>, what: &str) -> Result<i64> { c.execute("INSERT INTO runs(person_id,profile_id,what,at) VALUES((SELECT person_id FROM profiles WHERE id=?1),?1,?2,?3)", params![who, what, now()])?; Ok(c.last_insert_rowid()) }
 
 /// Whether what a change is about is still here. Only scenes and performers can go into another one.
 fn there(c: &Connection, kind: &str, item: i64) -> Result<bool> {
@@ -705,7 +708,7 @@ pub fn look_up_scene(a: &App, who: &Viewer, scene: i64, words: Option<&str>, app
     }
     a.db.write(|c| { keep(c, scene, &found)?; if words.is_none() { knew_nothing(c, scene, &o, some.iter().map(|c| &c.endpoint[..]), &found)?; } Ok(()) })?;
     let mut run = None;
-    if apply && found.iter().any(|j| j.sure) { add_one(a, &clients, &mut run, Some(who.person), &Choice { scene, r#match: None, people: Answers::new() }, false, "Scene")?; }
+    if apply && found.iter().any(|j| j.sure) { add_one(a, &clients, &mut run, Some(who.profile), &Choice { scene, r#match: None, people: Answers::new() }, false, "Scene")?; }
     let asked: Vec<String> = linked.into_iter().chain(some.iter().map(|c| c.endpoint.clone())).chain(found.iter().map(|j| j.service.clone())).collect();
     done_here(a, who, scene, &asked, run)
 }
@@ -714,7 +717,7 @@ pub fn use_here(a: &App, who: &Viewer, x: &Choice) -> Result<Looked> {
     let clients = services::clients(a)?;
     let service: String = a.db.read(|c| Ok(c.query_row("SELECT service FROM matches WHERE id=?1", [x.r#match.context("choose which one it is")?], |r| r.get(0))?))?;
     let mut run = None;
-    add_one(a, &clients, &mut run, Some(who.person), x, false, "Scene")?;
+    add_one(a, &clients, &mut run, Some(who.profile), x, false, "Scene")?;
     done_here(a, who, x.scene, &[service], run)
 }
 pub(crate) fn tied(c: &Connection, scene: i64) -> Result<Vec<(String, String)>> { Ok(c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='scene' AND item=?1")?.query_map([scene], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?) }
@@ -927,7 +930,7 @@ pub fn link_state(a: &App, who: &Viewer, all: &mut [services::Known]) -> Result<
 /// Asks a service about every scene it doesn't know yet. What it is certain of is tied to it, and fills in what is empty.
 pub fn link_all(a: &App, who: &Viewer, endpoint: &str) -> Result<()> {
     ensure!(services::clients(a)?.iter().any(|c| c.endpoint == endpoint), "that service has no key");
-    let o = Link { endpoint: endpoint.into(), who: who.person, libraries: who.libraries.clone() };
+    let o = Link { endpoint: endpoint.into(), who: who.profile, libraries: who.libraries.clone() };
     a.db.write(|c| work::add(c, &work::NewJob { kind: "link", item: 0, options: serde_json::to_value(&o)?, priority: 40, delay_s: 0 }))?;
     a.work.changed();
     Ok(())
@@ -935,7 +938,7 @@ pub fn link_all(a: &App, who: &Viewer, endpoint: &str) -> Result<()> {
 pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
     let o: Link = serde_json::from_value(options)?;
     let Some(client) = services::clients(a)?.into_iter().find(|c| c.endpoint == o.endpoint) else { return Ok(()) };
-    let who = Viewer { person: o.who, libraries: o.libraries, edits: false, within: None };
+    let who = Viewer { profile: o.who, libraries: o.libraries, edits: false, within: None };
     let all = a.db.read(|c| unlinked(a, c, &who, &o.endpoint))?;
     let of = all.len() as i64;
     let progress = |done: i64| {
@@ -958,7 +961,7 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
                 let cover = a.db.read(|c| Ok(empty(&get(c, "scene", *scene, "cover")?) || source(c, "scene", *scene, "cover")?.as_deref() == Some("file")))?;
                 let pics = load(a, Some(&client), &client.endpoint, &m.scene, &Answers::new(), cover)?;
                 a.db.write(|c| {
-                    let r = match run { Some(r) => r, None => new_run(c, Some(who.person), &format!("Link {}", client.endpoint))? };
+                    let r = match run { Some(r) => r, None => new_run(c, Some(who.profile), &format!("Link {}", client.endpoint))? };
                     run = Some(r);
                     apply(c, r, &client.endpoint, *scene, &m.scene, &pics, &adds, &Answers::new(), &Want::default())
                 })?;
@@ -1001,7 +1004,7 @@ pub fn find_many(a: &App, who: &Viewer, scenes: Vec<i64>, want: Want) -> Result<
     if all.is_empty() { return Ok(0); }
     let n = all.len();
     *FINDING.lock().unwrap() = Some(Finding { of: n as i64, ..Default::default() });
-    let o = Find { who: who.person, libraries: who.libraries.clone(), scenes: all, want };
+    let o = Find { who: who.profile, libraries: who.libraries.clone(), scenes: all, want };
     a.db.write(|c| work::add(c, &work::NewJob { kind: "find", item: 0, options: serde_json::to_value(&o)?, priority: 40, delay_s: 0 }))?;
     a.work.changed();
     Ok(n)

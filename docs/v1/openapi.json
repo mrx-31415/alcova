@@ -3732,6 +3732,196 @@
         }
       }
     },
+    "/api/v1/me/profile": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Put this device in another profile. It stays there, in no mood",
+        "description": "It belongs to the sign-in, so other devices stay as they are. While sign-in is off it is a cookie. A key belongs to no device.",
+        "operationId": "switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Switch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "From the next request on"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/profiles": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "My profiles, and the one this device is in",
+        "operationId": "profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profiles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Make a profile",
+        "description": "It looks as yours does, and has nothing else of yours unless you ask for a copy.",
+        "operationId": "make",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/profiles/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Remove a profile, with its history, ratings and moods",
+        "description": "Devices that are in it open in your own one then.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Change a profile. Devices that are in it follow with their next request",
+        "description": "The one you are in keeps its editing and has no limit, so that there is always one to manage them from.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/ratings/{kind}/{id}": {
       "put": {
         "tags": [
@@ -14126,6 +14316,51 @@
         },
         "additionalProperties": false
       },
+      "ChangeProfile": {
+        "type": "object",
+        "description": "What is left out stays as it is",
+        "properties": {
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "edits": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "None takes the limit away. The choices of the one before go with it, so send `editor` as well if you have them"
+          },
+          "guesses": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "None takes it away"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "Check": {
         "type": "string",
         "enum": [
@@ -18442,6 +18677,40 @@
           }
         }
       },
+      "Limit": {
+        "type": "object",
+        "description": "What is in a profile. What doesn't fit isn't there",
+        "required": [
+          "filter",
+          "guesses"
+        ],
+        "properties": {
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional editable choices for the client that saved it"
+          },
+          "filter": {
+            "type": "object",
+            "description": "As for `/scenes/query`"
+          },
+          "guesses": {
+            "type": "boolean",
+            "description": "What a plugin found and nobody answered yet also leaves a scene out"
+          },
+          "scenes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many scenes fit. Nothing if the filter no longer works: then the profile is empty",
+            "minimum": 0
+          }
+        }
+      },
       "Line": {
         "type": "object",
         "required": [
@@ -19037,6 +19306,8 @@
           "can_edit",
           "scope",
           "has_password",
+          "profile",
+          "manages",
           "settings",
           "made_by",
           "pages",
@@ -19065,6 +19336,10 @@
             },
             "description": "Plugins that are on and make what people see, such as moving portraits"
           },
+          "manages": {
+            "type": "boolean",
+            "description": "Whether the account and its profiles can be looked after here"
+          },
           "name": {
             "type": "string"
           },
@@ -19082,6 +19357,11 @@
             },
             "description": "All plugins that are on"
           },
+          "profile": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The profile this device is in"
+          },
           "scope": {
             "$ref": "#/components/schemas/Scope"
           },
@@ -19094,7 +19374,7 @@
           },
           "settings": {
             "type": "object",
-            "description": "Whatever clients keep for this person"
+            "description": "Whatever clients keep for this profile"
           },
           "setup": {
             "oneOf": [
@@ -20211,6 +20491,63 @@
           "right": 2,
           "says": "left",
           "scene": null
+        }
+      },
+      "NewProfile": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "copy": {
+            "type": "boolean",
+            "description": "Start with a copy of your ratings, favorites and picks, of what is within its limit"
+          },
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "edits": {
+            "type": "boolean",
+            "description": "Whether the library can be changed in it, if you may"
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Its limit, as for a mood. Without one everything you see is in it"
+          },
+          "guesses": {
+            "type": "boolean",
+            "default": true
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "copy": true,
+          "filter": {
+            "not": {
+              "children": true,
+              "field": "tags",
+              "op": "any",
+              "value": [
+                12
+              ]
+            }
+          },
+          "name": "Living room"
         }
       },
       "NewScene": {
@@ -23314,6 +23651,73 @@
             "type": "string",
             "description": "For people",
             "example": "There is no such scene"
+          }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "edits": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the library can be changed in it, if you may. Only told where profiles are managed"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As that of a mood"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Limit",
+                "description": "Only told where profiles are managed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Living room"
+          }
+        }
+      },
+      "Profiles": {
+        "type": "object",
+        "required": [
+          "current",
+          "manages",
+          "profiles"
+        ],
+        "properties": {
+          "current": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The one this device is in"
+          },
+          "manages": {
+            "type": "boolean",
+            "description": "Whether they can be changed from this one: not in one with a limit, or without editing"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Profile"
+            }
           }
         }
       },
@@ -28266,6 +28670,19 @@
             "minimum": 0
           }
         }
+      },
+      "Switch": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "SyncState": {
         "allOf": [

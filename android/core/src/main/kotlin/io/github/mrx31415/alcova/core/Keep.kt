@@ -14,10 +14,12 @@ class Keep(context: Context) {
     /** It was in before, so the next start needn't wait for the server's answer. */
     var entered: Boolean get() = p.getBoolean("entered", false); set(v) { p.edit().putBoolean("entered", v).apply() }
     fun server(u: HttpUrl?) { val (t, l) = theme to light; val look = lookForNew; folder.deleteRecursively(); p.edit().clear().putString("theme", t).putBoolean("light", l).putBoolean("look", look).apply { if (u != null) putString("server", u.toString()) }.apply() }
-    fun token(t: String?) { if (t == null) { folder.deleteRecursively(); entered = false; mood = null }; p.edit().apply { if (t == null) remove("token") else putString("token", t) }.apply() }
+    fun token(t: String?) { if (t == null) { folder.deleteRecursively(); entered = false; cookies = null; profile = null }; p.edit().apply { if (t == null) remove("token") else putString("token", t) }.apply() }
 
-    /** The mood this device is in, as the server wants to be told while signing in is off. */
-    var mood: String? get() = p.getString("mood", null); set(v) { p.edit().apply { if (v == null) remove("mood") else putString("mood", v) }.apply() }
+    /** The mood and profile this device is in, as the server wants to be told while signing in is off. */
+    var cookies: String? get() = p.getString("mood", null); set(v) { p.edit().apply { if (v == null) remove("mood") else putString("mood", v) }.apply() }
+    /** Whose pages are kept here. */
+    var profile: Long? get() = p.getLong("profile", 0).takeIf { it != 0L }; set(v) { p.edit().apply { if (v == null) remove("profile") else putLong("profile", v) }.apply() }
     /** What pages showed last time may not be for now. */
     fun clean() { folder.deleteRecursively() }
 

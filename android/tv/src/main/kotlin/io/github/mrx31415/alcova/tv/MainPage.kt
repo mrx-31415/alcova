@@ -131,6 +131,11 @@ import kotlinx.coroutines.flow.first
                     Column(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(14.dp)) {
                         Heading(a.me?.let { "Signed in as ${it.name}" } ?: "Alcova")
                         Dim("${Api.origin(api.base)}\nThis device is called “${a.device}”.")
+                        a.profiles?.takeIf { it.profiles.size > 1 }?.let { all ->
+                            val menus = LocalMenus.current
+                            Dim("It is in the profile “${all.now?.name ?: ""}”.")
+                            Press("Switch profile", { menus.open = Menu("Profile for this device. It stays in it until you switch again", all.profiles.map { p -> Option(p.name, p.id == all.current, p.icon?.let(MoodIcons::of)) { a.profile(p.id) } }) }, Modifier.remembered(page, "profile"))
+                        }
                         val u = a.update; val part = u.part
                         Dim("Alcova for TV ${u.version}" + (u.found?.let { ". Version ${it.version} is out" } ?: "") + (u.note?.let { ". $it" } ?: ""))
                         if (u.own) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

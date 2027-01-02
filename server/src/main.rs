@@ -41,6 +41,7 @@ mod media;
 mod merge;
 mod moments;
 mod moods;
+mod profiles;
 #[cfg(test)] mod mood_tests;
 mod news;
 mod phash;

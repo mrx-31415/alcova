@@ -67,7 +67,7 @@ async fn picks_about_what_someone_cannot_see_wait_until_they_can() {
     for b in [json!({"request": "x", "kind": "tag", "left": 1, "right": 11, "says": "tie"}), json!({"request": "x", "kind": "tag", "left": 1, "right": 2, "says": "tie", "scene": 5}), json!({"request": "x", "kind": "studio", "left": 11, "right": 1, "says": "tie"})] {
         assert_eq!(two.ask("POST", "/me/picks", Some(b)).await.status, StatusCode::NOT_FOUND);
     }
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO picks(person_id,kind,left_id,right_id,says,scene_id,at,request) VALUES(2,'tag',1,11,'left',5,1,'a'),(2,'tag',1,2,'left',5,1,'b'),(2,'performer',11,2,'left',NULL,1,'c'),(2,'studio',1,11,'left',NULL,1,'d')")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO picks(profile_id,kind,left_id,right_id,says,scene_id,at,request) VALUES(12,'tag',1,11,'left',5,1,'a'),(12,'tag',1,2,'left',5,1,'b'),(12,'performer',11,2,'left',NULL,1,'c'),(12,'studio',1,11,'left',NULL,1,'d')")?)).unwrap();
     assert_eq!((all(&two, "tag").await, all(&two, "performer").await, all(&two, "studio").await), (json!([[1, 2, null]]), json!([]), json!([])));
     a.db.write(|c| Ok(c.execute_batch("INSERT OR IGNORE INTO scene_tags VALUES(1,11)")?)).unwrap();
     a.index.load(&a.db).unwrap();
@@ -145,8 +145,8 @@ async fn pairs_come_from_plugins_in_turn_until_they_are_answered() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path());
     a.db.write(|c| Ok(c.execute_batch("INSERT INTO plugins(id,state,version,base,changed_at) VALUES('ask','on','1','a',0),('learn','on','1','a',0),('gone','off','1','a',0); UPDATE files SET missing_since=NULL; UPDATE scenes SET cover=(SELECT hash FROM pictures LIMIT 1);
-        INSERT INTO pairs VALUES(1,'ask','performer',1,2,2,0.9,5),(1,'ask','performer',3,4,NULL,0.2,5),(1,'ask','performer',5,6,NULL,0.5,5),(1,'learn','performer',7,8,NULL,0.01,5),(1,'learn','performer',2,1,NULL,0.005,5),(1,'gone','performer',9,10,NULL,1,5),
-            (2,'ask','performer',1,11,NULL,0.9,5),(2,'ask','performer',1,2,5,0.8,5),(2,'ask','performer',3,4,NULL,0.7,5)")?)).unwrap();
+        INSERT INTO pairs VALUES(11,'ask','performer',1,2,2,0.9,5),(11,'ask','performer',3,4,NULL,0.2,5),(11,'ask','performer',5,6,NULL,0.5,5),(11,'learn','performer',7,8,NULL,0.01,5),(11,'learn','performer',2,1,NULL,0.005,5),(11,'gone','performer',9,10,NULL,1,5),
+            (12,'ask','performer',1,11,NULL,0.9,5),(12,'ask','performer',1,2,5,0.8,5),(12,'ask','performer',3,4,NULL,0.7,5)")?)).unwrap();
     a.index.load(&a.db).unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     // The best of each plugin first, the same two once, and none of a plugin that is off.
@@ -161,7 +161,7 @@ async fn pairs_come_from_plugins_in_turn_until_they_are_answered() {
         assert!((1..=4).contains(&scenes.len()) && scenes.iter().all(|c| c["performers"].as_array().unwrap().iter().any(|x| x["id"] == p[s]["id"])), "{p}");
     }
     // Answered on either side it is done, for both plugins. A pick from before the pair was made isn't an answer to it.
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO picks(person_id,kind,left_id,right_id,says,at,request) VALUES(1,'performer',7,8,'tie',4,'old')")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO picks(profile_id,kind,left_id,right_id,says,at,request) VALUES(11,'performer',7,8,'tie',4,'old')")?)).unwrap();
     pick(&one, "a", "performer", 2, 1, Some(2)).await;
     assert_eq!(next(&one, "performer").await, json!([[5, 6], [7, 8], [3, 4]]));
     // Not now is for this person and no pick, and can be taken back.
@@ -175,8 +175,8 @@ async fn pairs_come_from_plugins_in_turn_until_they_are_answered() {
     assert_eq!(next(&one, "performer").await[1], json!([7, 8]), "it comes back after a while");
     assert_eq!((two.ask("POST", "/me/pairs/skip", Some(skip(1, 11, false))).await.status, one.ask("POST", "/me/pairs/skip", Some(skip(1, 1, false))).await.status, one.ask("GET", "/me/pairs?kind=tag&limit=21", None).await.status), (StatusCode::NOT_FOUND, StatusCode::BAD_REQUEST, StatusCode::BAD_REQUEST));
     // The other kinds have their scenes too: of a tag first those without the other.
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO pairs SELECT 1,'ask','studio',min(studio_id),max(studio_id),NULL,1,5 FROM scenes HAVING min(studio_id)<max(studio_id);
-        DELETE FROM scene_tags; INSERT INTO scene_tags(scene_id,tag_id) SELECT id,1 FROM scenes WHERE id<=6; INSERT INTO scene_tags(scene_id,tag_id) SELECT id,2 FROM scenes WHERE id BETWEEN 6 AND 10; INSERT INTO pairs VALUES(1,'ask','tag',1,2,NULL,1,5)")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO pairs SELECT 11,'ask','studio',min(studio_id),max(studio_id),NULL,1,5 FROM scenes HAVING min(studio_id)<max(studio_id);
+        DELETE FROM scene_tags; INSERT INTO scene_tags(scene_id,tag_id) SELECT id,1 FROM scenes WHERE id<=6; INSERT INTO scene_tags(scene_id,tag_id) SELECT id,2 FROM scenes WHERE id BETWEEN 6 AND 10; INSERT INTO pairs VALUES(11,'ask','tag',1,2,NULL,1,5)")?)).unwrap();
     for kind in ["studio", "tag"] {
         let r = one.ask("GET", &format!("/me/pairs?kind={kind}"), None).await.json();
         for s in ["left", "right"] {
@@ -186,14 +186,14 @@ async fn pairs_come_from_plugins_in_turn_until_they_are_answered() {
     }
     // What goes takes its pairs along.
     a.db.write(|c| Ok(c.execute("DELETE FROM performers WHERE id IN (3,8)", [])?)).unwrap();
-    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT (SELECT count(*) FROM pairs WHERE person_id=1 AND kind='performer')*10+(SELECT count(*) FROM pairs_later)", [], |r| r.get::<_, i64>(0))?)).unwrap(), 40);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT (SELECT count(*) FROM pairs WHERE profile_id=11 AND kind='performer')*10+(SELECT count(*) FROM pairs_later)", [], |r| r.get::<_, i64>(0))?)).unwrap(), 40);
 }
 
 #[tokio::test]
 async fn the_ladder_gives_ratings_when_asked_and_takes_them_back() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path());
-    a.db.write(|c| Ok(c.execute_batch("DELETE FROM ratings WHERE kind='performer'; INSERT INTO ratings VALUES(1,'performer',2,33)")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM ratings WHERE kind='performer'; INSERT INTO ratings VALUES(11,'performer',2,33)")?)).unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     for (i, (l, r)) in [(3, 2), (2, 1), (3, 1), (3, 4)].iter().enumerate() { pick(&one, &format!("p{i}"), "performer", *l, *r, None).await; }
     let ladder = async || one.ask("GET", "/me/ladder?kind=performer", None).await.json();
@@ -207,7 +207,7 @@ async fn the_ladder_gives_ratings_when_asked_and_takes_them_back() {
     let p = plan("").await;
     assert_eq!((p["changes"].as_array().unwrap().len(), &p["changes"][0]["rating"], &p["changes"][0]["place"], &p["changes"][2]["rating"], &p["kept"], &p["to_stash"]), (3, &json!(100), &json!(1), &json!(20), &json!(1), &json!(false)), "{p}");
     assert_eq!((&plan("&least=3").await["few"], plan("&all=true").await["changes"].as_array().unwrap().len()), (&json!(3), 4));
-    let ratings = || a.db.read(|c| Ok(c.prepare("SELECT item,rating FROM ratings WHERE person_id=1 AND kind='performer' ORDER BY item")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, i64)>>>()?)).unwrap();
+    let ratings = || a.db.read(|c| Ok(c.prepare("SELECT item,rating FROM ratings WHERE profile_id=11 AND kind='performer' ORDER BY item")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, i64)>>>()?)).unwrap();
     assert_eq!(ratings(), [(2, 33)]);
     let set = async |p: &Value| { let changes: Vec<Value> = p["changes"].as_array().unwrap().iter().map(|c| json!({"id": c["id"], "now": c["now"], "rating": c["rating"]})).collect(); one.ask("POST", "/me/ladder/ratings", Some(json!({"kind": "performer", "changes": changes}))).await.status };
     assert_eq!(set(&p).await, StatusCode::NO_CONTENT);
@@ -228,7 +228,7 @@ async fn the_ladder_gives_ratings_when_asked_and_takes_them_back() {
 async fn a_page_can_choose_from_everyone_who_fits() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path());
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO ratings VALUES(1,'performer',2,80),(2,'performer',3,80); INSERT INTO favorites(person_id,kind,item) VALUES(1,'performer',1),(1,'performer',2),(1,'studio',2)")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO ratings VALUES(11,'performer',2,80),(12,'performer',3,80); INSERT INTO favorites(profile_id,kind,item) VALUES(11,'performer',1),(11,'performer',2),(11,'studio',2)")?)).unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     let from = async |c: &Client<'_>, b: Value| { let r = c.ask("POST", "/me/pairs/from", Some(b)).await; assert_eq!(r.status, StatusCode::OK, "{}", r.json()); r.json() };
     let ids = |r: &Value| -> Vec<i64> { let mut l: Vec<i64> = r["all"].as_array().unwrap().iter().map(|x| x["id"].as_i64().unwrap()).collect(); l.sort(); l };
@@ -266,7 +266,7 @@ async fn a_record_says_how_each_meeting_went() {
     for (i, (l, r, says)) in [(1, 2, "left"), (2, 1, "right"), (3, 1, "left"), (1, 4, "tie"), (2, 3, "left"), (1, 11, "left")].into_iter().enumerate() {
         assert_eq!(one.ask("POST", "/me/picks", Some(json!({"request": format!("r{i}"), "kind": "performer", "left": l, "right": r, "says": says}))).await.status, StatusCode::OK);
     }
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO favorites(person_id,kind,item) VALUES(1,'performer',2); INSERT INTO picks(person_id,kind,left_id,right_id,says,scene_id,at,request) VALUES(2,'performer',1,11,'left',NULL,1,'c')")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO favorites(profile_id,kind,item) VALUES(11,'performer',2); INSERT INTO picks(profile_id,kind,left_id,right_id,says,scene_id,at,request) VALUES(12,'performer',1,11,'left',NULL,1,'c')")?)).unwrap();
     let of = |v: Value| v.as_array().unwrap().iter().map(|m| json!([m["id"], m["won"], m["lost"], m["same"]])).collect::<Value>();
     assert_eq!(of(one.ask("GET", "/me/ladder/record?kind=performer&id=1", None).await.json()), json!([[2, 2, 0, 0], [3, 0, 1, 0], [4, 0, 0, 1], [11, 1, 0, 0]]));
     // Who isn't seen is left out, and nobody can be asked about who can't be seen.
@@ -307,9 +307,9 @@ async fn who_wins_a_final_gets_a_trophy() {
 async fn ratings_follow_the_ladder_until_that_is_turned_off() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path());
-    a.db.write(|c| Ok(c.execute_batch("DELETE FROM ratings WHERE kind='tag'; INSERT INTO ratings VALUES(1,'tag',1,33),(2,'tag',1,44)")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM ratings WHERE kind='tag'; INSERT INTO ratings VALUES(11,'tag',1,33),(12,'tag',1,44)")?)).unwrap();
     let c = Client::signed_in(&a, "One").await;
-    let ratings = || a.db.read(|c| Ok(c.prepare("SELECT item,rating FROM ratings WHERE person_id=1 AND kind='tag' ORDER BY item")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<std::collections::BTreeMap<i64, i64>>>()?)).unwrap();
+    let ratings = || a.db.read(|c| Ok(c.prepare("SELECT item,rating FROM ratings WHERE profile_id=11 AND kind='tag' ORDER BY item")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<std::collections::BTreeMap<i64, i64>>>()?)).unwrap();
     // Lower numbers win. In a circle each meets three others, so all ten have a place with the last pick.
     let mut last = 0;
     let all: Vec<(i64, i64)> = (1..=10).flat_map(|i| [1, 2].map(|d| (i, (i + d - 1) % 10 + 1))).collect();
@@ -346,5 +346,5 @@ async fn ratings_follow_the_ladder_until_that_is_turned_off() {
     assert_eq!((ratings(), c.ask("GET", "/me/ladder?kind=studio", None).await.json()["follows"].clone()), (r.clone(), json!(true)));
     c.ask("DELETE", "/me/picks?kind=tag", None).await;
     assert_eq!(ratings(), r);
-    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT rating FROM ratings WHERE person_id=2 AND kind='tag' AND item=1", [], |r| r.get::<_, i64>(0))?)).unwrap(), 44);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT rating FROM ratings WHERE profile_id=12 AND kind='tag' AND item=1", [], |r| r.get::<_, i64>(0))?)).unwrap(), 44);
 }

@@ -61,8 +61,8 @@ async fn list(State(a): S, who: Who, Query(w): Query<Which>) -> R<Json<MyPicks>>
     if !(1..=500).contains(&limit) { return Err(Problem::field("limit", "From 1 to 500")); }
     blocking(move || {
         let mut all = a.db.read(|c| {
-            let all: Vec<MyPick> = c.prepare_cached("SELECT id,kind,left_id,right_id,says,scene_id,at,cup FROM picks WHERE person_id=?1 AND (?2 IS NULL OR kind=?2) ORDER BY id DESC")?
-                .query_map(params![who.id, w.kind.map(PickKind::word)], read)?.collect::<rusqlite::Result<_>>()?;
+            let all: Vec<MyPick> = c.prepare_cached("SELECT id,kind,left_id,right_id,says,scene_id,at,cup FROM picks WHERE profile_id=?1 AND (?2 IS NULL OR kind=?2) ORDER BY id DESC")?
+                .query_map(params![who.profile, w.kind.map(PickKind::word)], read)?.collect::<rusqlite::Result<_>>()?;
             Ok(seen(&a, c, &who.viewer, all))
         })?;
         let total = all.len();
@@ -107,8 +107,8 @@ async fn pick(State(a): S, who: Who, Json(b): Json<NewPick>) -> R<Json<PickKept>
                 let both: i64 = c.query_row(&format!("SELECT count(*) FROM scene_{k}s WHERE scene_id=?1 AND {k}_id IN (?2,?3)"), [s, b.left, b.right], |r| r.get(0))?;
                 if both < 2 { return Err(Problem::field("scene", "Both have to be in that scene").into()); }
             }
-            c.execute("INSERT OR IGNORE INTO picks(person_id,kind,left_id,right_id,says,scene_id,at,request,cup) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![who.id, b.kind.word(), b.left, b.right, b.says.word(), b.scene, now(), b.request, b.cup])?;
-            Ok(c.query_row("SELECT id FROM picks WHERE person_id=?1 AND request=?2", params![who.id, b.request], |r| r.get(0)).optional()?)
+            c.execute("INSERT OR IGNORE INTO picks(profile_id,kind,left_id,right_id,says,scene_id,at,request,cup) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![who.profile, b.kind.word(), b.left, b.right, b.says.word(), b.scene, now(), b.request, b.cup])?;
+            Ok(c.query_row("SELECT id FROM picks WHERE profile_id=?1 AND request=?2", params![who.profile, b.request], |r| r.get(0)).optional()?)
         })?;
         crate::ladder::follow(&a, &who, b.kind, &[]);
         Ok(Json(PickKept { id: found(id)? }))
@@ -118,7 +118,7 @@ async fn pick(State(a): S, who: Who, Json(b): Json<NewPick>) -> R<Json<PickKept>
 #[utoipa::path(delete, path = "/me/picks/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Gone")))]
 async fn take_back(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
     blocking(move || {
-        let was = a.db.write(|c| Ok(c.query_row("DELETE FROM picks WHERE id=?1 AND person_id=?2 RETURNING id,kind,left_id,right_id,says,scene_id,at,cup", [id, who.id], read).optional()?))?;
+        let was = a.db.write(|c| Ok(c.query_row("DELETE FROM picks WHERE id=?1 AND profile_id=?2 RETURNING id,kind,left_id,right_id,says,scene_id,at,cup", [id, who.profile], read).optional()?))?;
         let was = found(was)?;
         crate::ladder::follow(&a, &who, was.kind, &[was.left, was.right]);
         Ok(StatusCode::NO_CONTENT)
@@ -127,7 +127,7 @@ async fn take_back(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> 
 /// Take all my picks of a kind back, also those about something I can't see now
 #[utoipa::path(delete, path = "/me/picks", tag = "Me", params(OfKind), responses((status = 204, description = "None are left")))]
 async fn clear(State(a): S, who: Who, Query(k): Query<OfKind>) -> R<StatusCode> {
-    blocking(move || { a.db.write(|c| Ok(c.execute("DELETE FROM picks WHERE person_id=?1 AND kind=?2", params![who.id, k.kind.word()])?))?; Ok(StatusCode::NO_CONTENT) }).await
+    blocking(move || { a.db.write(|c| Ok(c.execute("DELETE FROM picks WHERE profile_id=?1 AND kind=?2", params![who.profile, k.kind.word()])?))?; Ok(StatusCode::NO_CONTENT) }).await
 }
 
 // When a tag or performer goes, alone or into another one ------------------------------------------------------
@@ -138,7 +138,7 @@ pub struct Was { id: i64, person: i64, left: i64, right: i64, says: String, scen
 /// What was picked about this one. Merged into another one the picks are about that one, and one between the two goes.
 /// Without one they go with it.
 pub fn goes(c: &Connection, kind: &str, id: i64, into: Option<i64>) -> Result<Vec<Was>> {
-    let all = c.prepare_cached(&format!("SELECT id,person_id,left_id,right_id,says,scene_id,at,request,cup FROM picks WHERE kind='{kind}' AND left_id=?1 UNION SELECT id,person_id,left_id,right_id,says,scene_id,at,request,cup FROM picks WHERE kind='{kind}' AND right_id=?1"))?
+    let all = c.prepare_cached(&format!("SELECT id,profile_id,left_id,right_id,says,scene_id,at,request,cup FROM picks WHERE kind='{kind}' AND left_id=?1 UNION SELECT id,profile_id,left_id,right_id,says,scene_id,at,request,cup FROM picks WHERE kind='{kind}' AND right_id=?1"))?
         .query_map([id], |r| Ok(Was { id: r.get(0)?, person: r.get(1)?, left: r.get(2)?, right: r.get(3)?, says: r.get(4)?, scene: r.get(5)?, at: r.get(6)?, request: r.get(7)?, cup: r.get(8)? }))?.collect::<rusqlite::Result<_>>()?;
     if let Some(t) = into {
         c.execute(&format!("DELETE FROM picks WHERE kind='{kind}' AND left_id IN (?1,?2) AND right_id IN (?1,?2)"), [id, t])?;
@@ -155,8 +155,8 @@ pub fn back(c: &Connection, kind: &str, id: i64, into: Option<i64>, all: &[Was])
             c.execute(&format!("UPDATE picks SET {0}_id=?1 WHERE id=?2 AND {0}_id=?3", if p.left == id { "left" } else { "right" }), [id, p.id, t])?;
             continue;
         }
-        c.execute(&format!("INSERT OR IGNORE INTO picks(id,person_id,kind,left_id,right_id,says,scene_id,at,request,cup) SELECT ?1,?2,'{kind}',?3,?4,?5,(SELECT id FROM scenes WHERE id=?6),?7,?8,?9
-            WHERE EXISTS(SELECT 1 FROM people WHERE id=?2) AND (SELECT count(*) FROM {kind}s WHERE id IN (?3,?4))=2"), params![p.id, p.person, p.left, p.right, p.says, p.scene, p.at, p.request, p.cup])?;
+        c.execute(&format!("INSERT OR IGNORE INTO picks(id,profile_id,kind,left_id,right_id,says,scene_id,at,request,cup) SELECT ?1,?2,'{kind}',?3,?4,?5,(SELECT id FROM scenes WHERE id=?6),?7,?8,?9
+            WHERE EXISTS(SELECT 1 FROM profiles WHERE id=?2) AND (SELECT count(*) FROM {kind}s WHERE id IN (?3,?4))=2"), params![p.id, p.person, p.left, p.right, p.says, p.scene, p.at, p.request, p.cup])?;
     }
     Ok(())
 }

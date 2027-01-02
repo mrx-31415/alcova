@@ -91,7 +91,7 @@ async fn setup() -> T {
     let a = App::open(&t.path().join("data"), Config::default(), false).unwrap();
     *a.setup.lock().unwrap() = None;
     a.sign_in.store(false, std::sync::atomic::Ordering::Relaxed);
-    a.db.write(|c| Ok(c.execute_batch("INSERT INTO people(id,name,role,can_edit,created_at) VALUES(1,'One','admin',1,0),(2,'Two','member',1,0);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE sqlite_sequence SET seq=10 WHERE name='profiles'; INSERT INTO people(id,name,role,can_edit,created_at) VALUES(1,'One','admin',1,0),(2,'Two','member',1,0);
         INSERT INTO api_keys(person_id,name,hash,scope,created_at) SELECT 2,'k',x'00','edit',0;
         INSERT INTO libraries(id,name,lookups,everyone) VALUES(1,'All',1,1),(2,'Private',0,0); INSERT INTO library_people VALUES(2,1); INSERT INTO roots VALUES(1,1,'/a'),(2,2,'/b'); INSERT INTO folders VALUES(1,1,'',NULL),(2,2,'',NULL);
         INSERT INTO tags(id,name,created_at,updated_at) VALUES(1,'Beach',0,0); INSERT INTO performers(id,name,created_at,updated_at) VALUES(1,'Ada Birch',0,0),(2,'Cleo',0,0),(3,'Secret Person',0,0);")?)).unwrap();
@@ -394,7 +394,7 @@ async fn the_rest_of_the_library_is_linked() {
     assert_eq!((&v[0]["unlinked"], &v[0]["linked"]), (&json!(4), &json!(null)));
     // Someone who can't see a scene doesn't hear of it, and a key that is gone ends it quietly.
     let mut all = crate::services::all(&t.a).unwrap();
-    lookup::link_state(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![2]), edits: false, within: None }, &mut all).unwrap();
+    lookup::link_state(&t.a, &crate::index::Viewer { profile: 12, libraries: Some(vec![2]), edits: false, within: None }, &mut all).unwrap();
     assert_eq!(all[0].unlinked, 0);
     t.ok("POST", "/services/link", json!({"endpoint": t.at})).await;
     t.ok("DELETE", &format!("/services?endpoint={}", t.at), json!(null)).await;
@@ -448,7 +448,7 @@ async fn icons_of_linked_sites_only_when_allowed() {
     for _ in 0..2 { let r = icon(&host).await; assert_eq!(r.status, StatusCode::OK); assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 32); }
     assert_eq!(t.told.lock().unwrap().pictures, 1, "asked once");
     assert_eq!(icon("nowhere.example").await.status, StatusCode::NOT_FOUND, "no scene links there");
-    let hidden = crate::icons::of(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![1]), edits: false, within: None }, "hidden.example").unwrap();
+    let hidden = crate::icons::of(&t.a, &crate::index::Viewer { profile: 12, libraries: Some(vec![1]), edits: false, within: None }, "hidden.example").unwrap();
     assert!(hidden.is_none(), "someone who can't see the scene");
     // A site without favicon.ico: the icon its front page names; and one that names none has none.
     let mut png = std::io::Cursor::new(vec![]);
@@ -692,7 +692,7 @@ async fn performers_are_listed_and_shown() {
     assert_eq!(t.ask("PATCH", "/performers/99", json!({"name": "X"})).await.0, StatusCode::NOT_FOUND);
     assert_eq!(t.ask("GET", "/performers/99", json!(null)).await.0, StatusCode::NOT_FOUND);
     // Someone who only sees one library only hears of the people in it.
-    let few = crate::index::Viewer { person: 2, libraries: Some(vec![2]), edits: false, within: None };
+    let few = crate::index::Viewer { profile: 12, libraries: Some(vec![2]), edits: false, within: None };
     let seen: Vec<i64> = t.a.db.read(|c| Ok(t.a.index.performers(c, &few, "").into_iter().map(|p| p.0).collect::<Vec<_>>())).unwrap();
     assert_eq!(seen, vec![3]);
 }

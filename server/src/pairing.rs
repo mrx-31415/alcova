@@ -132,6 +132,8 @@ async fn pairing(State(a): S, _: Who, Path(code): Path<String>) -> R<Json<Pairin
 async fn confirm(State(a): S, who: Who, Path(code): Path<String>) -> R<StatusCode> {
     // The device can do all this person can, so a key that can do less may not hand that out.
     if who.scope != Scope::Admin { return Err(Problem::forbidden("This key can't sign in a device")); }
+    // It opens in a profile without a limit.
+    who.must_be_main()?;
     a.pairings.confirm(&code, who.id).map(|()| StatusCode::NO_CONTENT).ok_or_else(Problem::not_found)
 }
 

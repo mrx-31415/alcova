@@ -106,7 +106,7 @@ class Shown {
   #before: View | null = null
   /** What decides which settings there are for me. */
   get rights(): Need[] {
-    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in], ['app', phoneApp]]
+    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in], ['app', phoneApp], ['manages', this.me?.manages]]
     return all.filter(([, yes]) => yes).map(([n]) => n)
   }
   /** What is typed in the bar while in Settings. */
@@ -277,7 +277,7 @@ class Shown {
   }
   // The next person using this tab must not inherit searches, tag names or saved choices.
   filterOwner() {
-    const owner = String(this.me?.id ?? '')
+    const owner = String(this.me?.profile ?? '')
     if (sessionStorage['alcova.filterOwner'] && sessionStorage['alcova.filterOwner'] !== owner) {
       this.#before = null; this.scenes = blank(); this.moments = blank(); this.changed()
       Object.assign(people, { q: '', sort: 'scenes', loved: false, who: null, f: {} }); keepPeople()

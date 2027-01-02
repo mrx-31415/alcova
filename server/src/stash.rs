@@ -263,8 +263,8 @@ fn rows() -> Vec<(String, String, String)> {
     add("performer_tags", "performer_id,tag_id", "SELECT performer_id,tag_id FROM s.performers_tags WHERE tag_id NOT IN gone ORDER BY 1,2".into());
     add("markers", "id,scene_id,seconds,end_seconds,title,tag_id,created_at", "SELECT id,scene_id,seconds,end_seconds,nullif(title,''),iif(primary_tag_id IN gone,NULL,primary_tag_id),unixepoch(created_at) FROM s.scene_markers".into());
     add("marker_tags", "marker_id,tag_id", "SELECT DISTINCT scene_marker_id,tag_id FROM s.scene_markers_tags WHERE tag_id NOT IN gone".into());
-    add("history", "person_id,scene_id,what,at", "SELECT 1,scene_id,'play',unixepoch(view_date) FROM s.scenes_view_dates UNION ALL SELECT 1,scene_id,'o',unixepoch(o_date) FROM s.scenes_o_dates".into());
-    add("progress", "person_id,scene_id,resume_at,watched,updated_at", "SELECT 1,id,coalesce(resume_time,0),coalesce(play_duration,0),unixepoch(updated_at) FROM s.scenes WHERE coalesce(resume_time,0)>0 OR coalesce(play_duration,0)>0".into());
+    add("history", "profile_id,scene_id,what,at", "SELECT 1,scene_id,'play',unixepoch(view_date) FROM s.scenes_view_dates UNION ALL SELECT 1,scene_id,'o',unixepoch(o_date) FROM s.scenes_o_dates".into());
+    add("progress", "profile_id,scene_id,resume_at,watched,updated_at", "SELECT 1,id,coalesce(resume_time,0),coalesce(play_duration,0),unixepoch(updated_at) FROM s.scenes WHERE coalesce(resume_time,0)>0 OR coalesce(play_duration,0)>0".into());
     for k in KINDS {
         let keep = if k == "tag" { " AND tag_id NOT IN gone" } else { "" };
         // Other names that only differ in capitals are the same name to us.
@@ -273,8 +273,8 @@ fn rows() -> Vec<(String, String, String)> {
         add("external_ids", "kind,item,service,id,updated_at", format!("SELECT '{k}',{k}_id,endpoint,stash_id,unixepoch(updated_at) FROM s.{k}_stash_ids WHERE 1{keep}"));
         add("custom_fields", "kind,item,field,value", format!("SELECT '{k}',{k}_id,field,value FROM s.{k}_custom_fields WHERE 1{keep}"));
         let table = format!("{k}s");
-        if k != "tag" { add("ratings", "person_id,kind,item,rating", format!("SELECT 1,'{k}',id,rating FROM s.{table} WHERE rating BETWEEN 1 AND 100")); }
-        if k != "scene" { add("favorites", "person_id,kind,item", format!("SELECT 1,'{k}',id FROM s.{table} WHERE favorite{}", if k == "tag" { " AND id NOT IN gone" } else { "" })); }
+        if k != "tag" { add("ratings", "profile_id,kind,item,rating", format!("SELECT 1,'{k}',id,rating FROM s.{table} WHERE rating BETWEEN 1 AND 100")); }
+        if k != "scene" { add("favorites", "profile_id,kind,item", format!("SELECT 1,'{k}',id FROM s.{table} WHERE favorite{}", if k == "tag" { " AND id NOT IN gone" } else { "" })); }
     }
     v
 }
@@ -314,7 +314,7 @@ fn saved_filters(c: &Connection) -> Result<Vec<String>> {
                     if c.query_row("SELECT 1 FROM main.saved_filters WHERE page=?1 AND name=?2", [page, &t], |_| Ok(())).optional()?.is_none() { break t; }
                     n += 1;
                 };
-                c.execute("INSERT INTO main.saved_filters(person_id,page,name,query) VALUES(1,?1,?2,?3)", params![page, free, query.to_string()])?;
+                c.execute("INSERT INTO main.saved_filters(profile_id,page,name,query) VALUES(1,?1,?2,?3)", params![page, free, query.to_string()])?;
             }
             Err(e) => left.push(format!("{name}: {e}")),
         }

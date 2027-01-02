@@ -613,10 +613,10 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
             (s.own_pictures, s.then, s.fresh) = (b.own_pictures, b.then, !has_scenes(&a)?);
             if b.then.is_some() { s.sync.on = b.then != Some(Then::Move); }
             if let Some(m) = b.every_minutes { s.sync.every_minutes = m; }
-            (s.folders, s.library, s.leave, s.owner, s.libraries) = (b.folders, library, b.leave, Some(who.id), who.viewer.libraries.clone());
+            (s.folders, s.library, s.leave, s.owner, s.libraries) = (b.folders, library, b.leave, Some(who.profile), who.viewer.libraries.clone());
             a.db.write(|c| db::set_setting(c, "stash", &s))?;
             crate::stash_pictures::changed(&a)?;
-            stash_copy::start(&a, &stash_copy::Job { who: who.id, libraries: who.viewer.libraries.clone() })?;
+            stash_copy::start(&a, &stash_copy::Job { who: who.profile, libraries: who.viewer.libraries.clone() })?;
         }
         Ok(Json(current(&a)?))
     }).await

@@ -127,7 +127,7 @@ async fn add(State(a): S, who: Who, Json(b): Json<Add>) -> R<(StatusCode, Json<H
         // Nobody learns a name by guessing numbers.
         let people: Vec<i64> = b.scenes.iter().flat_map(|s| s.people.values()).filter_map(|p| p.parse().ok()).collect();
         a.db.read(|c| found(people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some()).then_some(())).map_err(Into::into))?;
-        Ok((StatusCode::ACCEPTED, Json(HowMany { scenes: lookup::add(&a, who.id, b.scenes, b.first)? })))
+        Ok((StatusCode::ACCEPTED, Json(HowMany { scenes: lookup::add(&a, who.profile, b.scenes, b.first)? })))
     }).await
 }
 /// Takes these off the list of new scenes. The scenes stay as they are
@@ -319,7 +319,7 @@ async fn finding(State(a): S, who: Who) -> R<Json<FindState>> {
     who.must_edit()?;
     blocking(move || {
         let last = a.db.read(|c| {
-            let Some((run, at)): Option<(i64, i64)> = c.query_row("SELECT id,at FROM runs WHERE what='Find details' AND person_id=?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1", [who.viewer.person], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
+            let Some((run, at)): Option<(i64, i64)> = c.query_row("SELECT id,at FROM runs WHERE what='Find details' AND profile_id=?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1", [who.viewer.profile], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
             let scenes: Vec<i64> = c.prepare_cached("SELECT scene_id FROM run_scenes WHERE run_id=?1")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let filled: i64 = c.query_row("SELECT count(DISTINCT item) FROM changes WHERE run_id=?1 AND kind='scene'", [run], |r| r.get(0))?;
             Ok((!scenes.is_empty() && scenes.iter().all(|s| a.index.can_see(&who.viewer, *s))).then_some(LastFind { run, scenes: scenes.len() as i64, filled, at }))

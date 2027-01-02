@@ -46,7 +46,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(status)).routes(routes!(set_up)).routes(routes!(sign_in, sessions)).routes(routes!(sign_out)).merge(crate::pairing::routes())
         .routes(routes!(me, change_me)).routes(routes!(keys, make_key)).routes(routes!(remove_key))
         .routes(routes!(rate, unrate)).routes(routes!(favorite, unfavorite)).routes(routes!(watched)).routes(routes!(unfinished)).routes(routes!(history))
-        .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::moods::routes()).merge(crate::captions::routes())
+        .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::moods::routes()).merge(crate::profiles::routes()).merge(crate::captions::routes())
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(filter_lists)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
         .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::speed::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::stash_find::routes()).merge(crate::plugins::routes()).merge(crate::better::routes()).merge(crate::plugin_api::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::picks::routes()).merge(crate::pairs::routes()).merge(crate::ladder::routes()).merge(crate::screens::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::unreadable::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::doubles::routes()).merge(crate::performers::routes()).merge(crate::examples::routes())
@@ -129,6 +129,7 @@ async fn set_up(State(a): S, from: auth::From, h: HeaderMap, Json(b): Json<SetUp
         let cookie = a.db.write(|c| {
             let one: Option<i64> = c.query_row("SELECT id FROM people WHERE role='admin' ORDER BY id LIMIT 1", [], |r| r.get(0)).optional()?;
             let one = match one { Some(i) => i, None => { c.execute("INSERT INTO people(name,role,can_edit,created_at) VALUES(?1,'admin',1,?2)", params![name, db::now()])?; c.last_insert_rowid() } };
+            renamed(c, one, &name)?;
             c.execute("UPDATE people SET name=?2,password=?3 WHERE id=?1", params![one, name, hash])?;
             c.execute("DELETE FROM sessions WHERE person_id=?1", [one])?;
             if b.guided { crate::guide::begin(c)?; }
@@ -180,14 +181,15 @@ fn short(hash: &[u8]) -> String { hash.iter().take(8).map(|b| format!("{b:02x}")
 /// Where am I signed in?
 #[utoipa::path(get, path = "/sessions", tag = "Me", responses((status = 200, body = Vec<Session>)))]
 async fn sessions(State(a): S, who: Who) -> R<Json<Vec<Session>>> {
-    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT hash,device,created_at,used_at FROM sessions WHERE person_id=?1 AND expires_at>?2 ORDER BY used_at DESC")?
-        .query_map([who.id, db::now()], |r| { let h: Vec<u8> = r.get(0)?; Ok(Session { id: short(&h), device: r.get(1)?, signed_in_at: r.get(2)?, used_at: r.get(3)?, current: who.session.as_ref() == Some(&h) }) })?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
+    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT hash,device,created_at,used_at FROM sessions WHERE person_id=?1 AND expires_at>?2 AND (?3 OR hash IS ?4) ORDER BY used_at DESC")?
+        .query_map(params![who.id, db::now(), who.main, who.session], |r| { let h: Vec<u8> = r.get(0)?; Ok(Session { id: short(&h), device: r.get(1)?, signed_in_at: r.get(2)?, used_at: r.get(3)?, current: who.session.as_ref() == Some(&h) }) })?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
 }
 /// Sign out here or on another device
 #[utoipa::path(delete, path = "/sessions/{id}", tag = "Me", params(("id" = String, Path, description = "From the list, or `current`")), responses((status = 204, description = "Signed out")))]
 async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode> {
     blocking(move || {
         let list: Vec<Vec<u8>> = a.db.read(|c| Ok(c.prepare_cached("SELECT hash FROM sessions WHERE person_id=?1")?.query_map([who.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+        if id != "current" { who.must_be_main()?; }
         let h = found(list.into_iter().find(|h| if id == "current" { who.session.as_ref() == Some(h) } else { short(h) == id }))?;
         a.db.write(|c| Ok(c.execute("DELETE FROM sessions WHERE hash=?1", [&h])?))?;
         a.tickets.lock().unwrap().retain(|_, t| t.session.as_ref() != Some(&h));
@@ -195,10 +197,15 @@ async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode
     }).await
 }
 
+/// The profile a person began with has their name, and keeps having it until it gets its own.
+fn renamed(c: &rusqlite::Connection, person: i64, name: &str) -> rusqlite::Result<()> {
+    c.execute("UPDATE OR IGNORE profiles SET name=?2 WHERE person_id=?1 AND name=(SELECT name FROM people WHERE id=?1)", rusqlite::params![person, name]).map(|_| ())
+}
+
 // Me -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Interactive pages of plugins */ screens: Vec<crate::screens::MyScreen>, /** All plugins that are on */ plugins: Vec<crate::plugins::MyPlugin>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
+struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** The profile this device is in */ profile: i64, /** Whether the account and its profiles can be looked after here */ manages: bool, /** Whatever clients keep for this profile */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Interactive pages of plugins */ screens: Vec<crate::screens::MyScreen>, /** All plugins that are on */ plugins: Vec<crate::plugins::MyPlugin>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
 /// Who am I, and what may I do?
 #[utoipa::path(get, path = "/me", tag = "Me", responses((status = 200, body = Me)))]
 async fn me(State(a): S, who: Who) -> R<Json<Me>> {
@@ -206,7 +213,7 @@ async fn me(State(a): S, who: Who) -> R<Json<Me>> {
         let (made_by, screens, plugins) = crate::plugins::makers(&a)?;
         let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
         let setup = if who.admin { a.db.read(crate::guide::now)? } else { None };
-        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, plugins, timings: a.timings.on(), setup }))?))
+        a.db.read(|c| Ok(c.query_row("SELECT p.name,p.password IS NOT NULL,o.settings FROM profiles o JOIN people p ON p.id=o.person_id WHERE o.id=?1", [who.profile], |r| Ok(Me { id: who.id, profile: who.profile, manages: who.main, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, plugins, timings: a.timings.on(), setup }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]
@@ -223,6 +230,7 @@ struct ChangeMe {
 #[utoipa::path(patch, path = "/me", tag = "Me", request_body = ChangeMe, responses((status = 204, description = "Changed")))]
 async fn change_me(State(a): S, who: Who, Json(b): Json<ChangeMe>) -> R<StatusCode> {
     let name = b.name.as_deref().map(named).transpose()?;
+    if b.name.is_some() || b.password.is_some() { who.must_be_main()?; }
     if let Some(p) = &b.password { strong(p)?; }
     // A key is for a script; it shouldn't be able to take over the account.
     if b.password.is_some() && who.session.is_none() && a.sign_in.load(Relaxed) { return Err(Problem::forbidden("Sign in to change the password")); }
@@ -236,6 +244,7 @@ async fn change_me(State(a): S, who: Who, Json(b): Json<ChangeMe>) -> R<StatusCo
             if let Some(n) = &name {
                 let taken: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM people WHERE name=?1 AND id<>?2)", params![n, who.id], |r| r.get(0))?;
                 if taken { return Err(Problem::field("name", "Someone else has this name").into()); }
+                renamed(c, who.id, &n)?;
                 c.execute("UPDATE people SET name=?2 WHERE id=?1", params![who.id, n])?;
             }
             if let Some(h) = &hash {
@@ -243,8 +252,8 @@ async fn change_me(State(a): S, who: Who, Json(b): Json<ChangeMe>) -> R<StatusCo
                 c.execute("DELETE FROM sessions WHERE person_id=?1 AND hash IS NOT ?2", params![who.id, who.session])?;
             }
             if let Some(s) = &b.settings {
-                c.execute("UPDATE people SET settings=json_patch(settings,?2) WHERE id=?1", params![who.id, serde_json::to_string(s)?])?;
-                let size: i64 = c.query_row("SELECT length(settings) FROM people WHERE id=?1", [who.id], |r| r.get(0))?;
+                c.execute("UPDATE profiles SET settings=json_patch(settings,?2) WHERE id=?1", params![who.profile, serde_json::to_string(s)?])?;
+                let size: i64 = c.query_row("SELECT length(settings) FROM profiles WHERE id=?1", [who.profile], |r| r.get(0))?;
                 anyhow::ensure!(size < 100_000, "these are too many settings");
             }
             Ok(())
@@ -260,6 +269,7 @@ struct NewKey { id: i64, /** Shown only this once */ #[schema(example = "alc_…
 /// My API keys
 #[utoipa::path(get, path = "/me/keys", tag = "Me", responses((status = 200, body = Vec<Key>)))]
 async fn keys(State(a): S, who: Who) -> R<Json<Vec<Key>>> {
+    who.must_be_main()?;
     blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT id,name,scope,created_at,used_at,expires_at FROM api_keys WHERE person_id=?1 ORDER BY id")?
         .query_map([who.id], |r| Ok(Key { id: r.get(0)?, name: r.get(1)?, scope: match r.get::<_, String>(2)?.as_str() { "admin" => auth::Scope::Admin, "edit" => auth::Scope::Edit, _ => auth::Scope::Read }, created_at: r.get(3)?, used_at: r.get(4)?, expires_at: r.get(5)? }))?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
 }
@@ -271,6 +281,8 @@ struct MakeKey { name: String, /** `read` changes nothing, `edit` changes the li
 #[utoipa::path(post, path = "/me/keys", tag = "Me", request_body = MakeKey, responses((status = 201, body = NewKey)))]
 async fn make_key(State(a): S, who: Who, Json(b): Json<MakeKey>) -> R<(StatusCode, Json<NewKey>)> {
     let name = named(&b.name)?;
+    // A key is in no profile, so it would get around the limit of this one.
+    who.must_be_main()?;
     // Otherwise a limited key could make itself a better one.
     if b.scope > who.scope { return Err(Problem::forbidden("A key can't make one that may do more than itself")); }
     let key = format!("alc_{}", auth::secret());
@@ -285,7 +297,7 @@ async fn make_key(State(a): S, who: Who, Json(b): Json<MakeKey>) -> R<(StatusCod
 }
 /// Remove a key. Whatever uses it stops working
 #[utoipa::path(delete, path = "/me/keys/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
-async fn remove_key(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { gone(a, "DELETE FROM api_keys WHERE id=?1 AND person_id=?2", id, who.id).await }
+async fn remove_key(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { who.must_be_main()?; gone(a, "DELETE FROM api_keys WHERE id=?1 AND person_id=?2", id, who.id).await }
 async fn gone(a: Arc<App>, sql: &'static str, id: i64, person: i64) -> R<StatusCode> {
     blocking(move || { let n = a.db.write(|c| Ok(c.execute(sql, [id, person])?))?; found((n > 0).then_some(StatusCode::NO_CONTENT)) }).await
 }
@@ -305,9 +317,9 @@ async fn own(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, valu
 async fn own_and(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, value: Option<i64>, then: fn(&rusqlite::Connection, (i64, &str, i64, Option<i64>)) -> Result<()>) -> R<StatusCode> {
     blocking(move || {
         kind.seen(&a, &who, id)?;
-        a.db.write(|c| { let mut q = c.prepare_cached(sql)?; match value { Some(v) => q.execute(params![who.id, kind.word(), id, v])?, None => q.execute(params![who.id, kind.word(), id])? }; then(c, (who.id, kind.word(), id, value)) })?;
+        a.db.write(|c| { let mut q = c.prepare_cached(sql)?; match value { Some(v) => q.execute(params![who.profile, kind.word(), id, v])?, None => q.execute(params![who.profile, kind.word(), id])? }; then(c, (who.profile, kind.word(), id, value)) })?;
         // Scenes can be filtered by who in them is a favourite.
-        match kind { Kind::Scene => a.changed_mine(who.id, id)?, Kind::Performer => a.mine_moved(who.id), _ => {} }
+        match kind { Kind::Scene => a.changed_mine(who.profile, id)?, Kind::Performer => a.mine_moved(who.profile), _ => {} }
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
@@ -323,13 +335,13 @@ async fn rate(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>, Json(b
 }
 /// Take my rating away
 #[utoipa::path(delete, path = "/me/ratings/{kind}/{id}", tag = "Me", params(("kind" = Kind, Path), ("id" = i64, Path)), responses((status = 204, description = "No longer rated")))]
-async fn unrate(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own_and(a, who, kind, id, "DELETE FROM ratings WHERE person_id=?1 AND kind=?2 AND item=?3", None, crate::ladder::by_hand).await }
+async fn unrate(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own_and(a, who, kind, id, "DELETE FROM ratings WHERE profile_id=?1 AND kind=?2 AND item=?3", None, crate::ladder::by_hand).await }
 /// Make something a favourite
 #[utoipa::path(put, path = "/me/favorites/{kind}/{id}", tag = "Me", params(("kind" = Kind, Path), ("id" = i64, Path)), responses((status = 204, description = "A favourite now")))]
 async fn favorite(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own(a, who, kind, id, "INSERT INTO favorites VALUES(?1,?2,?3) ON CONFLICT DO NOTHING", None).await }
 /// No longer a favourite
 #[utoipa::path(delete, path = "/me/favorites/{kind}/{id}", tag = "Me", params(("kind" = Kind, Path), ("id" = i64, Path)), responses((status = 204, description = "No longer a favourite")))]
-async fn unfavorite(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own(a, who, kind, id, "DELETE FROM favorites WHERE person_id=?1 AND kind=?2 AND item=?3", None).await }
+async fn unfavorite(State(a): S, who: Who, Path((kind, id)): Path<(Kind, i64)>) -> R<StatusCode> { own(a, who, kind, id, "DELETE FROM favorites WHERE profile_id=?1 AND kind=?2 AND item=?3", None).await }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -347,21 +359,21 @@ async fn watched(State(a): S, who: Who, Json(b): Json<Watched>) -> R<Json<Counte
         let watched = b.watched.min(120.0);
         let mut plays = a.plays.lock().unwrap();
         plays.retain(|_, p| p.at.elapsed() < Duration::from_secs(6 * 3600));
-        let p = plays.entry((who.id, b.scene)).or_insert(crate::Play { watched: 0.0, counted: false, at: Instant::now() });
+        let p = plays.entry((who.profile, b.scene)).or_insert(crate::Play { watched: 0.0, counted: false, at: Instant::now() });
         if b.started { (p.watched, p.counted) = (0.0, false); }
         (p.watched, p.at) = (p.watched + watched, Instant::now());
         let counts = !p.counted && p.watched >= if length > 0.0 { (length / 10.0).min(60.0) } else { 60.0 };
         // Someone who saw the end starts from the beginning next time.
         let resume = if length > 0.0 && (b.position > length * 0.95 || b.position < 10.0) { 0.0 } else { b.position };
         a.db.write(|c| {
-            c.prepare_cached("INSERT INTO progress VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET resume_at=excluded.resume_at,watched=watched+excluded.watched,updated_at=excluded.updated_at")?.execute(params![who.id, b.scene, resume, watched, db::now()])?;
-            if counts { c.prepare_cached("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',?3)")?.execute([who.id, b.scene, db::now()])?; }
+            c.prepare_cached("INSERT INTO progress VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET resume_at=excluded.resume_at,watched=watched+excluded.watched,updated_at=excluded.updated_at")?.execute(params![who.profile, b.scene, resume, watched, db::now()])?;
+            if counts { c.prepare_cached("INSERT INTO history(profile_id,scene_id,what,at) VALUES(?1,?2,'play',?3)")?.execute([who.profile, b.scene, db::now()])?; }
             Ok(())
         })?;
         p.counted |= counts;
         let counted = p.counted;
         drop(plays);
-        a.changed_mine(who.id, b.scene)?;
+        a.changed_mine(who.profile, b.scene)?;
         Ok(Json(Counted { counted }))
     }).await
 }
@@ -373,7 +385,7 @@ fn twenty() -> usize { 20 }
 #[utoipa::path(get, path = "/me/continue", tag = "Me", params(Some20), responses((status = 200, body = Vec<Card>)))]
 async fn unfinished(State(a): S, who: Who, Query(p): Query<Some20>) -> R<Json<Vec<Card>>> {
     blocking(move || a.db.read(|c| {
-        let ids: Vec<i64> = c.prepare_cached("SELECT scene_id FROM progress WHERE person_id=?1 AND resume_at>0 ORDER BY updated_at DESC")?.query_map([who.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let ids: Vec<i64> = c.prepare_cached("SELECT scene_id FROM progress WHERE profile_id=?1 AND resume_at>0 ORDER BY updated_at DESC")?.query_map([who.profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let ids: Vec<i64> = ids.into_iter().filter(|i| a.index.can_see(&who.viewer, *i)).take(p.limit.min(100)).collect();
         cards(&a, c, &who, &ids)
     })).await.map(Json)
@@ -384,7 +396,7 @@ struct Seen { at: i64, scene: Card }
 #[utoipa::path(get, path = "/me/history", tag = "Me", params(Some20), responses((status = 200, body = Vec<Seen>)))]
 async fn history(State(a): S, who: Who, Query(p): Query<Some20>) -> R<Json<Vec<Seen>>> {
     blocking(move || a.db.read(|c| {
-        let all: Vec<(i64, i64)> = c.prepare_cached("SELECT scene_id,at FROM history WHERE person_id=?1 AND what='play' ORDER BY at DESC,id DESC")?.query_map([who.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let all: Vec<(i64, i64)> = c.prepare_cached("SELECT scene_id,at FROM history WHERE profile_id=?1 AND what='play' ORDER BY at DESC,id DESC")?.query_map([who.profile], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let all: Vec<(i64, i64)> = all.into_iter().filter(|x| a.index.can_see(&who.viewer, x.0)).take(p.limit.min(100)).collect();
         let mut ids: Vec<i64> = all.iter().map(|x| x.0).collect();
         ids.sort(); ids.dedup();
@@ -413,8 +425,8 @@ fn saved_filter(r: &rusqlite::Row<'_>) -> rusqlite::Result<SavedFilter> {
 /// My saved filters
 #[utoipa::path(get, path = "/me/filters", tag = "Me", responses((status = 200, body = Vec<SavedFilter>)))]
 async fn filters(State(a): S, who: Who) -> R<Json<Vec<SavedFilter>>> {
-    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT id,page,name,query,editor FROM saved_filters WHERE person_id=?1 ORDER BY page,name COLLATE NOCASE")?
-        .query_map([who.id], saved_filter)?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
+    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT id,page,name,query,editor FROM saved_filters WHERE profile_id=?1 ORDER BY page,name COLLATE NOCASE")?
+        .query_map([who.profile], saved_filter)?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
 }
 /// Save a filter. One with the same name on the same page is replaced
 #[utoipa::path(post, path = "/me/filters", tag = "Me", request_body = SaveFilter, responses((status = 201, body = SavedFilter)))]
@@ -439,24 +451,24 @@ async fn save_filter(State(a): S, who: Who, Json(b): Json<SaveFilter>) -> R<(Sta
             let query = b.query.as_ref().map(Value::to_string);
             let editor = b.editor.as_ref().map(Value::to_string);
             if b.id.is_some() || b.create_only {
-                let taken = c.prepare_cached("SELECT 1 FROM saved_filters WHERE person_id=?1 AND page=?2 AND name=?3 COLLATE NOCASE AND id IS NOT ?4")?
-                    .exists(params![who.id, b.page, name, b.id])?;
+                let taken = c.prepare_cached("SELECT 1 FROM saved_filters WHERE profile_id=?1 AND page=?2 AND name=?3 COLLATE NOCASE AND id IS NOT ?4")?
+                    .exists(params![who.profile, b.page, name, b.id])?;
                 if taken { return Err(Problem::field("name", "You already have a filter with this name").into()); }
             }
             if let Some(id) = b.id {
                 return Ok(c.query_row("UPDATE saved_filters SET name=?4,query=coalesce(?5,query),editor=CASE WHEN ?5 IS NULL THEN editor ELSE ?6 END
-                    WHERE person_id=?1 AND page=?2 AND id=?3 RETURNING id,page,name,query,editor",
-                    params![who.id, b.page, id, name, query, editor], saved_filter).optional()?.ok_or_else(Problem::not_found)?);
+                    WHERE profile_id=?1 AND page=?2 AND id=?3 RETURNING id,page,name,query,editor",
+                    params![who.profile, b.page, id, name, query, editor], saved_filter).optional()?.ok_or_else(Problem::not_found)?);
             }
-            Ok(c.query_row("INSERT INTO saved_filters(person_id,page,name,query,editor) VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET query=excluded.query,editor=excluded.editor RETURNING id,page,name,query,editor",
-                params![who.id, b.page, name, query, editor], saved_filter)?)
+            Ok(c.query_row("INSERT INTO saved_filters(profile_id,page,name,query,editor) VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET query=excluded.query,editor=excluded.editor RETURNING id,page,name,query,editor",
+                params![who.profile, b.page, name, query, editor], saved_filter)?)
         })?;
         Ok((StatusCode::CREATED, Json(saved)))
     }).await
 }
 /// Remove a saved filter
 #[utoipa::path(delete, path = "/me/filters/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
-async fn remove_filter(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { gone(a, "DELETE FROM saved_filters WHERE id=?1 AND person_id=?2", id, who.id).await }
+async fn remove_filter(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { gone(a, "DELETE FROM saved_filters WHERE id=?1 AND profile_id=?2", id, who.profile).await }
 
 // Scenes ---------------------------------------------------------------------------------------
 

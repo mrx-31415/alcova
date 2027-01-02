@@ -16,7 +16,7 @@
   /** Pages that look after the library: what a mood leaves out must not look unused there. */
   const whole = $derived(['health', 'new', 'changes'].includes(app.page) || (app.page === 'tags' && app.path[1] === 'tidy')), totals = $derived(app.page === 'page')
 </script>
-{#if panel}<div class="strip moodbar" role="region" aria-label="Changing a mood"><div><b class="word">{panel.draft.name.trim() || 'New mood'}</b><p role="status">{#if !filter}Choose what it shows with the filters{:else if count != null}Leaves {num(count)} {count === 1 ? 'scene' : 'scenes'}{/if}</p></div><span><button class="do" onclick={() => moods.close(false)}>Cancel</button><button class="do main" disabled={!filter} onclick={() => moods.close(true)}>Use this filter</button></span></div>
+{#if panel}<div class="strip moodbar" role="region" aria-label={panel.draft.profile ? 'Changing a profile' : 'Changing a mood'}><div><b class="word">{panel.draft.name.trim() || (panel.draft.profile ? 'New profile' : 'New mood')}</b><p role="status">{#if !filter}Choose what it shows with the filters{:else if count != null}Leaves {num(count)} {count === 1 ? 'scene' : 'scenes'}{/if}</p></div><span><button class="do" onclick={() => moods.close(false)}>Cancel</button><button class="do main" disabled={!filter} onclick={() => moods.close(true)}>Use this filter</button></span></div>
 {:else if moods.now && (whole || totals)}<p class="mock moodnote">{whole ? 'This page shows the whole library, whatever mood is on.' : 'Totals on this page can count the whole library, whatever mood is on.'}</p>{/if}
 
 <style>

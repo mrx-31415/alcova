@@ -273,7 +273,7 @@ async fn change(State(a): S, who: Who, Path((kind, id)): Path<(Has, i64)>, Json(
     blocking(move || {
         found(a.db.read(|c| Ok(kind.seen(&a, c, &who, id)))?.then_some(()))?;
         let run = a.db.write(|c| {
-            let run = new_run(c, Some(who.id), "Custom fields")?;
+            let run = new_run(c, Some(who.profile), "Custom fields")?;
             let you = format!("person {}", who.id);
             let r = Run { c, id: run, from: &you };
             for (f, v) in set {

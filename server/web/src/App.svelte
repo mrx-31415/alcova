@@ -70,7 +70,7 @@
   app.enter()
   // Someone else on this tab has other moods.
   let whose: number | null = null
-  $effect(() => { const id = app.me?.id ?? null; untrack(() => { if (id === whose) return; if (whose != null) moods.clear(); whose = id; void moods.load() }) })
+  $effect(() => { const id = app.me?.profile ?? null; untrack(() => { if (id === whose) return; if (whose != null) moods.clear(); whose = id; void moods.load() }) })
   history.scrollRestoration = 'manual'
   $effect(() => { root.dataset.page = app.page === 'tags' && app.path[1] ? 'tidy' : app.page; root.classList.toggle('open', app.panel && (app.page === 'scenes' || app.page === 'moments' || listed !== 'scenes')) })
   // What a phone draws around the page, such as the bar with the time, gets the page's colour.

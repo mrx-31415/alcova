@@ -69,7 +69,7 @@ async fn a_sync_brings_what_changed_in_stash_asks_about_what_changed_on_both_sid
         UPDATE scenes SET rating=80 WHERE id=1; UPDATE scenes SET title='From Stash' WHERE id=2; INSERT INTO scenes_view_dates VALUES(1,'2025-02-01T10:00:00Z');");
     let r = one.ask("PATCH", &format!("/scenes/{scene2}"), Some(json!({"title": "From Alcova"}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-    a.db.write(|c| Ok(c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(1,?1,'play',1750000000)", [scene1.as_i64()])?)).unwrap();
+    a.db.write(|c| Ok(c.execute("INSERT INTO history(profile_id,scene_id,what,at) VALUES(11,?1,'play',1750000000)", [scene1.as_i64()])?)).unwrap();
     let plays = |a: &App| value(a, &format!("SELECT count(*) FROM history WHERE scene_id={scene1}"));
     let plays_before = plays(&a).as_i64().unwrap();
 
@@ -84,7 +84,7 @@ async fn a_sync_brings_what_changed_in_stash_asks_about_what_changed_on_both_sid
     assert_eq!(value(&a, &format!("SELECT name FROM tags WHERE id={tag}")), "Kept");
     assert_eq!(value(&a, "SELECT count(*) FROM tags WHERE name IN ('Keep','Kept')"), 1);
     assert_eq!(value(&a, "SELECT count(*) FROM scenes WHERE title='Four'"), 1);
-    assert_eq!(value(&a, &format!("SELECT rating FROM ratings WHERE person_id=1 AND kind='scene' AND item={scene1}")), 80);
+    assert_eq!(value(&a, &format!("SELECT rating FROM ratings WHERE profile_id=11 AND kind='scene' AND item={scene1}")), 80);
     // Deleted in Stash: marked, and still here.
     assert_eq!(value(&a, &format!("SELECT count(*) FROM performers WHERE id={performer}")), 1);
     let gone = one.ask("GET", "/stash/gone", None).await.json();
@@ -116,7 +116,7 @@ async fn a_sync_brings_what_changed_in_stash_asks_about_what_changed_on_both_sid
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     assert_eq!(value(&a, &format!("SELECT name FROM tags WHERE id={tag}")), "Keep");
     assert_eq!(value(&a, "SELECT count(*) FROM scenes WHERE title='Four'"), 0);
-    assert_eq!(value(&a, &format!("SELECT rating FROM ratings WHERE person_id=1 AND kind='scene' AND item={scene1}")), 60);
+    assert_eq!(value(&a, &format!("SELECT rating FROM ratings WHERE profile_id=11 AND kind='scene' AND item={scene1}")), 60);
     assert_eq!(one.ask("GET", "/stash/gone", None).await.json(), json!([]));
     assert_eq!(plays(&a), plays_before);
 

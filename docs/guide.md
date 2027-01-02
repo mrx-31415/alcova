@@ -7,7 +7,7 @@ On a phone the pages are at the bottom of the screen, and the rest is behind **M
 You can also type what you're after in **Search everything**, also the name of a setting.
 
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
-- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [choose a mood](#choose-a-mood), [play](#play)
+- For everyone: [put it on a Home Screen](#put-it-on-a-home-screen), [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [choose a mood](#choose-a-mood), [use profiles](#use-profiles), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [make one of a performer who is there twice](#make-one-of-a-performer-who-is-there-twice), [undo a change](#undo-a-change)
 - For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
@@ -98,6 +98,26 @@ filter on **Scenes** and press **Save as mood**.
 tagged can still show. **Only** is the safer choice there.
 
 You should see the name of the mood in the bar. Pages that look after the library, such as Duplicates, always show all of it.
+
+## Use profiles
+
+A profile is another way into your Alcova, with its own history, ratings, moods and look. It can be limited, for when you watch
+with someone else.
+
+1. Open **Settings**, then **Profiles**, and press **Make a profile**.
+2. Give it a name. Under **Only** and **Never**, choose what is in it, as for a mood. Leave both empty for everything.
+3. Keep **Start with your taste** on to bring your ratings, favourites and picks along.
+4. Press **Save**, and then **Switch** next to it. The device stays in that profile until you switch again in the same place.
+
+What is outside the limit is not there at all: not in lists, not in search and not by its address. Nothing on the screen says
+that something is left out, but everyone can see the names of your profiles in the list. There is no code to switch back yet.
+
+You should see the number of scenes change. Pages that look after the library, and your password and keys, are only in a profile
+without a limit that may make changes.
+
+On a TV, open **Settings** and press **Switch profile**. It shows once there are two.
+
+**Undo:** switch to your own profile, press **Remove** next to the other one, and confirm. Its history and ratings go with it.
 
 ## Play
 

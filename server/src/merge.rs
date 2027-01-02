@@ -100,14 +100,14 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     // Every play counts, and someone goes on where they stopped last.
     let before = rows(c, "SELECT * FROM progress WHERE scene_id=?1", into)?;
     for p in of(&g, "progress") {
-        let person = int(&p, "person_id");
-        match before.iter().find(|b| int(b, "person_id") == person) {
+        let person = int(&p, "profile_id");
+        match before.iter().find(|b| int(b, "profile_id") == person) {
             None => { let mut row = p.clone(); row.insert("scene_id".into(), json!(into)); if insert(c, "progress", &row)? { g.got.push(("progress".into(), row)); } }
             Some(b) => {
                 let mut now = b.clone();
                 now.insert("watched".into(), json!(real(b, "watched") + real(&p, "watched")));
                 if int(&p, "updated_at") > int(b, "updated_at") { for k in ["resume_at", "updated_at"] { now.insert(k.into(), p[k].clone()); } }
-                c.execute("UPDATE progress SET watched=?3,resume_at=?4,updated_at=?5 WHERE person_id=?1 AND scene_id=?2", params![person, into, real(&now, "watched"), real(&now, "resume_at"), int(&now, "updated_at")])?;
+                c.execute("UPDATE progress SET watched=?3,resume_at=?4,updated_at=?5 WHERE profile_id=?1 AND scene_id=?2", params![person, into, real(&now, "watched"), real(&now, "resume_at"), int(&now, "updated_at")])?;
                 g.progress.push((b.clone(), now));
             }
         }
@@ -148,12 +148,12 @@ pub(crate) fn give_back(c: &Connection, kind: &str, into: i64, got: &[(String, R
     for (t, row) in got {
         // What someone changed since is theirs.
         match t.as_str() {
-            "ratings" => { c.execute(&format!("DELETE FROM ratings WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
-            "favorites" => { c.execute(&format!("DELETE FROM favorites WHERE person_id=?1 AND kind='{kind}' AND item=?2"), params![int(row, "person_id"), into])?; }
+            "ratings" => { c.execute(&format!("DELETE FROM ratings WHERE profile_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "profile_id"), into, int(row, "rating")])?; }
+            "favorites" => { c.execute(&format!("DELETE FROM favorites WHERE profile_id=?1 AND kind='{kind}' AND item=?2"), params![int(row, "profile_id"), into])?; }
             t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='{kind}' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
-            "picks_rated" => { c.execute(&format!("DELETE FROM picks_rated WHERE person_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "person_id"), into, int(row, "rating")])?; }
+            "picks_rated" => { c.execute(&format!("DELETE FROM picks_rated WHERE profile_id=?1 AND kind='{kind}' AND item=?2 AND rating=?3"), params![int(row, "profile_id"), into, int(row, "rating")])?; }
             "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
-            "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
+            "progress" => { c.execute("DELETE FROM progress WHERE profile_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "profile_id"), into, int(row, "updated_at")])?; }
             _ => {}
         }
     }
@@ -195,9 +195,9 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
     for s in &g.sent { c.execute("DELETE FROM stash_sends WHERE id=?1", [s])?; }
     give_back(c, "scene", into, &g.got)?;
     for (b, n) in &g.progress {
-        let (person, more) = (int(b, "person_id"), real(n, "watched") - real(b, "watched"));
-        c.execute("UPDATE progress SET watched=max(0,watched-?3) WHERE person_id=?1 AND scene_id=?2", params![person, into, more])?;
-        c.execute("UPDATE progress SET resume_at=?3,updated_at=?4 WHERE person_id=?1 AND scene_id=?2 AND updated_at=?5", params![person, into, real(b, "resume_at"), int(b, "updated_at"), int(n, "updated_at")])?;
+        let (person, more) = (int(b, "profile_id"), real(n, "watched") - real(b, "watched"));
+        c.execute("UPDATE progress SET watched=max(0,watched-?3) WHERE profile_id=?1 AND scene_id=?2", params![person, into, more])?;
+        c.execute("UPDATE progress SET resume_at=?3,updated_at=?4 WHERE profile_id=?1 AND scene_id=?2 AND updated_at=?5", params![person, into, real(b, "resume_at"), int(b, "updated_at"), int(n, "updated_at")])?;
     }
     // It plays what it played, if that is still one of its files.
     if g.plays.is_some() { c.execute("UPDATE scenes SET file_id=?2 WHERE id=?1 AND file_id IS ?3 AND EXISTS(SELECT 1 FROM scene_files WHERE scene_id=?1 AND file_id=?2)", params![into, g.played, g.plays])?; }
@@ -232,7 +232,7 @@ async fn merge(State(a): S, who: Who, Json(b): Json<MergeScenes>) -> R<Json<Scen
         if files.iter().any(|f| f.2 != files[0].2 && !crate::duplicates::as_long(f.2, files[0].2) && (f.3.is_none() || f.3 != files[0].3)) { return Err(Problem::field("scenes", "They aren't equally long, so their moments wouldn't fit").into()); }
         if b.play.is_some_and(|p| !files.iter().any(|f| f.0 == p)) { return Err(Problem::field("play", "That isn't a file of these scenes").into()); }
         let run = a.db.write(|c| {
-            let r = Run { c, id: lookup::new_run(c, Some(who.id), WHAT)?, from: "you" };
+            let r = Run { c, id: lookup::new_run(c, Some(who.profile), WHAT)?, from: "you" };
             for s in &b.scenes { take(&r, *s, b.into)?; }
             if let Some(p) = b.play {
                 c.execute("UPDATE scenes SET file_id=?2,updated_at=?3 WHERE id=?1", params![b.into, p, db::now()])?;

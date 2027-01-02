@@ -21,6 +21,7 @@
   import SignInDevice from './SignInDevice.svelte'
   import ThemeEditor from './ThemeEditor.svelte'
   import Plugins from './Plugins.svelte'
+  import Profiles from './Profiles.svelte'
   import Tabs from './Tabs.svelte'
   import { allowed, findSettings, PARTS } from './lib/settings'
   import { phoneApp } from './lib/phone-app'
@@ -82,7 +83,7 @@
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
   $effect(() => { note = wrong = ''; made = null; if (here === 'account' || here === 'api') read() })
-  async function read() { try { if (here === 'account') sessions = await api.get('/sessions'); else keys = await api.get('/me/keys') } catch (e) { wrong = (e as Error).message } }
+  async function read() { try { if (here === 'account') sessions = await api.get('/sessions'); else if (app.me?.manages) keys = await api.get('/me/keys') } catch (e) { wrong = (e as Error).message } }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; try { await f(); note = done } catch (e) { wrong = (e as Error).message } }
   const leave = () => save(async () => { await api.delete('/sessions/current'); location.hash = '#/scenes'; await app.enter() })
 
@@ -128,19 +129,20 @@
       <div class="sets"><div class="set1 tall" id="s-genders"><div><h3>Show performers who are</h3><p>For the list of performers. Those whose gender isn't known are always shown.</p></div>
       <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!hidden().includes(g)} onchange={e => hide(g, !e.currentTarget.checked)} />{t}</label>{/each}</div></div>
         {#if lister}<div class="set1" id="s-lists"><div><h3>Lists for you</h3><p>{lister.name} makes them from what you watched, rated and marked as a favourite. You turn them on and off on their page.</p></div><a class="do" href="#/for-you" style="display:grid;place-items:center">Open</a></div>{/if}</div>
+    {:else if here === 'profiles'}<Profiles />
     {:else if here === 'account'}<h2>Account</h2><p class="scope">On all your devices</p>
-      <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall" id="s-name"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
+      {#if app.me?.manages}<form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall" id="s-name"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { password: fresh, old_password: old || null }); old = fresh = ''; if (app.me) app.me.has_password = true }, 'Password saved. Your other devices have to sign in again') }}><div class="set1 tall" id="s-password"><div><h3>{app.me?.has_password ? 'Change password' : 'Choose a password'}</h3></div>
         {#if app.me?.has_password}<label class="fld"><input type="password" placeholder="Old password" aria-label="Old password" autocomplete="current-password" bind:value={old} required /></label>{/if}
         <label class="fld"><input type="password" placeholder="New password" aria-label="New password" autocomplete="new-password" bind:value={fresh} required minlength="8" /></label><button class="do add">Save password</button></div></form>
-      <br /><div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div><SignInDevice done={read} /></div>
+      <br />{/if}<div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div>{#if app.me?.manages}<SignInDevice done={read} />{/if}</div>
       {#if app.status?.sign_in}<br /><button class="do danger" id="s-sign-out" onclick={leave}>Sign out</button>{/if}
     {:else if here === 'help'}<h2>Help</h2>
       <div class="sets"><div class="set1" id="s-tour"><div><h3>Quick tour</h3><p>Shows where things are, in less than a minute.</p></div><button class="do" onclick={() => startLook()}>Start the tour</button></div></div>
       <br /><div class="sets"><div class="set1 tall" id="s-pages"><div><h3>How pages work</h3><p>Each opens the page it is about and points things out there.</p></div><div class="lines">{#each Object.entries(GUIDES).filter(([, g]) => (!g.edits || app.me?.can_edit) && (!g.runs || app.me?.administrator)) as [k, g] (k)}<div><span><b>{g.name}</b><small>{g.about}</small></span><button class="do" style:flex="none" aria-label="Show me: {g.name}" onclick={() => readHelp(k as Help)}>Show me</button></div>{/each}</div></div></div>
       <br /><div class="sets"><div class="set1" id="s-guide"><div><h3>The guide</h3><p>How to do things in Alcova, step by step.</p></div><a class="do" href="https://github.com/mrx-31415/alcova/blob/main/docs/guide.md" target="_blank" rel="noreferrer noopener">Read it</a></div>
       <div class="set1" id="s-report"><div><h3>Report a problem or ask for something</h3><p>On GitHub, where anyone can read it, so leave out names and pictures from your library. This is Alcova {app.status?.version}.</p></div><a class="do" href="https://github.com/mrx-31415/alcova/issues" target="_blank" rel="noreferrer noopener">Open GitHub</a></div></div>
-    {:else if here === 'api'}<h2>API</h2><p class="scope">On all your devices</p>
+    {:else if here === 'api' && app.me?.manages}<h2>API</h2><p class="scope">On all your devices</p>
       {#if made}<div class="newkey"><b>Copy this key now. It isn't shown again.</b><code>{made.key}</code></div>{/if}
       <div class="sets"><div class="set1 tall" id="s-keys"><div><h3>API keys</h3><p>For scripts and other apps.</p></div><div class="lines">{#each keys as k (k.id)}<div><span><b>{k.name}</b><small>{{ read: 'Can look, not change', edit: 'Can change the library', admin: 'Can do everything you can' }[k.scope]} · {k.used_at ? 'used ' + ago(k.used_at) : 'never used'}</small></span><button class="do" onclick={() => save(async () => { await api.delete('/me/keys/' + k.id); await read() })}>Remove</button></div>{:else}<p>No keys yet.</p>{/each}</div>
         <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = await api.post('/me/keys', { name: keyName, scope }); keyName = ''; await read() }) }}><input aria-label="Name of the key" placeholder="What is it for?" bind:value={keyName} required maxlength="60" /><select aria-label="What it may do" bind:value={scope}><option value="read">Can look</option><option value="edit">Can change the library</option><option value="admin">Can do everything</option></select><button class="do">Make key</button></form></div></div><br />

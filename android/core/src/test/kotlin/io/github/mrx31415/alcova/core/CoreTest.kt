@@ -338,7 +338,7 @@ class CoreTest {
     @Test fun `this device keeps its mood without signing in, and tells it only to its server`() = runBlocking {
         val (ours, other) = MockWebServer().apply { start() } to MockWebServer().apply { start() }
         var kept: String? = null
-        fun api() = Api(ours.url("/"), null, cookies = MoodCookie(ours.url("/"), { kept }, { kept = it }))
+        fun api() = Api(ours.url("/"), null, cookies = DeviceCookies(ours.url("/"), { kept }, { kept = it }))
         ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_mood=7.1900000000; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600").addHeader("set-cookie", "other=1; Path=/").build())
         ours.enqueue(answer("""{"current":7,"until":1900000000,"moods":[{"id":7,"name":"Slow","icon":"wave","scenes":3,"filter":{}},{"id":8,"name":"Gone"}]}"""))
         other.enqueue(answer("x"))
@@ -350,6 +350,13 @@ class CoreTest {
         api().http.newCall(Request.Builder().url(other.url("/")).build()).execute().close(); assertNull(other.takeRequest().headers["cookie"])
         ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_mood=; HttpOnly; Path=/; Max-Age=0").build())
         api().mood(null); assertEquals("{}", ours.takeRequest().body!!.utf8()); assertNull(kept)
+        // A profile is kept next to the mood, and switching ends the mood.
+        ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_mood=7.1900000000; HttpOnly; Path=/; Max-Age=3600").build())
+        ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_profile=3; HttpOnly; Path=/; Max-Age=3600").build())
+        api().mood(7); ours.takeRequest(); api().profile(3); val put = ours.takeRequest(); assertEquals("/api/v1/me/profile", put.url.encodedPath); assertEquals("""{"id":3}""", put.body!!.utf8())
+        ours.enqueue(MockResponse.Builder().code(200).body("""{"current":3,"manages":false,"profiles":[{"id":1,"name":"Robin","icon":null,"limit":null,"edits":null},{"id":3,"name":"Den","icon":"sofa"}]}""").addHeader("set-cookie", "alcova_mood=; HttpOnly; Path=/; Max-Age=0").build())
+        val p: Profiles = api().get("/me/profiles"); assertEquals("Den", p.now?.name)
+        assertEquals("alcova_mood=7.1900000000; alcova_profile=3", ours.takeRequest().headers["cookie"]); assertTrue(kept!!.startsWith("alcova_profile=3")); assertEquals(1, kept!!.lines().size)
         ours.close(); other.close()
     }
 }

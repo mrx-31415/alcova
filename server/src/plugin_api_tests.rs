@@ -79,7 +79,7 @@ async fn answers_are_checked_and_a_program_that_fails_harms_nobody() {
     let (x, y) = (said(&one, json!({"do": "who"})).await.1, said(&two, json!({"do": "who"})).await.1);
     assert!(x != y && x == said(&one, json!({"do": "who"})).await.1 && x.as_str().unwrap().starts_with("p-"));
     // Someone new who gets the number of someone who is gone isn't taken for them.
-    a.db.write(|c| Ok(c.execute("UPDATE people SET created_at=created_at+9 WHERE name='Two'", [])?)).unwrap();
+    a.db.write(|c| Ok(c.execute("UPDATE profiles SET created_at=created_at+9 WHERE name='Two'", [])?)).unwrap();
     assert_ne!(said(&two, json!({"do": "who"})).await.1, y);
     // What goes in.
     for bad in [json!({}), json!({"do": 5}), json!({"do": "who", "else": 1}), json!({"do": "who", "list": ["a"]}), json!({"do": "who", "list": [1.5]})] { assert_eq!(said(&one, bad.clone()).await, (400, json!("invalid")), "{bad}"); }

@@ -169,8 +169,8 @@ fn category(c: &Connection, name: &str) -> Result<i64> {
 /// Starts a run of tag changes as this person, and ends it: a run that changed nothing is not kept.
 fn run_of(a: &App, who: &Who, what: &str, f: impl FnOnce(&Run) -> Result<()>) -> Result<Option<i64>> {
     let run = a.db.write(|c| {
-        let id = lookup::new_run(c, Some(who.viewer.person), what)?;
-        let me = format!("person {}", who.viewer.person);
+        let id = lookup::new_run(c, Some(who.viewer.profile), what)?;
+        let me = lookup::typed(c, who.viewer.profile)?;
         f(&Run { c, id, from: &me })?;
         if !c.prepare_cached("SELECT 1 FROM changes WHERE run_id=?1")?.exists([id])? { c.execute("DELETE FROM runs WHERE id=?1", [id])?; return Ok(None); }
         // Tag names are words scenes are found by.

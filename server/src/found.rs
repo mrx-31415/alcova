@@ -186,7 +186,7 @@ fn by_itself(c: &Connection, plugin: &str, scene: i64) -> Result<Taken> {
     let moments: Vec<i64> = c.prepare_cached("SELECT id FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND state='open' AND coalesce(sure,1)>=?3 ORDER BY seconds,id")?.query_map(params![scene, plugin, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     // Only tags that are here already: making new ones is for a person.
     let tags: Vec<String> = c.prepare_cached("SELECT t.label FROM plugin_scene_tags t JOIN plugin_labels l ON l.plugin=t.plugin AND l.label=t.label WHERE t.scene_id=?1 AND t.plugin=?2 AND t.state='open' AND l.tag_id IS NOT NULL AND coalesce(t.sure,1)>=?3")?.query_map(params![scene, plugin, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let last: Option<i64> = c.prepare_cached("SELECT id FROM runs WHERE person_id IS NULL AND what=?1 AND undone_at IS NULL AND at>?2 ORDER BY id DESC LIMIT 1")?.query_row(params![WHAT, now() - TOGETHER_S], |r| r.get(0)).optional()?;
+    let last: Option<i64> = c.prepare_cached("SELECT id FROM runs WHERE profile_id IS NULL AND what=?1 AND undone_at IS NULL AND at>?2 ORDER BY id DESC LIMIT 1")?.query_row(params![WHAT, now() - TOGETHER_S], |r| r.get(0)).optional()?;
     take(c, None, plugin, scene, &moments, &tags, last, &HashMap::new())
 }
 /// Such as "3 moments and 1 tag", or nothing.
@@ -565,8 +565,8 @@ async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer
             better.insert(*f, Better { seconds: m.seconds, end: m.end, title: title.map(str::to_owned), tags });
         }
         let (took, gone) = a.db.write(|c| {
-            let run = b.run.map(|r| c.prepare_cached("SELECT id FROM runs WHERE id=?1 AND person_id=?2 AND what=?3 AND undone_at IS NULL")?.query_row(params![r, who.id, WHAT], |r| r.get(0)).optional()).transpose()?.flatten();
-            let took = take(c, Some(who.id), &plugin, id, &b.add, &b.add_tags, run, &better)?;
+            let run = b.run.map(|r| c.prepare_cached("SELECT id FROM runs WHERE id=?1 AND profile_id=?2 AND what=?3 AND undone_at IS NULL")?.query_row(params![r, who.profile, WHAT], |r| r.get(0)).optional()).transpose()?.flatten();
+            let took = take(c, Some(who.profile), &plugin, id, &b.add, &b.add_tags, run, &better)?;
             for (list, from, to) in [(&b.refuse, "open", "refused"), (&b.reopen, "refused", "open")] {
                 for f in list { c.execute("UPDATE plugin_found SET state=?5 WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state=?4", params![f, id, plugin, from, to])?; }
             }
@@ -618,7 +618,7 @@ async fn give_tags(State(a): S, who: Who, Json(b): Json<GiveTags>) -> R<Json<Gav
                     None => match c.prepare_cached("SELECT id FROM tags WHERE name=?1 COLLATE NOCASE")?.query_row([word], |r| r.get(0)).optional()? {
                         Some(t) => t,
                         None => {
-                            let (t, id) = (crate::tags::insert(c, word)?, match run { Some(r) => r, None => *run.insert(lookup::new_run(c, Some(who.id), "Make tags for found moments")?) });
+                            let (t, id) = (crate::tags::insert(c, word)?, match run { Some(r) => r, None => *run.insert(lookup::new_run(c, Some(who.profile), "Make tags for found moments")?) });
                             lookup::Run { c, id, from: &plugin }.note("tag", t, "made", &Value::Null, &json!(word))?;
                             t
                         }

@@ -52,8 +52,6 @@ pub struct App {
     pub custom_names: crate::custom::Names,
     /// The scenes that fit the moods people are in.
     pub moods: crate::moods::Kept,
-    /// What the next requests are limited to, as a mood would but everywhere: for the test of who sees what.
-    #[cfg(test)] pub only: Mutex<Option<serde_json::Value>>,
     /// Goes up when the library changes.
     pub revision: AtomicU64,
     mine: Mutex<HashMap<i64, u64>>,
@@ -120,7 +118,7 @@ impl App {
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), moods: Default::default(), #[cfg(test)] only: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+        let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), moods: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
             passwords: Semaphore::new(2), pairings: Default::default(), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), speed: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() });
         app.timings.switch(&app, timed);
         crate::stash_pictures::changed(&app)?;

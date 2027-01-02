@@ -108,8 +108,8 @@ fn plan_of(c: &Connection, stash: &str, owner: i64, since: i64, edited: Option<i
             WHEN 'studio' THEN EXISTS(SELECT 1 FROM studios WHERE id=l.item) ELSE EXISTS(SELECT 1 FROM performers WHERE id=l.item) END
         AND NOT EXISTS (SELECT 1 FROM stash_choices x WHERE x.stash=a.stash AND x.kind=a.kind AND x.item=a.item AND x.field=a.field)
         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM changes ch JOIN runs r ON r.id=ch.run_id WHERE ch.kind=l.kind AND ch.item=l.item AND (r.at>=?2 OR r.undone_at>=?2))
-            OR a.field='rating@'||?3 AND a.value IS NOT coalesce((SELECT CAST(rating AS TEXT) FROM ratings WHERE person_id=?3 AND kind=l.kind AND item=l.item),'null')
-            OR a.field='favorite@'||?3 AND (a.value='1') IS NOT EXISTS (SELECT 1 FROM favorites WHERE person_id=?3 AND kind=l.kind AND item=l.item))
+            OR a.field='rating@'||?3 AND a.value IS NOT coalesce((SELECT CAST(rating AS TEXT) FROM ratings WHERE profile_id=?3 AND kind=l.kind AND item=l.item),'null')
+            OR a.field='favorite@'||?3 AND (a.value='1') IS NOT EXISTS (SELECT 1 FROM favorites WHERE profile_id=?3 AND kind=l.kind AND item=l.item))
         ORDER BY l.kind,l.item,a.field")?
         .query_map(params![stash, edited, owner], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut last = c.prepare("SELECT state,after FROM stash_sends WHERE stash=?1 AND kind=?2 AND item=?3 AND field=?4 ORDER BY id DESC LIMIT 1")?;
@@ -124,7 +124,7 @@ fn plan_of(c: &Connection, stash: &str, owner: i64, since: i64, edited: Option<i
         out.push(Change { kind, item, stash_id, field: f, before, after, born, scene, journal: None });
     }
     let events: Vec<(i64, String, Option<i64>, String, i64)> = c.prepare("SELECT l.item,l.stash_id,l.stash_created,h.what,h.at FROM history h JOIN stash_links l ON l.stash=?1 AND l.kind='scene' AND l.item=h.scene_id AND l.gone_at IS NULL
-        WHERE h.person_id=?2 AND h.at>?3 AND NOT EXISTS (SELECT 1 FROM stash_sends s WHERE s.stash=?1 AND s.kind='scene' AND s.item=h.scene_id AND s.field=h.what AND s.after=h.at) ORDER BY h.at,h.id")?
+        WHERE h.profile_id=?2 AND h.at>?3 AND NOT EXISTS (SELECT 1 FROM stash_sends s WHERE s.stash=?1 AND s.kind='scene' AND s.item=h.scene_id AND s.field=h.what AND s.after=h.at) ORDER BY h.at,h.id")?
         .query_map(params![stash, owner, since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
     for (item, stash_id, born, what, at) in events { out.push(Change { kind: "scene".into(), item, stash_id, field: what, before: Value::Null, after: json!(at), born, scene: None, journal: None }); }
     Ok(out)

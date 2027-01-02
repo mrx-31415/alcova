@@ -325,7 +325,7 @@ pub(crate) fn read(a: &Arc<App>, job: i64, saved: &Saved, dir: &Path, sync: bool
 fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let saved: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
     ensure!(a.db.read(|c| copied(c, &saved.id))?.is_none(), "Stash is copied already. Undo that copy under Changes to copy it again.");
-    let viewer = Viewer { person: o.who, libraries: o.libraries.clone(), edits: false, within: None };
+    let viewer = Viewer { profile: o.who, libraries: o.libraries.clone(), edits: false, within: None };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let _archive = a.folders.hold(crate::folders::Kind::Archive)?;
     let staged = match take_ahead(a, &saved)? {
@@ -452,7 +452,7 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
     let sync = matches!(mode, Mode::Sync { .. });
     let done = (|| -> Result<(i64, Brought, Synced)> {
         c.execute_batch("PRAGMA defer_foreign_keys=ON")?;
-        let run = lookup::new_run(c, Some(who.person), if sync { SYNC } else { WHAT })?;
+        let run = lookup::new_run(c, Some(who.profile), if sync { SYNC } else { WHAT })?;
         let mut synced = Synced::default();
         let r = Run { c, id: run, from: "stash" };
         let stash = saved.id.as_str();
@@ -503,7 +503,7 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
                 crate::admin::free(c, name, 0)?;
                 c.execute("INSERT INTO libraries(name) VALUES(?1)", [name])?;
                 let l = c.last_insert_rowid();
-                c.execute("INSERT OR IGNORE INTO library_people VALUES(?1,?2)", [l, who.person])?;
+                c.execute("INSERT OR IGNORE INTO library_people SELECT ?1,person_id FROM profiles WHERE id=?2", [l, who.profile])?;
                 added(c, run, "library", json!({"id": l}))?;
                 library = Some(l);
                 l
@@ -613,8 +613,8 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
                 let more_cols = if cols.is_empty() { String::new() } else { format!(",{cols}") };
                 // What is linked already is compared field by field below.
                 c.execute(&format!("INSERT INTO stash_added SELECT {run},'{table}',json_object('kind','{kind}','item',m.new) FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'
-                    AND NOT EXISTS(SELECT 1 FROM main.{table} x WHERE x.person_id=?1 AND x.kind='{kind}' AND x.item=m.new)"), [who.person])?;
-                c.execute(&format!("INSERT OR IGNORE INTO main.{table}(person_id,kind,item{more_cols}) SELECT ?1,t.kind,m.new{more} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND m.how IS NOT 'link'"), [who.person])?;
+                    AND NOT EXISTS(SELECT 1 FROM main.{table} x WHERE x.profile_id=?1 AND x.kind='{kind}' AND x.item=m.new)"), [who.profile])?;
+                c.execute(&format!("INSERT OR IGNORE INTO main.{table}(profile_id,kind,item{more_cols}) SELECT ?1,t.kind,m.new{more} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND m.how IS NOT 'link'"), [who.profile])?;
             }
             c.execute(&format!("INSERT INTO stash_added SELECT {run},'custom_fields',json_object('kind','{kind}','item',m.new,'field',t.field) FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'
                 AND NOT EXISTS(SELECT 1 FROM main.custom_fields x WHERE x.kind='{kind}' AND x.item=m.new AND x.field=t.field){WANTED}"), [])?;
@@ -624,15 +624,15 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
         // Plays and Os are events: a sync adds those that happened since the newest it saw, and never changes a count.
         let upto = match mode { Mode::Sync { upto, .. } => *upto, Mode::Copy => i64::MIN };
         let before: i64 = one(c, "SELECT coalesce(max(id),0) FROM main.history")?;
-        c.execute("INSERT INTO main.history(person_id,scene_id,what,at) SELECT ?1,s.new,h.what,h.at FROM n.history h JOIN temp.m_scene s ON s.old=h.scene_id
-            WHERE (s.made OR NOT EXISTS(SELECT 1 FROM main.history x WHERE x.person_id=?1 AND x.scene_id=s.new AND x.what=h.what AND x.at=h.at)) AND (s.how IS NOT 'link' OR h.at>?2) ORDER BY h.id", params![who.person, upto])?;
+        c.execute("INSERT INTO main.history(profile_id,scene_id,what,at) SELECT ?1,s.new,h.what,h.at FROM n.history h JOIN temp.m_scene s ON s.old=h.scene_id
+            WHERE (s.made OR NOT EXISTS(SELECT 1 FROM main.history x WHERE x.profile_id=?1 AND x.scene_id=s.new AND x.what=h.what AND x.at=h.at)) AND (s.how IS NOT 'link' OR h.at>?2) ORDER BY h.id", params![who.profile, upto])?;
         c.execute(&format!("INSERT INTO stash_added SELECT {run},'history',json_object('id',h.id) FROM main.history h JOIN temp.m_scene s ON s.new=h.scene_id AND NOT s.made WHERE h.id>?1"), [before])?;
         n.history = one(c, &format!("SELECT count(*) FROM main.history WHERE id>{before}"))?;
         synced.upto = one::<Option<i64>>(c, "SELECT max(at) FROM n.history")?.unwrap_or(0).max(upto);
         synced.plays = one(c, &format!("SELECT count(*) FROM main.history h JOIN temp.m_scene s ON s.new=h.scene_id AND s.how='link' WHERE h.id>{before}"))?;
-        c.execute(&format!("INSERT INTO stash_added SELECT {run},'progress',json_object('scene',s.new) FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE NOT s.made AND s.how IS NOT 'link' AND NOT EXISTS(SELECT 1 FROM main.progress x WHERE x.person_id=?1 AND x.scene_id=s.new)"), [who.person])?;
-        c.execute("INSERT OR IGNORE INTO main.progress SELECT ?1,s.new,p.resume_at,p.watched,p.updated_at FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE s.how IS NOT 'link'", [who.person])?;
-        if !sync { n.filters = filters(c, run, who.person)?; }
+        c.execute(&format!("INSERT INTO stash_added SELECT {run},'progress',json_object('scene',s.new) FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE NOT s.made AND s.how IS NOT 'link' AND NOT EXISTS(SELECT 1 FROM main.progress x WHERE x.profile_id=?1 AND x.scene_id=s.new)"), [who.profile])?;
+        c.execute("INSERT OR IGNORE INTO main.progress SELECT ?1,s.new,p.resume_at,p.watched,p.updated_at FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE s.how IS NOT 'link'", [who.profile])?;
+        if !sync { n.filters = filters(c, run, who.profile)?; }
 
         // Things here already: what is empty is filled in, through the run, so undo puts back what was there.
         fill(&r, c)?;
@@ -644,7 +644,7 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
         for (kind, table) in [("tag", "tags"), ("studio", "studios"), ("performer", "performers"), ("scene", "scenes"), ("moment", "markers")] {
             c.execute(&format!("UPDATE main.stash_links SET stash_created=(SELECT created_at FROM n.{table} WHERE id=CAST(stash_id AS INTEGER)) WHERE stash=?1 AND kind='{kind}' AND stash_created IS NULL"), [stash])?;
         }
-        crate::stash_sync::agree(c, &r, a, who, stash, part, match mode { Mode::Sync { owner, .. } => *owner, Mode::Copy => who.person }, &mut synced)?;
+        crate::stash_sync::agree(c, &r, a, who, stash, part, match mode { Mode::Sync { owner, .. } => *owner, Mode::Copy => who.profile }, &mut synced)?;
         if sync { crate::stash_sync::gone(c, run, stash, &mut synced)?; }
         let touched = ids(c, &format!("SELECT new FROM temp.m_scene WHERE how IS NOT 'link' AND NOT made UNION SELECT item FROM main.changes WHERE run_id={run} AND kind='scene'"))?;
         // New ones aren't in there yet, so they go in all at once.
@@ -672,10 +672,10 @@ fn filters(c: &Connection, run: i64, person: i64) -> Result<i64> {
         let mut k = 1;
         let free = loop {
             let t = if k == 1 { name.clone() } else { format!("{name} ({k})") };
-            if !c.prepare_cached("SELECT 1 FROM main.saved_filters WHERE person_id=?1 AND page=?2 AND name=?3")?.exists(params![person, page, t])? { break t; }
+            if !c.prepare_cached("SELECT 1 FROM main.saved_filters WHERE profile_id=?1 AND page=?2 AND name=?3")?.exists(params![person, page, t])? { break t; }
             k += 1;
         };
-        c.execute("INSERT INTO main.saved_filters(person_id,page,name,query) VALUES(?1,?2,?3,?4)", params![person, page, free, q.to_string()])?;
+        c.execute("INSERT INTO main.saved_filters(profile_id,page,name,query) VALUES(?1,?2,?3,?4)", params![person, page, free, q.to_string()])?;
         added(c, run, "filter", json!({"id": c.last_insert_rowid()}))?;
         n += 1;
     }
@@ -796,8 +796,8 @@ pub fn undo(a: &App, run: i64) -> Result<usize> {
             let id = k["id"].as_i64();
             match what.as_str() {
                 "history" => { c.execute("DELETE FROM history WHERE id=?1", [id])?; }
-                "progress" => { c.execute("DELETE FROM progress WHERE scene_id=?1 AND person_id=(SELECT person_id FROM runs WHERE id=?2)", params![k["scene"].as_i64(), run])?; }
-                "ratings" | "favorites" => { c.execute(&format!("DELETE FROM {what} WHERE kind=?1 AND item=?2 AND person_id=(SELECT person_id FROM runs WHERE id=?3)"), params![k["kind"].as_str(), k["item"].as_i64(), run])?; }
+                "progress" => { c.execute("DELETE FROM progress WHERE scene_id=?1 AND profile_id=(SELECT profile_id FROM runs WHERE id=?2)", params![k["scene"].as_i64(), run])?; }
+                "ratings" | "favorites" => { c.execute(&format!("DELETE FROM {what} WHERE kind=?1 AND item=?2 AND profile_id=(SELECT profile_id FROM runs WHERE id=?3)"), params![k["kind"].as_str(), k["item"].as_i64(), run])?; }
                 "custom_fields" => { c.execute("DELETE FROM custom_fields WHERE kind=?1 AND item=?2 AND field=?3", params![k["kind"].as_str(), k["item"].as_i64(), k["field"].as_str()])?; }
                 "filter" => { c.execute("DELETE FROM saved_filters WHERE id=?1", [id])?; }
                 "file" => { c.execute("DELETE FROM files WHERE id=?1", [id])?; }
