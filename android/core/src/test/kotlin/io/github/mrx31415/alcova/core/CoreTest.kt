@@ -352,4 +352,25 @@ class CoreTest {
         api().mood(null); assertEquals("{}", ours.takeRequest().body!!.utf8()); assertNull(kept)
         ours.close(); other.close()
     }
+
+    @Test fun `a short press waits until it is let go, and a long one acts once`() {
+        val p = Presses<String>()
+        assertFalse(p.pressed("ok", 0)); assertTrue(p.released("ok"))
+        assertFalse(p.pressed("ok", 0)); assertTrue(p.pressed("ok", 1)); assertFalse(p.pressed("ok", 2)); assertFalse(p.released("ok"))
+        // One that began on the page before isn't for this one, held or not.
+        assertFalse(p.released("ok")); assertFalse(p.pressed("ok", 3)); assertFalse(p.released("ok"))
+    }
+    @Test fun `moments and sparks are one row in the order of the video`() {
+        val card = Card(1, "One"); val l = stops(listOf(Moment(4, 30.0, "Boat"), Moment(5, 5.0, "Start")), listOf(SparkPlace(9, 12.0, 9.0, 2, scene = card), SparkPlace(8, 40.0, 37.0, 1, scene = card)))
+        assertEquals(listOf("Start", "2 sparks", "Boat", "1 spark"), l.map { it.title }); assertEquals(listOf(5.0, 9.0, 30.0, 37.0), l.map { it.from })
+        assertEquals("/api/v1/me/sparks/9/clip?at=9.0", l[1].clip)
+        assertTrue(together(10.0, 18.0)); assertFalse(together(10.0, 80.0)); assertFalse(together(null, 3.0)); assertTrue(together(null, null))
+    }
+    @Test fun `a spark says where it was and no more than is known`() = runBlocking {
+        val server = MockWebServer().apply { start() }; server.enqueue(answer("""{"id":7}""")); server.enqueue(answer("", 204))
+        val api = Api(server.url("/"), "als_x")
+        assertEquals(7L, api.post<NewSpark, SparkKept>("/me/sparks", NewSpark("a", 3, seconds = 4.5)).id); assertEquals("""{"request":"a","scene":3,"seconds":4.5}""", server.takeRequest().body?.utf8())
+        api.change("/me/sparks/whose", Whose(listOf(7), 2)); server.takeRequest().let { assertEquals("PUT", it.method); assertEquals("""{"sparks":[7],"performer":2}""", it.body?.utf8()) }
+        server.close()
+    }
 }

@@ -137,6 +137,7 @@ import kotlinx.coroutines.flow.first
                             u.found?.let { Press(if (part != null) "Downloading, ${(part * 100).toInt()}%" else "Install ${it.version}", u::install, Modifier.remembered(page, "install"), strong = true) }
                             Press("Look for new versions: " + if (u.on) "on" else "off", { u.turn(!u.on) }, Modifier.remembered(page, "look"))
                         }
+                        Shortcuts(a, page)
                         Dim(if (a.locked) "Alcova asks for your code whenever it is opened." else "A code of arrows or digits can keep children out. If you forget it, only clearing Alcova's data in this device's own settings helps.")
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Press(if (a.locked) "Change the code" else "Lock with a code", a::newCode, Modifier.remembered(page, "lock"))

@@ -47,7 +47,7 @@ object Ink {
     val accent get() = Color(now.accent); val moment get() = Color(now.second); val on get() = Color(now.on); val bad get() = Color(now.bad); val glass get() = Color(now.glass); val line get() = Color(now.line); val third get() = Color(now.third)
     /** On a video, which is dark behind the controls in a light theme too. */
     private var night by mutableStateOf(Theme.of(null).dark)
-    val playAccent get() = Color(night.accent); val playMoment get() = Color(night.second); val playPanel get() = Color(night.panel); val playBad get() = Color(night.bad)
+    val playAccent get() = Color(night.accent); val playMoment get() = Color(night.second); val playSpark get() = Color(night.third); val playPanel get() = Color(night.panel); val playBad get() = Color(night.bad)
     fun wear(t: Theme, light: Boolean) { now = if (light) t.light else t.dark; night = t.dark; theme = t }
 }
 val Round get() = RoundedCornerShape(Ink.corner.dp)
@@ -63,10 +63,11 @@ val Tight get() = TextStyle(fontFamily = archivo(Ink.theme.tight), fontWeight = 
 val Name get() = TextStyle(fontFamily = archivo(84), fontWeight = FontWeight.Bold)
 fun heading(text: String) = if (Ink.theme.capitals) text.uppercase() else text
 
-/** The picture of a moment. If none was made it is cut from the sheet for the timeline, which most scenes have. */
-@Composable fun MomentPicture(api: Api, id: Long, sprites: String?, part: Float, modifier: Modifier = Modifier, cover: String? = null) {
-    var none by remember(id) { mutableStateOf(false) }
-    if (!none) AsyncImage(api.at("/api/v1/moments/$id/picture?w=480").toString(), null, modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { none = true })
+@Composable fun MomentPicture(api: Api, id: Long, sprites: String?, part: Float, modifier: Modifier = Modifier, cover: String? = null) = PlacePicture(api, "/api/v1/moments/$id/picture?w=480", sprites, part, modifier, cover)
+/** The picture of a place in a video. If none was made it is cut from the sheet for the timeline, which most scenes have. */
+@Composable fun PlacePicture(api: Api, path: String, sprites: String?, part: Float, modifier: Modifier = Modifier, cover: String? = null) {
+    var none by remember(path) { mutableStateOf(false) }
+    if (!none) AsyncImage(api.at(path).toString(), null, modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { none = true })
     else if (sprites != null) sheet(api, sprites)?.let { Tile(it, part, modifier.fillMaxSize()) }
     else if (cover != null) AsyncImage(api.picture(cover, 480), null, modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 }

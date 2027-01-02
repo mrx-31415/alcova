@@ -30,7 +30,7 @@ import kotlinx.serialization.json.putJsonArray
 /** A plugin that is on, for a list of them. */
 @Serializable data class MyPlugin(val id: String, val name: String, /** What it is for, in a few words */ val about: String? = null, val icon: String? = null, val tv: Boolean = true)
 @Serializable data class Ref(val id: Long, val name: String)
-@Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0)
+@Serializable data class Mine(val favorite: Boolean = false, val plays: Int = 0, val rating: Int? = null, @SerialName("resume_at") val resumeAt: Double = 0.0, /** How often I liked something in it */ val sparks: Int = 0)
 @Serializable data class Card(
     val id: Long, val title: String, val cover: String? = null, val date: String? = null, val duration: Double? = null, val height: Int? = null,
     val missing: Boolean = false, val studio: Ref? = null, val performers: List<Ref> = emptyList(), val my: Mine = Mine(), /** Has a short clip of itself */ @SerialName("has_preview") val preview: Boolean = false,
@@ -64,13 +64,16 @@ import kotlinx.serialization.json.putJsonArray
 @Serializable data class MomentCard(val id: Long, val seconds: Double, val title: String, val scene: Card, @SerialName("end_seconds") val end: Double? = null)
 @Serializable data class MomentPage(val items: List<MomentCard>, val total: Int)
 
-@Serializable data class Moment(val id: Long, val seconds: Double, val title: String, @SerialName("end_seconds") val end: Double? = null)
+@Serializable data class Moment(val id: Long, val seconds: Double, val title: String, @SerialName("end_seconds") val end: Double? = null) {
+    val picture get() = "/api/v1/moments/$id/picture?w=480"
+    val clip get() = "/api/v1/moments/$id/clip"
+}
 @Serializable data class Cast(val id: Long, val name: String, val picture: String? = null, /** When it was made */ val age: Int? = null)
 @Serializable data class Rated(val rating: Int)
 /** Kept as 1 to 100, so a tenth counts, and said out of 10. */
 fun outOfTen(r: Int) = "${if (r % 10 == 0) "${r / 10}" else "${r / 10}.${r % 10}"}/10"
 
-@Serializable data class MyPerson(val rating: Int? = null, val favorite: Boolean = false)
+@Serializable data class MyPerson(val rating: Int? = null, val favorite: Boolean = false, val sparks: Int = 0)
 /** A portrait that moves, made by a plugin. */
 @Serializable data class Portrait(val src: String)
 @Serializable data class PersonCard(val id: Long, val name: String, val picture: String? = null, val age: Int? = null, val scenes: Int = 0, val my: MyPerson = MyPerson(), val clip: Portrait? = null)

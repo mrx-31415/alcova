@@ -36,6 +36,8 @@ class Stroked(val path: String, val filled: Boolean = false, val turn: Float = 0
 
 /** What plugins can name, drawn as in the web app's index.html. */
 object Icons {
+    val BOLT = listOf(Stroked("M13 3 5.500 13.500H11L10 21l8-11h-5.500z")); val BOLT_FULL = listOf(Stroked("M13 3 5.500 13.500H11L10 21l8-11h-5.500z", filled = true))
+    val HEART_FULL = listOf(Stroked("M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z", filled = true)); val HEART get() = of("heart")
     private val PLUG = listOf(Stroked("M9 3v4M15 3v4M12 16v5M7 7h10v4a5 5 0 0 1-10 0z"))
     private val ALL = mapOf(
         "label" to listOf(Stroked("M4 5.5A1.5 1.5 0 0 1 5.5 4h6.2l8 8a1.7 1.7 0 0 1 0 2.4l-5.3 5.3a1.7 1.7 0 0 1-2.4 0l-8-8zM8 10.8l2.2 2.2 3.2-3.5")),

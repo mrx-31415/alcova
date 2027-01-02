@@ -114,6 +114,8 @@ Start by opening a scene.
    glows more where there are more. Point at one, or slide a finger there, to see its picture and a few seconds of it. Pressing it, or
    letting go there, plays that part. Pointing at a moment shows its picture too. Sparks are also listed with a picture and a short preview, under **Sparks** below the video and on
    the page of a performer. Performers have the button on their own page too, and you can sort by **Sparks**.
+   In the TV app, hold **OK** while it plays, and press ↑ to say who it was for or to undo it. ↑ also shows your moments and sparks. What
+   holding OK, ↑ or ↓ does is set under **Settings** in the app.
 
 You should see **Resume** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
 a short video.
