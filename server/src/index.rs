@@ -63,7 +63,7 @@ const TEXTS: [&str; 2] = ["code", "director"];
 pub const CHOICES: [&str; 4] = ["video_codec", "audio_codec", "container", "orientation"];
 /// The sound of a file that was read and has none: that is known, unlike the sound of one that wasn't read.
 pub const SILENT: &str = "none";
-pub const MINE: [&str; 8] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume", "my.watched", "my.unfinished"];
+pub const MINE: [&str; 8] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.sparks", "my.resume", "my.watched", "my.unfinished"];
 /// How much of it someone watched, in hundredths of its length: worked out when it is asked for, as either can change.
 pub const PART: &str = "my.watched_part";
 /// How far looking up a scene got, at any service, or at one with its address after a colon.
@@ -403,7 +403,7 @@ impl Data {
             (format!("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![0]),
             (format!("SELECT item,1 FROM favorites WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![1]),
             (format!("SELECT scene_id,count(*),max(at) FROM history WHERE person_id=?1 AND what='play'{} GROUP BY 1", one("scene_id")), vec![2, 3]),
-            (format!("SELECT scene_id,count(*) FROM history WHERE person_id=?1 AND what='o'{} GROUP BY 1", one("scene_id")), vec![4]),
+            (format!("SELECT scene_id,count(*) FROM ({}) WHERE 1{} GROUP BY 1", crate::sparks::OF_SCENES, one("scene_id")), vec![4]),
             (format!("SELECT scene_id,resume_at,watched,CAST(resume_at>0 AS REAL) FROM progress WHERE person_id=?1{}", one("scene_id")), vec![5, 6, 7]),
         ] {
             let mut q = c.prepare_cached(&sql)?;
@@ -720,6 +720,8 @@ impl Ask<'_> {
         Ok(all)
     }
     fn numbers(&self, field: &str) -> Result<std::borrow::Cow<'_, [f64]>> {
+        // Its name until 0.5, which scripts may still ask by.
+        let field = if field == "my.o" { "my.sparks" } else { field };
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
         if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
         if PRINTS.contains(&field) { return Ok(self.prints(field)?.into()); }

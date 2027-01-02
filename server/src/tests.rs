@@ -134,7 +134,7 @@ pub(crate) fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> Strin
         "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
         "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
         "my.favorite" => format!("EXISTS(SELECT 1 FROM favorites WHERE kind='scene' AND item=s.id AND person_id={person})"),
-        "my.o" => format!("(SELECT count(*) FROM history WHERE what='o' AND scene_id=s.id AND person_id={person})"),
+        "my.sparks" => format!("((SELECT count(*) FROM history WHERE what='o' AND scene_id=s.id AND person_id={person})+(SELECT count(*) FROM sparks WHERE scene_id=s.id AND person_id={person}))"),
         "my.resume" => format!("coalesce((SELECT resume_at FROM progress WHERE scene_id=s.id AND person_id={person}),0)"),
         "duplicate" | "fingerprint" | "looks" => print(f, person),
         "my.unfinished" => format!("EXISTS(SELECT 1 FROM progress WHERE scene_id=s.id AND person_id={person} AND resume_at>0)"),
@@ -201,7 +201,7 @@ pub(crate) fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
         4 => json!({"field": "title", "op": "contains", "value": pick(r, &["A", "b1", "hid"])}),
         5 => { let mut p = json!({"in": {"type": [pick(r, &["Fake", "Natural"])]}}); for (k, a, b) in [("age", 15, 35), ("cm", 150, 185), ("cup", 0, 6), ("hips", 30, 42)] { if r.random_bool(0.4) { let x = r.random_range(a..b); p[k] = if r.random_bool(0.5) { json!([x, null]) } else { json!([x, x + 4]) }; } } if r.random_bool(0.3) { let v = p["in"].take(); p.as_object_mut().unwrap().remove("in"); p["out"] = v; } json!({"performer": p}) }
         6 => json!({"field": pick(r, &["duration", "my.rating"]), "op": "between", "value": [r.random_range(-1..50), r.random_range(30..100)]}),
-        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "created_at", "updated_at", "my.favorite", "my.o", "my.resume", "my.unfinished", "my.watched", "my.watched_part"]), "op": op, "value": if r.random_bool(0.4) { r.random_range(-1..3) } else { r.random_range(0..60) }}),
+        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "created_at", "updated_at", "my.favorite", "my.sparks", "my.resume", "my.unfinished", "my.watched", "my.watched_part"]), "op": op, "value": if r.random_bool(0.4) { r.random_range(-1..3) } else { r.random_range(0..60) }}),
     }
 }
 
@@ -213,7 +213,7 @@ pub(crate) fn uneven(dir: &std::path::Path) -> Arc<App> {
         UPDATE scenes SET code=CASE id%5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN ' AB 1 ' WHEN 3 THEN 'xab' ELSE 'c' END,director=iif(id%3,NULL,'Ab '||id%4),production_date=CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN '2011' WHEN 3 THEN '2012-03' ELSE '2013-05-0'||(id%9+1) END,
         details=CASE id%4 WHEN 0 THEN 'A paper kite' WHEN 1 THEN 'a%b' END,updated_at=id%40,cover=iif(id%7,cover,NULL);
         INSERT INTO folders VALUES(3,1,'films',NULL),(4,1,'films/new',NULL),(5,1,'filmsx',NULL); UPDATE files SET folder_id=1+id%5 WHERE folder_id=1 AND id%5>1; UPDATE files SET missing_since=9 WHERE id%11=0;
-        INSERT INTO favorites SELECT 1+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(person_id,scene_id,what,at) SELECT 1+id%2,id,'o',7 FROM scenes WHERE id%4=0; UPDATE progress SET resume_at=(scene_id*person_id)%4*(scene_id%13),watched=(scene_id*7)%90; DELETE FROM progress WHERE scene_id%6=0;
+        INSERT INTO favorites SELECT 1+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(person_id,scene_id,what,at) SELECT 1+id%2,id,'o',7 FROM scenes WHERE id%4=0; INSERT INTO sparks(person_id,scene_id,seconds,at,request) SELECT 1+id%2,id,id,7,'s'||id FROM scenes WHERE id%6=0; UPDATE progress SET resume_at=(scene_id*person_id)%4*(scene_id%13),watched=(scene_id*7)%90; DELETE FROM progress WHERE scene_id%6=0;
         INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT 10000+id,id,id%30,iif(id%3,id%30+id%20,NULL),CASE id%6 WHEN 1 THEN 'Kite '||id WHEN 3 THEN '' END,iif(id%5,1+id%11,NULL),id%35 FROM scenes WHERE id%2;
         INSERT INTO marker_tags SELECT id,1+id%7 FROM markers WHERE id%3=0;
         INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes WHERE file_id IS NOT NULL;
@@ -417,7 +417,7 @@ fn stash_conditions_become_the_same_question() {
         ("SCENES", "stash_id_endpoint", m("EQUALS", json!({"endpoint": at})), Value::Null), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at, "stashID": "abc"})), Value::Null),
         ("SCENES", "is_missing", m("EQUALS", json!("date")), none("date")), ("SCENES", "is_missing", json!("cover"), none("cover")), ("PERFORMERS", "is_missing", m("EQUALS", json!("image")), none("picture")), ("PERFORMERS", "is_missing", m("EQUALS", json!("height")), none("height_cm")), ("SCENES", "is_missing", m("EQUALS", json!("url")), Value::Null),
         ("SCENES", "rating100", m("BETWEEN", json!({"value": 20, "value2": 60})), is("my.rating", "between", json!([20, 60]))), ("SCENES", "rating100", m("NOT_BETWEEN", json!({"value": 20, "value2": 60})), not(is("my.rating", "between", json!([20, 60])))), ("SCENES", "rating100", m("BETWEEN", json!({"value": 20})), Value::Null),
-        ("SCENES", "rating100", m("IS_NULL", json!({"value": 0})), none("my.rating")), ("SCENES", "play_count", m("NOT_EQUALS", json!({"value": 0})), not(is("my.plays", "eq", json!(0)))), ("SCENES", "o_counter", m("LESS_THAN", json!({"value": 3})), is("my.o", "lt", json!(3))),
+        ("SCENES", "rating100", m("IS_NULL", json!({"value": 0})), none("my.rating")), ("SCENES", "play_count", m("NOT_EQUALS", json!({"value": 0})), not(is("my.plays", "eq", json!(0)))), ("SCENES", "o_counter", m("LESS_THAN", json!({"value": 3})), is("my.sparks", "lt", json!(3))),
         ("SCENES", "last_played_at", m("NOT_NULL", Value::Null), not(none("my.last_played"))), ("SCENES", "performer_age", m("LESS_THAN", json!({"value": 30})), is("age_at_scene", "lt", json!(30))), ("SCENES", "duration", m("GREATER_THAN", json!({"value": 600})), is("duration", "gt", json!(600))),
         ("SCENES", "date", m("GREATER_THAN", json!({"value": "2012-01-01"})), is("date", "gt", json!("2012-01-01"))), ("SCENES", "title", m("EQUALS", json!("ab1")), is("title", "eq", json!("ab1"))), ("SCENES", "path", m("INCLUDES", json!("1x")), is("path", "contains", json!("1x"))),
         ("SCENES", "details", m("EXCLUDES", json!("x")), not(is("details", "contains", json!("x")))), ("SCENES", "title", m("MATCHES_REGEX", json!("a.*")), Value::Null), ("SCENES", "title", m("EQUALS", json!([1])), Value::Null), ("SCENES", "phash_distance", m("EQUALS", json!(1)), Value::Null),
@@ -432,7 +432,7 @@ fn stash_conditions_become_the_same_question() {
             assert_eq!(got["filter"]["all"], json!([want]), "{mode} {name} {condition}");
             if *mode == "SCENES" { a.index.query(c, &who, Some(&got["filter"]), "", got["sort"].as_str().unwrap(), true).unwrap_or_else(|e| panic!("the index refuses {want}: {e}")); }
         }
-        for (theirs, ours) in [("", "date"), ("rating", "my.rating"), ("play_count", "my.plays"), ("last_played_at", "my.last_played"), ("o_counter", "my.o"), ("random", "random"), ("title", "title"), ("duration", "duration"), ("created_at", "created_at")] {
+        for (theirs, ours) in [("", "date"), ("rating", "my.rating"), ("play_count", "my.plays"), ("last_played_at", "my.last_played"), ("o_counter", "my.sparks"), ("random", "random"), ("title", "title"), ("duration", "duration"), ("created_at", "created_at")] {
             let q = translate("SCENES", json!({"sort": theirs}), json!({})).unwrap();
             assert_eq!(q["sort"], ours);
             if ours != "random" { a.index.query(c, &who, None, "", ours, false)?; }
@@ -525,6 +525,7 @@ pub(crate) const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/sessions/app", "", r#"{"name":"x","password":"y","device":"TV"}"#), ("post", "/pairings", "", r#"{"device":"TV"}"#), ("post", "/pairings/claim", "", r#"{"secret":"none"}"#), ("get", "/pairings/{code}", "/pairings/none", ""), ("post", "/pairings/{code}/confirm", "/pairings/none/confirm", ""),
     ("put", "/me/for-you", "", r#"{"on":false}"#), ("get", "/me/for-you", "", ""), ("get", "/me/pages/{plugin}/{page}", "/me/pages/lister/none", ""), ("post", "/screens/{plugin}/{screen}/query", "/screens/none/none/query", "{}"), ("post", "/screens/{plugin}/{screen}/learn", "/screens/none/none/learn", r#"{"run":1}"#), ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
+    ("get", "/me/sparks", "/me/sparks?scene=S", ""), ("post", "/me/sparks", "", r#"{"request":"a","scene":S}"#), ("put", "/me/sparks/whose", "", r#"{"sparks":[999],"performer":null}"#), ("delete", "/me/sparks/{id}", "/me/sparks/999", ""),
     ("get", "/me/picks", "", ""), ("get", "/me/ladder/record", "/me/ladder/record?kind=tag&id=X", ""), ("post", "/me/picks", "", r#"{"request":"a","kind":"tag","left":X,"right":2,"says":"left"}"#), ("delete", "/me/picks", "/me/picks?kind=studio", ""), ("delete", "/me/picks/{id}", "/me/picks/999", ""), ("get", "/me/pairs", "/me/pairs?kind=tag", ""), ("post", "/me/pairs/from", "", r#"{"kind":"tag"}"#), ("post", "/me/pairs/show", "", r#"{"kind":"tag","pairs":[[X,2]]}"#), ("post", "/me/pairs/skip", "", r#"{"kind":"tag","left":X,"right":2}"#), ("get", "/me/ladder", "/me/ladder?kind=tag", ""), ("get", "/me/ladder/ratings", "/me/ladder/ratings?kind=tag", ""), ("post", "/me/ladder/ratings", "", r#"{"kind":"tag","changes":[{"id":X,"now":null,"rating":50}]}"#), ("delete", "/me/ladder/ratings", "/me/ladder/ratings?kind=tag", ""), ("put", "/me/ladder/follow", "", r#"{"kind":"tag","on":true}"#),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
@@ -674,7 +675,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "my.favorite" => ("EXISTS(SELECT 1 FROM favorites WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(true)),
                 "my.plays" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(1)),
                 "my.last_played" => ("(SELECT max(at) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(12)),
-                "my.o" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='o')", json!(1)),
+                "my.sparks" => ("((SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='o')+(SELECT count(*) FROM sparks WHERE person_id=2 AND scene_id=s.id))", json!(1)),
                 "my.unfinished" => ("coalesce((SELECT resume_at>0 FROM progress WHERE person_id=2 AND scene_id=s.id),0)", json!(true)),
                 "my.watched" => ("(SELECT watched FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(30)),
                 "my.watched_part" => ("(SELECT watched*100.0/nullif(f.duration,0) FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(250)),

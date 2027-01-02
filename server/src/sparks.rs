@@ -1,0 +1,116 @@
+//! Sparks: a person's own sign that they liked something just now (docs/v1/api.md). A scene can get many, each where the
+//! video was, and for one performer in it or everyone. A performer can get one without a scene. Nothing sends them anywhere.
+use crate::api::{S, blocking, found};
+use crate::auth::Who;
+use crate::db::now;
+use crate::problem::{Json, Problem, Query, R};
+use crate::{App, index::Viewer};
+use anyhow::Result;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub fn routes() -> OpenApiRouter<std::sync::Arc<App>> { OpenApiRouter::new().routes(routes!(list, give)).routes(routes!(whose)).routes(routes!(take_back)) }
+
+/// All of one person's by scene, also those counted in Stash before: `UNION ALL` of both, without names in it.
+pub const OF_SCENES: &str = "SELECT scene_id FROM history WHERE person_id=?1 AND what='o' UNION ALL SELECT scene_id FROM sparks WHERE person_id=?1 AND scene_id IS NOT NULL";
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"request": "b1f0", "scene": 1, "performer": null, "seconds": 95.5}))]
+struct NewSpark {
+    /** Your own name for it, up to 64 characters. Sending the same again changes nothing */ request: String,
+    /** Without one it is for the performer alone */ #[serde(default)] scene: Option<i64>,
+    /** Who in the scene it is for. Left out, everyone in it */ #[serde(default)] performer: Option<i64>,
+    /** Where the video was */ #[serde(default)] seconds: Option<f64>,
+}
+#[derive(Serialize, ToSchema)]
+struct SparkKept { id: i64 }
+#[derive(Serialize, ToSchema)]
+struct Spark { id: i64, /** Who it was for; nobody means everyone in the scene */ performer: Option<i64>, /** Where the video was, if that is known */ seconds: Option<f64>, /** Seconds since 1970 */ at: i64 }
+#[derive(Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+struct OfScene { scene: i64 }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"sparks": [1], "performer": 1}))]
+struct Whose { /** Of one scene, at most 100 */ sparks: Vec<i64>, /** `null` for everyone in it */ performer: Option<i64> }
+
+/// My sparks in a scene, in the order they were given
+///
+/// Those counted in Stash before aren't among them, as nothing but their time is known. `my.sparks` of the scene counts them too.
+#[utoipa::path(get, path = "/me/sparks", tag = "Me", params(OfScene), responses((status = 200, body = Vec<Spark>)))]
+async fn list(State(a): S, who: Who, Query(q): Query<OfScene>) -> R<Json<Vec<Spark>>> {
+    blocking(move || {
+        found(a.index.can_see(&who.viewer, q.scene).then_some(()))?;
+        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT id,performer_id,seconds,at FROM sparks WHERE person_id=?1 AND scene_id=?2 ORDER BY id")?
+            .query_map([who.id, q.scene], |r| Ok(Spark { id: r.get(0)?, performer: r.get(1)?, seconds: r.get(2)?, at: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?))?))
+    }).await
+}
+fn in_scene(c: &Connection, scene: i64, performer: i64) -> Result<()> {
+    if c.prepare_cached("SELECT 1 FROM scene_performers WHERE scene_id=?1 AND performer_id=?2")?.exists([scene, performer])? { Ok(()) } else { Err(Problem::field("performer", "They have to be in that scene").into()) }
+}
+/// Give a scene or a performer a spark
+///
+/// Ratings, favourites and plays stay as they are.
+#[utoipa::path(post, path = "/me/sparks", tag = "Me", request_body = NewSpark, responses((status = 200, body = SparkKept)))]
+async fn give(State(a): S, who: Who, Json(b): Json<NewSpark>) -> R<Json<SparkKept>> {
+    if b.request.is_empty() || b.request.chars().count() > 64 { return Err(Problem::field("request", "From 1 to 64 characters")); }
+    if b.seconds.is_some_and(|s| !s.is_finite() || s < 0.0) { return Err(Problem::field("seconds", "Times are seconds from 0")); }
+    if b.scene.is_none() && b.performer.is_none() { return Err(Problem::field("scene", "Say which scene or performer it is for")); }
+    if b.scene.is_none() && b.seconds.is_some() { return Err(Problem::field("seconds", "A time is one in a scene")); }
+    blocking(move || {
+        if let Some(s) = b.scene { found(a.index.can_see(&who.viewer, s).then_some(()))?; }
+        if let Some(p) = b.performer { found(a.db.read(|c| Ok(a.index.name(c, &who.viewer, "performers", p)))?)?; }
+        let id = a.db.write(|c| {
+            if let (Some(s), Some(p)) = (b.scene, b.performer) { in_scene(c, s, p)?; }
+            c.execute("INSERT OR IGNORE INTO sparks(person_id,scene_id,performer_id,seconds,at,request) VALUES(?1,?2,?3,?4,?5,?6)", params![who.id, b.scene, b.performer, b.seconds, now(), b.request])?;
+            Ok(c.query_row("SELECT id FROM sparks WHERE person_id=?1 AND request=?2", params![who.id, b.request], |r| r.get(0)).optional()?)
+        })?;
+        changed(&a, &who, b.scene)?;
+        Ok(Json(SparkKept { id: found(id)? }))
+    }).await
+}
+/// Say who in the scene some of my sparks were for
+#[utoipa::path(put, path = "/me/sparks/whose", tag = "Me", request_body = Whose, responses((status = 204, description = "All of them are for that one now")))]
+async fn whose(State(a): S, who: Who, Json(b): Json<Whose>) -> R<StatusCode> {
+    if b.sparks.is_empty() || b.sparks.len() > 100 { return Err(Problem::field("sparks", "From 1 to 100")); }
+    blocking(move || {
+        a.db.write(|c| {
+            for i in &b.sparks {
+                let scene: Option<i64> = c.prepare_cached("SELECT scene_id FROM sparks WHERE id=?1 AND person_id=?2")?.query_row([*i, who.id], |r| r.get(0)).optional()?.flatten();
+                let scene = found(scene.filter(|s| a.index.can_see(&who.viewer, *s)))?;
+                if let Some(p) = b.performer { in_scene(c, scene, p)?; }
+                c.prepare_cached("UPDATE sparks SET performer_id=?2 WHERE id=?1")?.execute(params![i, b.performer])?;
+            }
+            Ok(())
+        })?;
+        a.mine_moved(who.id);
+        Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+/// Take one of my sparks back
+#[utoipa::path(delete, path = "/me/sparks/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Gone")))]
+async fn take_back(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
+    blocking(move || {
+        let scene: Option<Option<i64>> = a.db.write(|c| Ok(c.query_row("DELETE FROM sparks WHERE id=?1 AND person_id=?2 RETURNING scene_id", [id, who.id], |r| r.get(0)).optional()?))?;
+        changed(&a, &who, found(scene)?)?;
+        Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+fn changed(a: &App, who: &Who, scene: Option<i64>) -> Result<()> { match scene { Some(s) => a.changed_mine(who.id, s), None => { a.mine_moved(who.id); Ok(()) } } }
+
+/// How many each performer has from this person: their own, and those of scenes they are in that were for nobody in particular.
+pub fn of_performers(a: &App, c: &Connection, who: &Viewer) -> Result<HashMap<i64, i64>> {
+    let mut n = HashMap::new();
+    let mut q = c.prepare_cached("SELECT scene_id,performer_id FROM sparks WHERE person_id=?1 AND performer_id IS NOT NULL
+        UNION ALL SELECT s.scene_id,x.performer_id FROM sparks s JOIN scene_performers x ON x.scene_id=s.scene_id WHERE s.person_id=?1 AND s.performer_id IS NULL
+        UNION ALL SELECT h.scene_id,x.performer_id FROM history h JOIN scene_performers x ON x.scene_id=h.scene_id WHERE h.person_id=?1 AND h.what='o'")?;
+    let mut rows = q.query([who.person])?;
+    while let Some(r) = rows.next()? { if r.get::<_, Option<i64>>(0)?.is_none_or(|s| a.index.can_see(who, s)) { *n.entry(r.get(1)?).or_insert(0) += 1; } }
+    Ok(n)
+}

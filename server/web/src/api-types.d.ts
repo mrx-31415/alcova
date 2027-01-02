@@ -1204,6 +1204,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sparks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My sparks in a scene, in the order they were given
+         * @description Those counted in Stash before aren't among them, as nothing but their time is known. `my.sparks` of the scene counts them too.
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Give a scene or a performer a spark
+         * @description Ratings, favourites and plays stay as they are.
+         */
+        post: operations["give"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sparks/whose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say who in the scene some of my sparks were for */
+        put: operations["whose"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sparks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take one of my sparks back */
+        delete: operations["take_back"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/{ticket}": {
         parameters: {
             query?: never;
@@ -6705,8 +6763,6 @@ export interface components {
             /** Format: int64 */
             last_played?: number | null;
             /** Format: int64 */
-            o: number;
-            /** Format: int64 */
             plays: number;
             /**
              * Format: int64
@@ -6718,6 +6774,11 @@ export interface components {
              * @description Where to go on, in seconds
              */
             resume_at: number;
+            /**
+             * Format: int64
+             * @description Sparks I gave it, with those counted in Stash before
+             */
+            sparks: number;
         };
         /** @enum {string} */
         Mode: "quick" | "full" | "path";
@@ -6871,6 +6932,11 @@ export interface components {
              * @example 80
              */
             rating?: number | null;
+            /**
+             * Format: int64
+             * @description Sparks I gave them, with those of scenes they are in that were for nobody in particular
+             */
+            sparks: number;
         };
         MyPick: {
             /**
@@ -7094,6 +7160,33 @@ export interface components {
             services: boolean;
             /** @description Why looking up didn't work */
             trouble?: string | null;
+        };
+        /**
+         * @example {
+         *       "performer": null,
+         *       "request": "b1f0",
+         *       "scene": 1,
+         *       "seconds": 95.5
+         *     }
+         */
+        NewSpark: {
+            /**
+             * Format: int64
+             * @description Who in the scene it is for. Left out, everyone in it
+             */
+            performer?: number | null;
+            /** @description Your own name for it, up to 64 characters. Sending the same again changes nothing */
+            request: string;
+            /**
+             * Format: int64
+             * @description Without one it is for the performer alone
+             */
+            scene?: number | null;
+            /**
+             * Format: double
+             * @description Where the video was
+             */
+            seconds?: number | null;
         };
         /**
          * @example {
@@ -7519,6 +7612,7 @@ export interface components {
             shape?: string[] | null;
             /** @description `scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size` */
             sort?: string | null;
+            sparks?: components["schemas"]["Between"] | null;
             /** @description Has any of these tags */
             tags?: number[] | null;
             tattoos?: boolean | null;
@@ -9402,6 +9496,29 @@ export interface components {
             /** @description The question, with `?` for what was put in it */
             sql?: string | null;
         };
+        Spark: {
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            at: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Who it was for; nobody means everyone in the scene
+             */
+            performer?: number | null;
+            /**
+             * Format: double
+             * @description Where the video was, if that is known
+             */
+            seconds?: number | null;
+        };
+        SparkKept: {
+            /** Format: int64 */
+            id: number;
+        };
         SpeedChange: {
             /**
              * Format: double
@@ -10641,6 +10758,23 @@ export interface components {
             query?: components["schemas"]["SceneQuery"] | null;
             /** @description These, in this order */
             scenes?: number[];
+        };
+        /**
+         * @example {
+         *       "performer": 1,
+         *       "sparks": [
+         *         1
+         *       ]
+         *     }
+         */
+        Whose: {
+            /**
+             * Format: int64
+             * @description `null` for everyone in it
+             */
+            performer?: number | null;
+            /** @description Of one scene, at most 100 */
+            sparks: number[];
         };
         /** @enum {string} */
         Why: "resolution" | "quality" | "smaller" | "filled" | "plays" | "first";
@@ -13578,6 +13712,128 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query: {
+                scene: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Spark"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    give: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSpark"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SparkKept"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    whose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Whose"];
+            };
+        };
+        responses: {
+            /** @description All of them are for that one now */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    take_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     media: {
         parameters: {
             query?: {
@@ -14614,7 +14870,7 @@ export interface operations {
             query?: {
                 /** @description Words in a name or another name */
                 q?: string;
-                /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size` */
+                /** @description `scenes` (the default), `name`, `age`, `added`, `rating`, `sparks` or `photo_size` */
                 sort?: string;
                 desc?: boolean;
                 /** @description Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */

@@ -3,7 +3,7 @@ use crate::api::{S, blocking, found};
 use crate::auth::Who;
 use crate::problem::{Json, Path, Problem, Query, R};
 use crate::scenes::Ref;
-use crate::{App, body, index, services};
+use crate::{App, body, index, index::Viewer, services};
 use anyhow::Result;
 use axum::extract::State;
 use rusqlite::{Connection, OptionalExtension};
@@ -28,7 +28,7 @@ pub struct PersonCard {
     /** A moving portrait to play where the photo is, made by a plugin */ pub clip: Option<crate::plugins::Clip>,
 }
 #[derive(Serialize, ToSchema, Default)]
-pub struct MyPerson { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool }
+pub struct MyPerson { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, /** Sparks I gave them, with those of scenes they are in that were for nobody in particular */ pub sparks: i64 }
 #[derive(Serialize, ToSchema)]
 pub struct People { pub items: Vec<PersonCard>, pub total: usize }
 
@@ -36,7 +36,7 @@ pub struct People { pub items: Vec<PersonCard>, pub total: usize }
 #[into_params(parameter_in = Query)]
 struct Look {
     /** Words in a name or another name */ #[serde(default)] q: String,
-    /** `scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size` */ #[serde(default)] sort: Option<String>, #[serde(default)] desc: Option<bool>,
+    /** `scenes` (the default), `name`, `age`, `added`, `rating`, `sparks` or `photo_size` */ #[serde(default)] sort: Option<String>, #[serde(default)] desc: Option<bool>,
     /** Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */ #[serde(default)] gender: Option<String>,
     /** Only favourites */ #[serde(default)] favorites: bool,
     #[serde(default)] offset: usize, /** 60 if left out, at most 500 */ #[serde(default)] limit: Option<usize>,
@@ -57,8 +57,10 @@ fn rows(c: &Connection) -> Result<HashMap<i64, Row>> {
                 country: r.get(15)?, tattoos: marked(16)?, piercings: marked(17)?, from: year(r.get(18)?), until: year(r.get(19)?), photo: r.get(20)?, photo_size: r.get(21)?, body: body::body(r.get::<_, Option<String>>(3)?.as_deref(), height, bust, cup, waist, hips) }))
         })?.collect::<rusqlite::Result<_>>()?)
 }
-fn mine(c: &Connection, who: i64) -> Result<HashMap<i64, MyPerson>> {
+fn mine(a: &App, c: &Connection, who: &Viewer) -> Result<HashMap<i64, MyPerson>> {
     let mut m: HashMap<i64, MyPerson> = HashMap::new();
+    for (i, n) in crate::sparks::of_performers(a, c, who)? { m.entry(i).or_default().sparks = n; }
+    let who = who.person;
     for (i, r) in c.prepare_cached("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind='performer'")?.query_map([who], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { m.entry(i).or_default().rating = Some(r); }
     for i in c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([who], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { m.entry(i).or_default().favorite = true; }
     Ok(m)
@@ -109,7 +111,7 @@ pub struct PeopleQuery {
     #[serde(default)] pub tattoos: Option<bool>, #[serde(default)] pub piercings: Option<bool>, /** Alive as far as is known */ #[serde(default)] pub alive: Option<bool>,
     /** Tied to an entry at a database */ #[serde(default)] pub linked: Option<bool>, #[serde(default)] pub photo: Option<bool>,
     /** Lacks at least one of these */ #[serde(default, skip_serializing_if = "Option::is_none")] pub missing: Option<Vec<Lack>>,
-    /** Scenes with them that you can see */ #[serde(default)] pub scenes: Option<Between>, /** Mine, 1 to 100 */ #[serde(default)] pub rating: Option<Between>,
+    /** Scenes with them that you can see */ #[serde(default)] pub scenes: Option<Between>, /** Mine, 1 to 100 */ #[serde(default)] pub rating: Option<Between>, /** Sparks I gave them */ #[serde(default, skip_serializing_if = "Option::is_none")] pub sparks: Option<Between>,
     /** A filter as `/scenes/query` takes it: only those who are in a scene you can see that fits all of it */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(value_type = Option<Object>)] pub in_scenes: Option<serde_json::Value>,
     /** Active at some time in these years */ #[serde(default)] pub active: Option<Between>,
     /** All of these have to fit */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub custom: Vec<CustomTest>,
@@ -134,7 +136,7 @@ pub fn every(a: &App, who: &Who, q: PeopleQuery) -> Result<Vec<i64>> { Ok(find(a
 pub fn listed(a: &App, who: &Who, q: PeopleQuery) -> Result<Vec<PersonCard>> { Ok(find(a, who, PeopleQuery { offset: 0, limit: Some(usize::MAX), ..q }, usize::MAX)?.items) }
 fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
     a.db.read(|c| {
-        let (rows, my) = (rows(c)?, mine(c, who.viewer.person)?);
+        let (rows, my) = (rows(c)?, mine(a, c, &who.viewer)?);
         // An empty list of genders is everyone.
         let genders: Option<Vec<String>> = q.gender.as_ref().filter(|g| !g.is_empty()).map(|g| g.iter().map(|x| x.to_uppercase()).collect());
         // Someone who hides some genders doesn't see them listed, unless they ask for them. Unknown genders stay.
@@ -156,13 +158,13 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
             // Someone whose gender isn't known is always shown: leaving them out would hide them for good.
             if r.gender.as_ref().is_some_and(|x| genders.as_ref().is_some_and(|g| !g.contains(x))) { return None; }
             if r.gender.as_ref().is_some_and(|g| hidden.contains(g)) { return None; }
-            let my = my.get(&id).map(|m| MyPerson { rating: m.rating, favorite: m.favorite }).unwrap_or_default();
+            let my = my.get(&id).map(|m| MyPerson { rating: m.rating, favorite: m.favorite, sparks: m.sparks }).unwrap_or_default();
             let age = age_of(r);
             let active = q.active.is_none_or(|w| r.from.is_some() && w.to.is_none_or(|t| r.from.unwrap() as f64 <= t) && w.from.is_none_or(|fr| r.until.is_none_or(|u| u as f64 >= fr)));
             let fits = (!q.favorites || my.favorite) && Between::fits(&q.age, f(age)) && Between::fits(&q.height_cm, f(r.height)) && Between::fits(&q.weight_kg, f(r.weight))
                 && Between::fits(&q.photo_size, f(r.photo_size)) && yes(q.photo_size_unknown, r.photo && r.photo_size.is_none())
                 && Between::fits(&q.bust, f(r.bust)) && Between::fits(&q.cup, f(r.cup)) && Between::fits(&q.waist, f(r.waist)) && Between::fits(&q.hips, f(r.hips))
-                && Between::fits(&q.scenes, Some(scenes as f64)) && Between::fits(&q.rating, f(my.rating)) && active
+                && Between::fits(&q.scenes, Some(scenes as f64)) && Between::fits(&q.rating, f(my.rating)) && Between::fits(&q.sparks, Some(my.sparks as f64)) && active
                 && one_of(&q.breast_type, r.kind.as_deref()) && one_of(&q.breasts, r.body.breasts) && one_of(&q.butt, r.body.butt) && one_of(&q.shape, r.body.shape) && one_of(&q.build, r.body.height)
                 && one_of(&q.hair, r.hair.as_deref()) && one_of(&q.eyes, r.eyes.as_deref()) && one_of(&q.ethnicity, r.ethnicity.as_deref()) && one_of(&q.country, r.country.as_deref())
                 && there.as_ref().is_none_or(|t| t.contains(&id)) && tagged.as_ref().is_none_or(|t| t.contains(&id)) && yes(q.tattoos, r.tattoos) && yes(q.piercings, r.piercings) && yes(q.alive, r.died.is_none())
@@ -182,6 +184,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
                 "height" => return last(*xh, *yh).then(y.scenes.cmp(&x.scenes)),
                 "photo_size" => return last(rows[&x.id].photo_size, rows[&y.id].photo_size).then(x.id.cmp(&y.id)),
                 "added" => added(x).cmp(&added(y)),
+                "sparks" => x.my.sparks.cmp(&y.my.sparks).then(x.scenes.cmp(&y.scenes)),
                 "rating" => return last(x.my.rating, y.my.rating).then(y.scenes.cmp(&x.scenes)),
                 _ => x.scenes.cmp(&y.scenes),
             };
@@ -270,7 +273,7 @@ fn load(a: &App, who: &Who, id: i64) -> Result<Option<Performer>> {
         p.tags = c.prepare_cached("SELECT t.id,t.name FROM performer_tags x JOIN tags t ON t.id=x.tag_id WHERE x.performer_id=?1 ORDER BY t.name")?.query_map([id], |r| Ok(Ref { id: r.get(0)?, name: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
         p.services = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='performer' AND item=?1 ORDER BY service")?.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
             .into_iter().map(|(s, i)| crate::scenes::Service { name: services::name(&s), page: services::person_page(&s, &i), service: s, id: i }).collect();
-        p.my = mine(c, who.viewer.person)?.remove(&id).unwrap_or_default();
+        p.my = mine(a, c, &who.viewer)?.remove(&id).unwrap_or_default();
         p.link_icons = a.work.settings().link_icons;
         p.can_look_up = services::all(a)?.iter().any(|s| s.has_key);
         p.clip = crate::plugins::clips(c, &[id])?.remove(&id);
