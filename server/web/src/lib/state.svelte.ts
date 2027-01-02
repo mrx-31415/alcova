@@ -106,7 +106,7 @@ class Shown {
   #before: View | null = null
   /** What decides which settings there are for me. */
   get rights(): Need[] {
-    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in], ['app', phoneApp], ['manages', this.me?.manages]]
+    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in], ['app', phoneApp]]
     return all.filter(([, yes]) => yes).map(([n]) => n)
   }
   /** What is typed in the bar while in Settings. */
@@ -182,7 +182,7 @@ class Shown {
   get forYou() { return this.me?.made_by.find(m => m.kind === 'recommendations')?.name ?? 'For you' }
   /** Plugins make pages in the background: which there are is asked again when that may have changed. */
   async morePages() { if (this.me) { const { pages, screens } = await api.get<Schemas['Me']>('/me'); if (this.me) { this.me.pages = pages; this.me.screens = screens } } }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'results', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'moods', 'page', 'screen'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'results', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'page', 'screen'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   /** What the panel's choices go into. */
   get set() { return target(this.view) }
   /** The filter as it was before a group was changed, for Cancel. */

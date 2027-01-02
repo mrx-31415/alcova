@@ -354,7 +354,7 @@ class CoreTest {
         ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_mood=7.1900000000; HttpOnly; Path=/; Max-Age=3600").build())
         ours.enqueue(MockResponse.Builder().code(204).addHeader("set-cookie", "alcova_profile=3; HttpOnly; Path=/; Max-Age=3600").build())
         api().mood(7); ours.takeRequest(); api().profile(3); val put = ours.takeRequest(); assertEquals("/api/v1/me/profile", put.url.encodedPath); assertEquals("""{"id":3}""", put.body!!.utf8())
-        ours.enqueue(MockResponse.Builder().code(200).body("""{"current":3,"manages":false,"profiles":[{"id":1,"name":"Robin","icon":null,"limit":null,"edits":null},{"id":3,"name":"Den","icon":"sofa"}]}""").addHeader("set-cookie", "alcova_mood=; HttpOnly; Path=/; Max-Age=0").build())
+        ours.enqueue(MockResponse.Builder().code(200).body("""{"current":3,"limits":false,"profiles":[{"id":1,"name":"Robin","icon":null,"limit":null,"edits":true},{"id":3,"name":"Den","icon":"sofa"}]}""").addHeader("set-cookie", "alcova_mood=; HttpOnly; Path=/; Max-Age=0").build())
         val p: Profiles = api().get("/me/profiles"); assertEquals("Den", p.now?.name)
         assertEquals("alcova_mood=7.1900000000; alcova_profile=3", ours.takeRequest().headers["cookie"]); assertTrue(kept!!.startsWith("alcova_profile=3")); assertEquals(1, kept!!.lines().size)
         ours.close(); other.close()

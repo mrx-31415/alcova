@@ -87,7 +87,8 @@ async fn walk(scene: i64) {
         INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0),(11,'hidden collection','hidden',NULL,0,0); INSERT INTO collection_scenes VALUES(1,1,0),(1,5,1),(11,5,0)")?)).unwrap();
     let two = Client::signed_in(&a, "Two").await;
     assert_eq!(two.ask("GET", "/scenes/5", None).await.status, 200, "without a limit it is there");
-    a.db.write(|c| Ok(c.execute("UPDATE profiles SET filter=?1 WHERE person_id=2", [NOT_HIDDEN])?)).unwrap();
+    // The device is in it, and not just in the only one there is: some of these calls make another.
+    a.db.write(|c| { c.execute("UPDATE profiles SET filter=?1 WHERE person_id=2", [NOT_HIDDEN])?; Ok(c.execute("UPDATE sessions SET profile_id=(SELECT id FROM profiles WHERE person_id=2) WHERE person_id=2", [])?) }).unwrap();
     let mut tells = vec![];
     for c in CALLS.iter().filter(|c| !["/setup", "/sessions"].contains(&c.1)) {
         let m = c.0.to_uppercase();
@@ -326,7 +327,7 @@ async fn a_profile_has_only_what_is_within_its_limit() {
     let (own, tv, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     let filter: Value = serde_json::from_str(NOT_HIDDEN).unwrap();
     own.ask("PATCH", "/me", Some(json!({"settings": {"theme": "dusk"}}))).await;
-    let made = own.ask("POST", "/me/profiles", Some(json!({"name": " Living room ", "icon": "sofa", "filter": filter, "copy": true}))).await;
+    let made = own.ask("POST", "/me/profiles", Some(json!({"name": " Living room ", "icon": "sofa", "filter": filter, "edits": false, "copy": true}))).await;
     let v = made.json();
     assert_eq!((made.status, &v["name"], &v["limit"]["scenes"], &v["edits"]), (StatusCode::CREATED, &json!("Living room"), &json!(48), &json!(false)));
     let id = v["id"].as_i64().unwrap();
@@ -344,16 +345,27 @@ async fn a_profile_has_only_what_is_within_its_limit() {
     assert_eq!(total(&tv).await, 1);
     let outside = |r: &crate::tests::Answer| (r.status.as_u16(), r.headers.contains_key(crate::moods::HEADER));
     assert_eq!((outside(&tv.ask("GET", "/scenes/2", None).await), outside(&tv.ask("GET", "/scenes/5", None).await)), ((200, true), (404, false)));
-    // Nothing there tells that it has a limit, and nothing leads out of it but switching.
+    // Nothing there tells that it has a limit, and looking after the library is elsewhere.
     let me = tv.ask("GET", "/me", None).await.json();
-    assert_eq!((&me["profile"], &me["manages"], &me["administrator"], &me["can_edit"], &me["settings"]), (&json!(id), &json!(false), &json!(false), &json!(false), &json!({"theme": "dusk"})));
+    assert_eq!((&me["profile"], &me["administrator"], &me["can_edit"], &me["settings"]), (&json!(id), &json!(false), &json!(false), &json!({"theme": "dusk"})));
     let list = tv.ask("GET", "/me/profiles", None).await.json();
-    assert_eq!((&list["current"], &list["profiles"][1]), (&json!(id), &json!({"id": id, "name": "Living room", "icon": "sofa", "limit": null, "edits": null})));
-    for (m, path, b) in [("GET", "/me/keys", Value::Null), ("POST", "/me/keys", json!({"name": "k", "scope": "read"})), ("DELETE", "/me/keys/1", Value::Null), ("PATCH", "/me", json!({"name": "New"})), ("POST", "/me/profiles", json!({"name": "x"})), ("PATCH", &format!("/me/profiles/{id}"), json!({"filter": null})),
-        ("DELETE", "/me/profiles/11", Value::Null), ("POST", "/pairings/ABCDEF/confirm", Value::Null), ("PATCH", "/scenes/1", json!({"title": "x"})), ("GET", "/libraries/1/folders", Value::Null)] {
+    assert_eq!((&list["current"], &list["limits"], &list["profiles"][1]), (&json!(id), &json!(false), &json!({"id": id, "name": "Living room", "icon": "sofa", "limit": null, "edits": false})));
+    for (m, path, b) in [("PATCH", "/scenes/1", json!({"title": "x"})), ("GET", "/libraries/1/folders", Value::Null)] {
         let r = tv.ask(m, path, (!b.is_null()).then_some(b)).await; assert!([403, 404, 405].contains(&r.status.as_u16()), "{m} {path}: {}", r.status);
     }
-    assert_eq!(tv.ask("GET", "/sessions", None).await.json().as_array().unwrap().len(), 1, "only the device itself");
+    // What one shows is chosen where everything is there to choose from, and that one stays.
+    for (m, path, b, field) in [("POST", "/me/profiles".to_string(), json!({"name": "x", "filter": filter}), "filter"), ("PATCH", format!("/me/profiles/{id}"), json!({"filter": null}), "filter"), ("PATCH", "/me/profiles/11".into(), json!({"guesses": false}), "filter"), ("DELETE", "/me/profiles/11".into(), Value::Null, "id"), ("DELETE", format!("/me/profiles/{id}"), Value::Null, "id")] {
+        let r = tv.ask(m, &path, (!b.is_null()).then_some(b)).await; assert_eq!((r.status.as_u16(), &r.json()["error"]["field"]), (400, &json!(field)), "{m} {path}");
+    }
+    // The rest is done from any of them: the account is the person's.
+    let other = tv.ask("POST", "/me/profiles", Some(json!({"name": "Other"}))).await.json();
+    assert_eq!((&other["limit"], &other["edits"]), (&Value::Null, &json!(true)));
+    assert_eq!(own.ask("GET", "/me/profiles", None).await.json()["profiles"][2]["name"], "Other");
+    assert_eq!(tv.ask("PATCH", "/me/profiles/11", Some(json!({"icon": "leaf"}))).await.json()["icon"], "leaf");
+    assert_eq!(tv.ask("DELETE", &format!("/me/profiles/{}", other["id"]), None).await.status, 204);
+    assert_eq!(tv.ask("POST", "/me/keys", Some(json!({"name": "k", "scope": "read"}))).await.status, 201);
+    assert_eq!(tv.ask("GET", "/me/keys", None).await.json().as_array().unwrap().len(), 1);
+    assert_eq!(tv.ask("GET", "/sessions", None).await.json().as_array().unwrap().len(), 2);
     // The copy has what is within, and goes its own way.
     let rows = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [id], |r| r.get::<_, Option<String>>(0))?)).unwrap().unwrap_or_default();
     assert_eq!(rows("SELECT group_concat(kind||item||':'||rating) FROM ratings WHERE profile_id=?1"), "scene1:90");
@@ -361,10 +373,10 @@ async fn a_profile_has_only_what_is_within_its_limit() {
     assert_eq!(rows("SELECT group_concat(left_id||'-'||right_id||coalesce(scene_id,'')) FROM picks WHERE profile_id=?1"), "1-2");
     assert_eq!(tv.ask("PUT", "/me/ratings/scene/1", Some(json!({"rating": 10}))).await.status, 204);
     assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT rating FROM ratings WHERE profile_id=11 AND item=1", [], |r| r.get::<_, i64>(0))?)).unwrap(), 90);
-    // With editing, the scenes within can be changed, but looking after the library and the account stays out.
+    // With editing, the scenes within can be changed, but looking after the library stays out.
     assert_eq!(own.ask("PATCH", &format!("/me/profiles/{id}"), Some(json!({"edits": true}))).await.json()["edits"], true);
     assert!(tv.ask("PATCH", "/scenes/1", Some(json!({"title": "x"}))).await.status.is_success());
-    assert_eq!((tv.ask("PATCH", "/scenes/5", Some(json!({"title": "x"}))).await.status.as_u16(), tv.ask("GET", "/me", None).await.json()["administrator"].clone(), tv.ask("GET", "/me/keys", None).await.status.as_u16()), (404, json!(false), 403));
+    assert_eq!((tv.ask("PATCH", "/scenes/5", Some(json!({"title": "x"}))).await.status.as_u16(), tv.ask("GET", "/me", None).await.json()["administrator"].clone()), (404, json!(false)));
     // A plugin is asked with the limit as well.
     let p = crate::auth::of_profile(&a, id, crate::auth::Scope::Read).unwrap().unwrap();
     assert_eq!(p.viewer.within.unwrap().len(), 48);
@@ -387,13 +399,15 @@ async fn what_profiles_refuse_and_how_they_go() {
     // The first one goes by the person's name until it has its own.
     let first = async || own.ask("GET", "/me/profiles", None).await.json()["profiles"][0]["name"].clone();
     for (path, name, then) in [("/me", "Robin", "Robin"), ("/me/profiles/11", "Me", "Me"), ("/me", "One", "Me")] { assert!(own.ask("PATCH", path, Some(json!({"name": name}))).await.status.is_success()); assert_eq!(first().await, then); }
-    // There is always one left to manage them from.
+    // There is always one left that has everything.
     assert_eq!(own.ask("DELETE", "/me/profiles/11", None).await.json()["error"]["field"], "id");
-    for b in [json!({"edits": false}), json!({"filter": {"field": "id", "op": "any", "value": [1]}})] { assert_eq!(own.ask("PATCH", "/me/profiles/11", Some(b)).await.status, 400); }
+    assert_eq!(own.ask("PATCH", "/me/profiles/11", Some(json!({"filter": {"field": "id", "op": "any", "value": [1]}}))).await.status, 400);
+    // Changing things is turned off and on again in the same one.
+    for on in [false, true] { assert_eq!(own.ask("PATCH", "/me/profiles/11", Some(json!({"edits": on}))).await.json()["edits"], on); let me = own.ask("GET", "/me", None).await.json(); assert_eq!((&me["administrator"], &me["profile"]), (&json!(on), &json!(11)), "still in the same one"); }
     assert_eq!(own.ask("PATCH", "/me/profiles/12", Some(json!({"name": "Mine"}))).await.status, 404, "someone else's");
-    // Without editing it has no limit, but it is no place to manage things from.
+    // A new one may change things unless it is told not to, and is asked for limits as it has none.
     tv.ask("PUT", "/me/profile", Some(json!({"id": id}))).await;
-    assert_eq!((tv.ask("GET", "/me/profiles", None).await.json()["manages"].clone(), tv.ask("GET", "/scenes/5", None).await.status.as_u16()), (json!(false), 200));
+    assert_eq!((tv.ask("GET", "/me/profiles", None).await.json()["limits"].clone(), tv.ask("GET", "/me", None).await.json()["can_edit"].clone(), tv.ask("GET", "/scenes/5", None).await.status.as_u16()), (json!(true), json!(true), 200));
     let v = own.ask("PATCH", &format!("/me/profiles/{id}"), Some(json!({"name": "Den", "filter": {"field": "id", "op": "any", "value": [1]}, "editor": {"a": 1}}))).await.json();
     assert_eq!((&v["name"], &v["limit"]["scenes"], &v["limit"]["editor"]), (&json!("Den"), &json!(1), &json!({"a": 1})));
     assert_eq!(tv.ask("GET", "/scenes/5", None).await.status, 404, "with the next request");

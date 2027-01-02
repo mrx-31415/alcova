@@ -1,5 +1,5 @@
 /** Every settings page and what is on it, for the menu and for finding one setting. A new setting gets a line here. */
-export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in' | 'app' | 'manages'
+export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in' | 'app'
 /** `words` are its help, its choices and what else people call it. `id` is the row on the page: id="s-…". */
 export type Setting = { id: string; name: string; words: string; needs?: Need; /** Only on the page in some states, such as once a database has a key. */ sometimes?: true }
 export type Section = { id: string; name: string; icon: string; /** What is on it, in a few words */ about: string; words: string; /** Any one of several is enough. */ needs?: Need | Need[]; /** Not in the menu, which links to it elsewhere. */ unlisted?: true; settings: Setting[] }
@@ -30,15 +30,18 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'genders', name: 'Show performers who are', words: 'gender women men trans intersex non-binary hide list' },
       { id: 'lists', name: 'Lists for you', words: 'recommendations suggestions curator recommended', needs: 'lists' },
     ] },
+    { id: 'moods', name: 'Moods', icon: 'mood', about: 'What you feel like watching now', words: 'filter everywhere hide leave out feeling only never', settings: [
+      { id: 'make-mood', name: 'Make a mood', words: 'new add filter only never' },
+    ] },
     { id: 'profiles', name: 'Profiles', icon: 'mood-two', about: 'Other ways in, for who is watching', words: 'user account guest living room company limit hide', settings: [
       { id: 'switch', name: 'Switch profile', words: 'change use other device' },
-      { id: 'make', name: 'Make a profile', words: 'new add limit only never', needs: 'manages' },
+      { id: 'make', name: 'Make a profile', words: 'new add limit only never' },
     ] },
     { id: 'account', name: 'Account', icon: 'people', about: 'Name, password and devices', words: 'profile user me', settings: [
-      { id: 'name', name: 'Name', words: 'username rename', needs: 'manages' },
-      { id: 'password', name: 'Password', words: 'change choose old new security sign in login', needs: 'manages' },
+      { id: 'name', name: 'Name', words: 'username rename' },
+      { id: 'password', name: 'Password', words: 'change choose old new security sign in login' },
       { id: 'devices', name: 'Signed-in devices', words: 'my devices sessions sign out phone computer tv log out' },
-      { id: 'pair', name: 'Sign in a device', words: 'tv app code pair pairing link connect phone television qr', needs: 'manages' },
+      { id: 'pair', name: 'Sign in a device', words: 'tv app code pair pairing link connect phone television qr' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
     ] },
     { id: 'help', name: 'Help', icon: 'help', about: 'Tours, the guide, report a problem', words: 'support how to learn', unlisted: true, settings: [
@@ -47,7 +50,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'guide', name: 'The guide', words: 'help manual documentation instructions steps' },
       { id: 'report', name: 'Report a problem or ask for something', words: 'github issue bug feature request feedback contact support' },
     ] },
-    { id: 'api', name: 'API', icon: 'out', about: 'Keys for scripts and other apps', words: 'developer requests', needs: 'manages', settings: [
+    { id: 'api', name: 'API', icon: 'out', about: 'Keys for scripts and other apps', words: 'developer requests', settings: [
       { id: 'keys', name: 'API keys', words: 'token scripts apps access make key remove' },
       { id: 'explorer', name: 'API explorer', words: 'requests developer documentation' },
     ] },
@@ -122,6 +125,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
 const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', 'account/tour': 'help/tour', 'account/help': 'help/pages', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
 /** The parts of an address in Settings, or null when it is right already. */
 export function moved(path: string[]): string[] | null {
+  if (path[0] === 'moods') return ['settings', ...path]
   const to = path[0] === 'settings' && (MOVED[path.slice(1, 3).join('/')] ?? MOVED[path[1]])
   return to ? ['settings', ...to.split('/')] : null
 }

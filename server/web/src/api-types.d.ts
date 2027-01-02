@@ -1239,14 +1239,14 @@ export interface paths {
         post?: never;
         /**
          * Remove a profile, with its history, ratings and moods
-         * @description Devices that are in it open in your own one then.
+         * @description Devices that are in it open in the first one without a limit then, so the last of those stays.
          */
         delete: operations["remove"];
         options?: never;
         head?: never;
         /**
          * Change a profile. Devices that are in it follow with their next request
-         * @description The one you are in keeps its editing and has no limit, so that there is always one to manage them from.
+         * @description What one shows is chosen from a profile without a limit, and that one can't be limited itself.
          */
         patch: operations["change"];
         trace?: never;
@@ -6799,8 +6799,6 @@ export interface components {
             id: number;
             /** @description Plugins that are on and make what people see, such as moving portraits */
             made_by: components["schemas"]["Maker"][];
-            /** @description Whether the account and its profiles can be looked after here */
-            manages: boolean;
             name: string;
             /** @description Pages plugins made for you */
             pages: components["schemas"]["MyPage"][];
@@ -7298,8 +7296,11 @@ export interface components {
             /** @description Start with a copy of your ratings, favorites and picks, of what is within its limit */
             copy?: boolean;
             editor?: Record<string, never> | null;
-            /** @description Whether the library can be changed in it, if you may */
-            edits?: boolean;
+            /**
+             * @description Whether the library can be changed in it, if you may
+             * @default true
+             */
+            edits: boolean;
             /** @description Its limit, as for a mood. Without one everything you see is in it */
             filter?: Record<string, never> | null;
             /** @default true */
@@ -8363,8 +8364,8 @@ export interface components {
             message: string;
         };
         Profile: {
-            /** @description Whether the library can be changed in it, if you may. Only told where profiles are managed */
-            edits?: boolean | null;
+            /** @description Whether the library can be changed in it, if you may */
+            edits: boolean;
             /** @description As that of a mood */
             icon?: string | null;
             /** Format: int64 */
@@ -8379,8 +8380,8 @@ export interface components {
              * @description The one this device is in
              */
             current: number;
-            /** @description Whether they can be changed from this one: not in one with a limit, or without editing */
-            manages: boolean;
+            /** @description Whether limits are told and can be set from here: only in a profile without one, as elsewhere not everything is there to choose from */
+            limits: boolean;
             profiles: components["schemas"]["Profile"][];
         };
         Progress: {

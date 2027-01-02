@@ -74,10 +74,10 @@ class Moods {
     if (keep) draft.view = { ...($state.snapshot(app.scenes) as View), q: '' }
     this.panel = null; sessionStorage.removeItem(KEPT); all.on = false
     app.scenes = $state.snapshot(p.own) as View; app.changed(); this.#again()
-    this.draft = draft; location.hash = (draft.profile ? '#/settings/profiles/' : '#/moods/') + (draft.id ?? 'new')
+    this.draft = draft; location.hash = (draft.profile ? '#/settings/profiles/' : '#/settings/moods/') + (draft.id ?? 'new')
   }
   /** Makes one from the filter on the page. */
-  from(view: View) { this.draft = { id: null, name: '', icon: null, guesses: true, view: { ...($state.snapshot(view) as View), q: '' } }; location.hash = '#/moods/new' }
+  from(view: View) { this.draft = { id: null, name: '', icon: null, guesses: true, view: { ...($state.snapshot(view) as View), q: '' } }; location.hash = '#/settings/moods/new' }
   /** The next person using this tab starts without them. */
   clear() { this.list = []; this.current = null; this.known = false; this.panel = null; this.draft = null; all.on = false; sessionStorage.removeItem(KEPT) }
 }

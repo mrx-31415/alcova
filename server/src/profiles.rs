@@ -26,14 +26,14 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 struct Limit { /** As for `/scenes/query` */ #[schema(value_type = Object)] filter: Value, /** What a plugin found and nobody answered yet also leaves a scene out */ guesses: bool, /** Optional editable choices for the client that saved it */ #[schema(value_type = Option<Object>)] editor: Option<Value>,
     /** How many scenes fit. Nothing if the filter no longer works: then the profile is empty */ scenes: Option<u64> }
 #[derive(Serialize, ToSchema)]
-struct Profile { id: i64, #[schema(example = "Living room")] name: String, /** As that of a mood */ icon: Option<String>, /** Only told where profiles are managed */ limit: Option<Limit>, /** Whether the library can be changed in it, if you may. Only told where profiles are managed */ edits: Option<bool> }
+struct Profile { id: i64, #[schema(example = "Living room")] name: String, /** As that of a mood */ icon: Option<String>, /** Only told in a profile without one */ limit: Option<Limit>, /** Whether the library can be changed in it, if you may */ edits: bool }
 #[derive(Serialize, ToSchema)]
-struct Profiles { /** The one this device is in */ current: i64, /** Whether they can be changed from this one: not in one with a limit, or without editing */ manages: bool, profiles: Vec<Profile> }
+struct Profiles { /** The one this device is in */ current: i64, /** Whether limits are told and can be set from here: only in a profile without one, as elsewhere not everything is there to choose from */ limits: bool, profiles: Vec<Profile> }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"name": "Living room", "filter": {"not": {"field": "tags", "op": "any", "value": [12], "children": true}}, "copy": true}))]
 struct NewProfile { name: String, icon: Option<String>, /** Its limit, as for a mood. Without one everything you see is in it */ #[schema(value_type = Option<Object>)] filter: Option<Value>, #[serde(default = "yes")] #[schema(default = true)] guesses: bool, #[schema(value_type = Option<Object>)] editor: Option<Value>,
-    /** Whether the library can be changed in it, if you may */ #[serde(default)] edits: bool, /** Start with a copy of your ratings, favorites and picks, of what is within its limit */ #[serde(default)] copy: bool }
+    /** Whether the library can be changed in it, if you may */ #[serde(default = "yes")] #[schema(default = true)] edits: bool, /** Start with a copy of your ratings, favorites and picks, of what is within its limit */ #[serde(default)] copy: bool }
 /// What is left out stays as it is
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -47,19 +47,20 @@ type Row = (i64, String, Option<String>, Option<String>, bool, Option<String>, b
 const COLUMNS: &str = "id,name,icon,filter,guesses,editor,edits";
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> { Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)) }
 fn profile(a: &App, who: &Who, (id, name, icon, filter, guesses, editor, edits): Row) -> Result<Profile> {
-    if !who.main { return Ok(Profile { id, name, icon, limit: None, edits: None }) }
+    if who.limit.is_some() { return Ok(Profile { id, name, icon, limit: None, edits }) }
     let limit = filter.map(|f| -> Result<Limit> {
         let filter: Value = serde_json::from_str(&f)?;
         let scenes = within(a, &Viewer { profile: id, ..who.viewer.clone() }, &filter, guesses).ok().map(|w| w.len());
         Ok(Limit { filter, guesses, scenes, editor: editor.and_then(|e| serde_json::from_str(&e).ok()) })
     }).transpose()?;
-    Ok(Profile { id, name, icon, limit, edits: Some(edits) })
+    Ok(Profile { id, name, icon, limit, edits })
 }
 fn may(who: &Who) -> R<()> {
-    who.must_be_main()?;
     if who.scope != Scope::Admin { return Err(Problem::forbidden("This key can't change profiles")) }
     Ok(())
 }
+/// A limit is only set from a profile without one. So there is always one left that has everything, if that one can't be removed either.
+fn chooses(who: &Who) -> R<()> { if who.limit.is_none() { Ok(()) } else { Err(Problem::field("filter", "What a profile shows is chosen in one without a limit")) } }
 fn taken(c: &Connection, person: i64, name: &str, but: Option<i64>) -> Result<()> {
     if c.prepare_cached("SELECT 1 FROM profiles WHERE person_id=?1 AND name=?2 AND id IS NOT ?3")?.exists(params![person, name, but])? { return Err(Problem::field("name", "You already have a profile with this name").into()) }
     Ok(())
@@ -71,7 +72,7 @@ async fn profiles(State(a): S, who: Who) -> R<Json<Profiles>> {
     blocking(move || {
         let rows = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {COLUMNS} FROM profiles WHERE person_id=?1 ORDER BY id"))?.query_map([who.id], row)?.collect::<rusqlite::Result<Vec<_>>>()?))?;
         let profiles = rows.into_iter().map(|r| profile(&a, &who, r)).collect::<Result<_>>()?;
-        Ok(Json(Profiles { current: who.profile, manages: who.main, profiles }))
+        Ok(Json(Profiles { current: who.profile, limits: who.limit.is_none(), profiles }))
     }).await
 }
 /// Make a profile
@@ -82,6 +83,7 @@ async fn make(State(a): S, who: Who, Json(b): Json<NewProfile>) -> R<(StatusCode
     may(&who)?;
     let name = named(&b.name)?;
     drawn(b.icon.as_deref())?;
+    if b.filter.is_some() { chooses(&who)?; }
     blocking(move || {
         if let Some(f) = &b.filter { works(&a, &who, f)?; }
         let taste = if b.copy { Some(a.db.read(|c| taste(&a, c, &who, b.filter.as_ref(), b.guesses))?) } else { None };
@@ -100,6 +102,7 @@ async fn make(State(a): S, who: Who, Json(b): Json<NewProfile>) -> R<(StatusCode
 /// What someone has an opinion on and can be seen within a limit, by kind.
 fn taste(a: &App, c: &Connection, who: &Who, filter: Option<&Value>, guesses: bool) -> Result<Vec<(&'static str, Vec<i64>)>> {
     let limit = filter.map(|f| within(a, &who.viewer, f, guesses)).transpose()?;
+    // Not within the limit of the one it is made from, which the new one doesn't have.
     let seen = Viewer { within: limit, ..who.viewer.clone() };
     ["scene", "performer", "studio", "tag"].into_iter().map(|kind| {
         let all: HashSet<i64> = c.prepare_cached("SELECT item FROM ratings WHERE profile_id=?1 AND kind=?2 UNION SELECT item FROM favorites WHERE profile_id=?1 AND kind=?2 UNION SELECT left_id FROM picks WHERE profile_id=?1 AND kind=?2 UNION SELECT right_id FROM picks WHERE profile_id=?1 AND kind=?2")?
@@ -119,14 +122,14 @@ fn copy(c: &Connection, from: i64, to: i64, kind: &str, ids: &[i64]) -> Result<(
 }
 /// Change a profile. Devices that are in it follow with their next request
 ///
-/// The one you are in keeps its editing and has no limit, so that there is always one to manage them from.
+/// What one shows is chosen from a profile without a limit, and that one can't be limited itself.
 #[utoipa::path(patch, path = "/me/profiles/{id}", tag = "Me", params(("id" = i64, Path)), request_body = ChangeProfile, responses((status = 200, body = Profile)))]
 async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<ChangeProfile>) -> R<Json<Profile>> {
     may(&who)?;
     let name = b.name.as_deref().map(named).transpose()?;
     drawn(b.icon.as_ref().and_then(Option::as_deref))?;
     if id == who.profile && matches!(b.filter, Some(Some(_))) { return Err(Problem::field("filter", "You are in this profile. Limit another one")) }
-    if id == who.profile && b.edits == Some(false) { return Err(Problem::field("edits", "You are in this profile. Switch to another one first")) }
+    if b.filter.is_some() || b.guesses.is_some() || b.editor.is_some() { chooses(&who)?; }
     blocking(move || {
         if let Some(Some(f)) = &b.filter { works(&a, &who, f)?; }
         let r = a.db.write(|c| {
@@ -145,13 +148,17 @@ async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Change
 }
 /// Remove a profile, with its history, ratings and moods
 ///
-/// Devices that are in it open in your own one then.
+/// Devices that are in it open in the first one without a limit then, so the last of those stays.
 #[utoipa::path(delete, path = "/me/profiles/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
 async fn remove(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
     may(&who)?;
     if id == who.profile { return Err(Problem::field("id", "You are in this profile. Switch to another one first")) }
     blocking(move || {
-        if a.db.write(|c| Ok(c.execute("DELETE FROM profiles WHERE id=?1 AND person_id=?2", [id, who.id])?))? == 0 { return Err(Problem::not_found().into()) }
+        a.db.write(|c| {
+            if c.execute("DELETE FROM profiles WHERE id=?1 AND person_id=?2", [id, who.id])? == 0 { return Err(Problem::not_found().into()) }
+            if !c.prepare_cached("SELECT 1 FROM profiles WHERE person_id=?1 AND filter IS NULL")?.exists([who.id])? { return Err(Problem::field("id", "This one has to stay, as it is the only one that shows everything").into()) }
+            Ok(())
+        })?;
         Ok(StatusCode::NO_CONTENT)
     }).await
 }

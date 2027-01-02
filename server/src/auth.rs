@@ -32,14 +32,13 @@ pub enum Scope { Read, Edit, Admin }
 
 /// The person asking, and how they came in.
 #[derive(Clone, Debug)]
-pub struct Who { /** The person, for what has to do with signing in, libraries and what they may do */ pub id: i64, /** The one of their profiles that is in use. Everything personal goes by this */ pub profile: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** Whether it has no limit and may change things. Only there are the account and its profiles looked after: else one could get out of a limit */ pub main: bool, /** What its limit says. It is on the viewer already */ pub limit: Option<(String, bool)>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<crate::moods::In> }
+pub struct Who { /** The person, for what has to do with signing in, libraries and what they may do */ pub id: i64, /** The one of their profiles that is in use. Everything personal goes by this */ pub profile: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>>, /** What its limit says. It is on the viewer already */ pub limit: Option<(String, bool)>, /** The one this device is in, which isn't applied to every request */ pub mood: Option<crate::moods::In> }
 impl Who {
     pub fn must_administer(&self) -> R<()> {
         if self.admin && self.scope == Scope::Admin { Ok(()) } else { Err(Problem::forbidden("Only an administrator can do this")) }
     }
 }
 impl Who {
-    pub fn must_be_main(&self) -> R<()> { if self.main { Ok(()) } else { Err(Problem::forbidden("This can't be done in this profile")) } }
     pub fn must_edit(&self) -> R<()> {
         if (self.admin || self.can_edit) && self.scope >= Scope::Edit { Ok(()) } else { Err(Problem::forbidden("You can look at this library, not change it")) }
     }
@@ -85,13 +84,13 @@ fn who(c: &Connection, id: i64, profile: Option<i64>, scope: Scope, session: Opt
     let Some((admin, can_edit)) = c.prepare_cached("SELECT role='admin',can_edit FROM people WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
     // Never one of somebody else, whatever was asked for.
     type Row = (i64, Option<String>, bool, bool);
-    let (profile, filter, guesses, edits): Row = c.prepare_cached("SELECT id,filter,guesses,edits FROM profiles WHERE person_id=?1 ORDER BY id IS ?2 DESC,filter IS NULL AND edits DESC,id LIMIT 1")?.query_row((id, profile), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-    let main = filter.is_none() && edits;
-    let (admin, can_edit) = (admin && main, (admin || can_edit) && edits);
+    let (profile, filter, guesses, edits): Row = c.prepare_cached("SELECT id,filter,guesses,edits FROM profiles WHERE person_id=?1 ORDER BY id IS ?2 DESC,filter IS NULL DESC,id LIMIT 1")?.query_row((id, profile), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    // Looking after the library shows all of it, so nobody does that within a limit.
+    let (admin, can_edit) = (admin && edits && filter.is_none(), (admin || can_edit) && edits);
     // Administrators too: a library that isn't for them stays out of sight until they are added to it.
     let seen: Vec<i64> = c.prepare_cached("SELECT id FROM libraries l WHERE everyone OR EXISTS(SELECT 1 FROM library_people WHERE library_id=l.id AND person_id=?1)")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let all: i64 = c.prepare_cached("SELECT count(*) FROM libraries")?.query_row([], |r| r.get(0))?;
-    Ok(Some(Who { id, profile, admin, can_edit, viewer: Viewer { profile, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit, within: None }, scope, session, main, limit: filter.map(|f| (f, guesses)), mood: None }))
+    Ok(Some(Who { id, profile, admin, can_edit, viewer: Viewer { profile, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit, within: None }, scope, session, limit: filter.map(|f| (f, guesses)), mood: None }))
 }
 
 fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {

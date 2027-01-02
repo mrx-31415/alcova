@@ -82,7 +82,7 @@ You should see its name where it said **Saved filters**, and **Edited** once you
 
 A mood is a filter for all of Alcova at once: every list, count and search follows it, and so do the lists plugins make for you.
 
-1. Press **Mood** in the bar at the top, and then **Make a mood**.
+1. Press **Mood** in the bar at the top, and then **Make a mood**. They are also in **Settings**, under **Moods**.
 2. Give it a name, and an icon if you like: it takes the place of the moon in the bar while you are in this mood. Under **Only**, choose tags, performers or studios a scene must have at least one of. Under **Never**, choose
    what you don't want to see.
 3. Press **Save and use**. The line above the button says how many scenes are left.
@@ -106,15 +106,17 @@ with someone else.
 
 1. Open **Settings**, then **Profiles**, and press **Make a profile**.
 2. Give it a name. Under **Only** and **Never**, choose what is in it, as for a mood. Leave both empty for everything.
-3. Keep **Start with your taste** on to bring your ratings, favourites and picks along.
+3. Turn **Allow changes** off if someone else will have the remote and nothing should change. Keep **Start with your taste** on to
+   bring your ratings, favourites and picks along.
 4. Press **Save**. Then press the button with the moon at the top, which now shows the icon of your profile, and choose the other one under
    **Profile**. The device stays in that profile until you switch again in the same place.
 
 What is outside the limit is not there at all: not in lists, not in search and not by its address. Nothing on the screen says
-that something is left out, but everyone can see the names of your profiles in the list. There is no code to switch back yet.
+that something is left out, but everyone can see the names of your profiles in the list, and switch. To keep someone out, give them a sign-in of their own
+instead.
 
-You should see the number of scenes change. Pages that look after the library, and your password and keys, are only in a profile
-without a limit that may make changes.
+You should see the number of scenes change. Profiles can be changed from any of them, but what one shows is chosen in a profile
+without a limit. Settings for the library itself are only there too.
 
 On a TV, press Left from **Home**, and then OK. The button shows once there are two. **Switch profile** in **Settings** does the same.
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { Schemas } from './api'
 import { rows } from './plugins'
 import { findSettings, moved, named, PARTS, type Need } from './settings'
-const ALL: Need[] = ['administrator', 'manages', 'portraits', 'lists', 'signing-in', 'app'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
+const ALL: Need[] = ['administrator', 'portraits', 'lists', 'signing-in', 'app'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
 const pages = Object.values(import.meta.glob('../*.svelte', { query: '?raw', import: 'default', eager: true })) as string[]
 const sections = PARTS.flatMap(p => p.sections)
 
@@ -76,6 +76,7 @@ test('pages that moved are found by their old address', () => {
   expect(moved(['settings', 'access', 'ask'])).toEqual(['settings', 'system'])
   expect(moved(['settings', 'look', 'autoplay'])).toEqual(['settings', 'playback', 'autoplay'])
   expect(moved(['settings', 'account', 'genders'])).toEqual(['settings', 'taste', 'genders'])
+  expect(moved(['moods', '3'])).toEqual(['settings', 'moods', '3'])
   for (const right of [['settings'], ['settings', 'look'], ['settings', 'look', 'theme'], ['settings', 'system', 'log'], ['people']]) expect(moved(right)).toBeNull()
 })
 

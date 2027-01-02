@@ -3842,7 +3842,7 @@
           "Me"
         ],
         "summary": "Remove a profile, with its history, ratings and moods",
-        "description": "Devices that are in it open in your own one then.",
+        "description": "Devices that are in it open in the first one without a limit then, so the last of those stays.",
         "operationId": "remove",
         "parameters": [
           {
@@ -3876,7 +3876,7 @@
           "Me"
         ],
         "summary": "Change a profile. Devices that are in it follow with their next request",
-        "description": "The one you are in keeps its editing and has no limit, so that there is always one to manage them from.",
+        "description": "What one shows is chosen from a profile without a limit, and that one can't be limited itself.",
         "operationId": "change",
         "parameters": [
           {
@@ -19628,7 +19628,6 @@
           "scope",
           "has_password",
           "profile",
-          "manages",
           "settings",
           "made_by",
           "pages",
@@ -19656,10 +19655,6 @@
               "$ref": "#/components/schemas/Maker"
             },
             "description": "Plugins that are on and make what people see, such as moving portraits"
-          },
-          "manages": {
-            "type": "boolean",
-            "description": "Whether the account and its profiles can be looked after here"
           },
           "name": {
             "type": "string"
@@ -20839,7 +20834,8 @@
           },
           "edits": {
             "type": "boolean",
-            "description": "Whether the library can be changed in it, if you may"
+            "description": "Whether the library can be changed in it, if you may",
+            "default": true
           },
           "filter": {
             "type": [
@@ -24040,15 +24036,13 @@
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "edits"
         ],
         "properties": {
           "edits": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Whether the library can be changed in it, if you may. Only told where profiles are managed"
+            "type": "boolean",
+            "description": "Whether the library can be changed in it, if you may"
           },
           "icon": {
             "type": [
@@ -24065,7 +24059,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Limit",
-                "description": "Only told where profiles are managed"
+                "description": "Only told in a profile without one"
               },
               {
                 "type": "null"
@@ -24082,7 +24076,7 @@
         "type": "object",
         "required": [
           "current",
-          "manages",
+          "limits",
           "profiles"
         ],
         "properties": {
@@ -24091,9 +24085,9 @@
             "format": "int64",
             "description": "The one this device is in"
           },
-          "manages": {
+          "limits": {
             "type": "boolean",
-            "description": "Whether they can be changed from this one: not in one with a limit, or without editing"
+            "description": "Whether limits are told and can be set from here: only in a profile without one, as elsewhere not everything is there to choose from"
           },
           "profiles": {
             "type": "array",

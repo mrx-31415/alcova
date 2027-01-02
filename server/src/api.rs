@@ -181,15 +181,14 @@ fn short(hash: &[u8]) -> String { hash.iter().take(8).map(|b| format!("{b:02x}")
 /// Where am I signed in?
 #[utoipa::path(get, path = "/sessions", tag = "Me", responses((status = 200, body = Vec<Session>)))]
 async fn sessions(State(a): S, who: Who) -> R<Json<Vec<Session>>> {
-    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT hash,device,created_at,used_at FROM sessions WHERE person_id=?1 AND expires_at>?2 AND (?3 OR hash IS ?4) ORDER BY used_at DESC")?
-        .query_map(params![who.id, db::now(), who.main, who.session], |r| { let h: Vec<u8> = r.get(0)?; Ok(Session { id: short(&h), device: r.get(1)?, signed_in_at: r.get(2)?, used_at: r.get(3)?, current: who.session.as_ref() == Some(&h) }) })?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
+    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT hash,device,created_at,used_at FROM sessions WHERE person_id=?1 AND expires_at>?2 ORDER BY used_at DESC")?
+        .query_map(params![who.id, db::now()], |r| { let h: Vec<u8> = r.get(0)?; Ok(Session { id: short(&h), device: r.get(1)?, signed_in_at: r.get(2)?, used_at: r.get(3)?, current: who.session.as_ref() == Some(&h) }) })?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
 }
 /// Sign out here or on another device
 #[utoipa::path(delete, path = "/sessions/{id}", tag = "Me", params(("id" = String, Path, description = "From the list, or `current`")), responses((status = 204, description = "Signed out")))]
 async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode> {
     blocking(move || {
         let list: Vec<Vec<u8>> = a.db.read(|c| Ok(c.prepare_cached("SELECT hash FROM sessions WHERE person_id=?1")?.query_map([who.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-        if id != "current" { who.must_be_main()?; }
         let h = found(list.into_iter().find(|h| if id == "current" { who.session.as_ref() == Some(h) } else { short(h) == id }))?;
         a.db.write(|c| Ok(c.execute("DELETE FROM sessions WHERE hash=?1", [&h])?))?;
         a.tickets.lock().unwrap().retain(|_, t| t.session.as_ref() != Some(&h));
@@ -205,7 +204,7 @@ fn renamed(c: &rusqlite::Connection, person: i64, name: &str) -> rusqlite::Resul
 // Me -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** The profile this device is in */ profile: i64, /** Whether the account and its profiles can be looked after here */ manages: bool, /** Whatever clients keep for this profile */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Interactive pages of plugins */ screens: Vec<crate::screens::MyScreen>, /** All plugins that are on */ plugins: Vec<crate::plugins::MyPlugin>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
+struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** The profile this device is in */ profile: i64, /** Whatever clients keep for this profile */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Interactive pages of plugins */ screens: Vec<crate::screens::MyScreen>, /** All plugins that are on */ plugins: Vec<crate::plugins::MyPlugin>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
 /// Who am I, and what may I do?
 #[utoipa::path(get, path = "/me", tag = "Me", responses((status = 200, body = Me)))]
 async fn me(State(a): S, who: Who) -> R<Json<Me>> {
@@ -213,7 +212,7 @@ async fn me(State(a): S, who: Who) -> R<Json<Me>> {
         let (made_by, screens, plugins) = crate::plugins::makers(&a)?;
         let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
         let setup = if who.admin { a.db.read(crate::guide::now)? } else { None };
-        a.db.read(|c| Ok(c.query_row("SELECT p.name,p.password IS NOT NULL,o.settings FROM profiles o JOIN people p ON p.id=o.person_id WHERE o.id=?1", [who.profile], |r| Ok(Me { id: who.id, profile: who.profile, manages: who.main, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, plugins, timings: a.timings.on(), setup }))?))
+        a.db.read(|c| Ok(c.query_row("SELECT p.name,p.password IS NOT NULL,o.settings FROM profiles o JOIN people p ON p.id=o.person_id WHERE o.id=?1", [who.profile], |r| Ok(Me { id: who.id, profile: who.profile, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, screens, plugins, timings: a.timings.on(), setup }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]
@@ -230,7 +229,6 @@ struct ChangeMe {
 #[utoipa::path(patch, path = "/me", tag = "Me", request_body = ChangeMe, responses((status = 204, description = "Changed")))]
 async fn change_me(State(a): S, who: Who, Json(b): Json<ChangeMe>) -> R<StatusCode> {
     let name = b.name.as_deref().map(named).transpose()?;
-    if b.name.is_some() || b.password.is_some() { who.must_be_main()?; }
     if let Some(p) = &b.password { strong(p)?; }
     // A key is for a script; it shouldn't be able to take over the account.
     if b.password.is_some() && who.session.is_none() && a.sign_in.load(Relaxed) { return Err(Problem::forbidden("Sign in to change the password")); }
@@ -269,7 +267,6 @@ struct NewKey { id: i64, /** Shown only this once */ #[schema(example = "alc_…
 /// My API keys
 #[utoipa::path(get, path = "/me/keys", tag = "Me", responses((status = 200, body = Vec<Key>)))]
 async fn keys(State(a): S, who: Who) -> R<Json<Vec<Key>>> {
-    who.must_be_main()?;
     blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT id,name,scope,created_at,used_at,expires_at FROM api_keys WHERE person_id=?1 ORDER BY id")?
         .query_map([who.id], |r| Ok(Key { id: r.get(0)?, name: r.get(1)?, scope: match r.get::<_, String>(2)?.as_str() { "admin" => auth::Scope::Admin, "edit" => auth::Scope::Edit, _ => auth::Scope::Read }, created_at: r.get(3)?, used_at: r.get(4)?, expires_at: r.get(5)? }))?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
 }
@@ -281,8 +278,6 @@ struct MakeKey { name: String, /** `read` changes nothing, `edit` changes the li
 #[utoipa::path(post, path = "/me/keys", tag = "Me", request_body = MakeKey, responses((status = 201, body = NewKey)))]
 async fn make_key(State(a): S, who: Who, Json(b): Json<MakeKey>) -> R<(StatusCode, Json<NewKey>)> {
     let name = named(&b.name)?;
-    // A key is in no profile, so it would get around the limit of this one.
-    who.must_be_main()?;
     // Otherwise a limited key could make itself a better one.
     if b.scope > who.scope { return Err(Problem::forbidden("A key can't make one that may do more than itself")); }
     let key = format!("alc_{}", auth::secret());
@@ -297,7 +292,7 @@ async fn make_key(State(a): S, who: Who, Json(b): Json<MakeKey>) -> R<(StatusCod
 }
 /// Remove a key. Whatever uses it stops working
 #[utoipa::path(delete, path = "/me/keys/{id}", tag = "Me", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
-async fn remove_key(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { who.must_be_main()?; gone(a, "DELETE FROM api_keys WHERE id=?1 AND person_id=?2", id, who.id).await }
+async fn remove_key(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> { gone(a, "DELETE FROM api_keys WHERE id=?1 AND person_id=?2", id, who.id).await }
 async fn gone(a: Arc<App>, sql: &'static str, id: i64, person: i64) -> R<StatusCode> {
     blocking(move || { let n = a.db.write(|c| Ok(c.execute(sql, [id, person])?))?; found((n > 0).then_some(StatusCode::NO_CONTENT)) }).await
 }

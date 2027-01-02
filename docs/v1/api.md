@@ -149,15 +149,16 @@ are the person's.
 
 | | |
 |---|---|
-| `GET /me/profiles` | Mine: `name` and `icon`, and `current`, the one this device is in. Where `manages` is true also the `limit` of each, how many `scenes` it leaves, and `edits`. Elsewhere those are null, whatever the profile has |
-| `POST /me/profiles` | Make one. `filter` is its limit, as for `/scenes/query` and with the meaning it has in a mood; without it everything is there. `edits` lets it change the library. `copy` brings ratings, favourites and picks along, as far as they are within the limit |
-| `PATCH`, `DELETE /me/profiles/{id}` | Change or remove one. The one this device is in can be renamed, but not limited or removed. Devices in a removed one open in the first without a limit |
+| `GET /me/profiles` | Mine: `name` and `icon`, and `current`, the one this device is in. Also `edits`, and where `limits` is true the `limit` of each and how many `scenes` it leaves. Elsewhere that is null, whatever the profile has |
+| `POST /me/profiles` | Make one. `filter` is its limit, as for `/scenes/query` and with the meaning it has in a mood; without it everything is there. With `edits` false the library can't be changed in it. `copy` brings ratings, favourites and picks along, as far as they are within the limit |
+| `PATCH`, `DELETE /me/profiles/{id}` | Change or remove one. The one this device is in can't be limited or removed, and neither can the last one without a limit. Devices in a removed one open in the first without a limit |
 | `PUT /me/profile` | Put this device in another one with `id`. It goes with the sign-in, or with a cookie while sign-in is off, and ends the mood |
 
 - **Outside the limit is not found.** Unlike in a mood, one thing asked for by its number isn't there either, and no header
   says so.
-- **Managing** needs a profile without a limit that may edit, and a key for everything. Elsewhere nobody is an administrator,
-  and the password, keys and other devices can't be reached.
+- **No lock.** Every profile can be changed from every other, and the password, keys and devices are the person's in all of them.
+  Only a limit is set from a profile without one, and there is no administrator within a limit or without `edits`. To keep someone
+  out, make them a person of their own.
 - **A limit that no longer works** shows nothing, rather than everything.
 
 ## Playing

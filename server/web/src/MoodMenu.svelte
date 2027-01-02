@@ -33,12 +33,12 @@
       <button aria-pressed={!now} onclick={() => pick(null)}><Icon name="close" /><span>No mood</span>{#if !now}<Icon name="check" />{/if}</button>
       {#each moods.list as m (m.id)}<button aria-pressed={m.id === now?.id} disabled={m.scenes == null} onclick={() => pick(m.id)}><Icon name={iconOf(m)} /><span class="word">{m.name}{#if m.scenes == null}<small>Has to be changed first</small>{/if}</span>{#if m.id === now?.id}<Icon name="check" />{/if}</button>{/each}
     </div>
-    <a href="#/moods" onclick={() => menu?.hidePopover()}><Icon name="pen" /><span>Change moods</span></a>
+    <a href="#/settings/moods" onclick={() => menu?.hidePopover()}><Icon name="pen" /><span>Change moods</span></a>
   {:else}
     <p>A mood is a filter for all of Alcova at once: every list, count and search follows it.</p>
-    <a href="#/moods/new" onclick={() => { moods.draft = null; menu?.hidePopover() }}><Icon name="plus" /><span>Make a mood</span></a>
+    <a href="#/settings/moods/new" onclick={() => { moods.draft = null; menu?.hidePopover() }}><Icon name="plus" /><span>Make a mood</span></a>
   {/if}
-  {#if me && profiles.manages}<a class="next" href="#/settings/profiles" onclick={() => menu?.hidePopover()}><Icon name="people" /><span>Change profiles</span></a>{/if}
+  {#if me}<a class="next" href="#/settings/profiles" onclick={() => menu?.hidePopover()}><Icon name="people" /><span>Change profiles</span></a>{/if}
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 </div>
 
