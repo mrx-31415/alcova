@@ -20,7 +20,8 @@ test('a new server is set up with the link it printed, then asks for the passwor
   for (const next of ['Continue', 'Skip for now', 'Continue', 'Start making my library', 'Continue without', 'Continue', 'Open my library', 'Skip']) await page.getByRole('button', { name: next, exact: true }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  // The account page has such a heading and a name too, so this waits until it is gone.
+  await expect(page.locator('.door').getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await page.getByLabel('Name').fill('robin'); await page.getByLabel('Password').fill('wrong'); await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('alert')).toContainText('wrong')
   await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Sign in' }).click()
