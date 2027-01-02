@@ -103,6 +103,8 @@ A query is a tree, and also what a saved filter stores:
 | | |
 |---|---|
 | `PUT /me/ratings/{kind}/{id}`, `PUT /me/favorites/{kind}/{id}` | A rating is 1 to 100, shown as out of 10 with one decimal, so 73 is 7.3. `DELETE` takes it away |
+| `POST /me/sparks`, `DELETE /me/sparks/{id}`, `GET /me/sparks?scene=1` | I liked this, just now: a scene, with where the video was, or a performer. As many as I like, each with its own `request`, so sending one again counts once. They never go to Stash |
+| `PUT /me/sparks/whose` | Who in the scene some of them were for. Until someone is named, they count for everyone in it |
 | `GET`, `POST /me/picks`, `DELETE /me/picks/{id}` | Which of two performers, studios or tags I would rather see more of, for [plugins to learn from](plugin-picks.md). `DELETE /me/picks?kind=tag` takes all of a kind back |
 | `GET /me/pairs?kind=performer`, `POST /me/pairs/skip` | What to choose between next, made ahead by plugins, and "not now" for 30 days |
 | `POST /me/pairs/from`, `POST /me/pairs/show` | Who I can be asked about, such as only favourites, with what I picked between already, and what is needed to show pairs a page [chose itself](plugin-picks.md#modes) |

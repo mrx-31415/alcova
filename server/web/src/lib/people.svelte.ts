@@ -4,7 +4,7 @@ import { filled, node, none, type Choice, type Cond } from './filter'
 const KEPT = 'alcova.people'
 export type Range = { from?: number; to?: number }
 /** The detail filters, as `/performers/query` takes them. */
-export type Details = Partial<Record<'age' | 'photo_size' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active', Range>
+export type Details = Partial<Record<'age' | 'photo_size' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'sparks' | 'active', Range>
   & Record<'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing', string[]>
   & Record<'custom', Cond[]> & Record<'tags', number[]> & Record<'tattoos' | 'piercings' | 'alive' | 'linked' | 'photo' | 'photo_size_unknown', boolean>>
 type People = { q: string; sort: string; desc?: boolean; loved: boolean; /** Genders to show; null follows my setting */ who: string[] | null; f: Details; /** What a scene they are in has to fit */ scene: Choice }
@@ -13,7 +13,7 @@ export const people = $state<People>({ q: was.q ?? '', sort: was.sort ?? 'scenes
 export const keep = () => { sessionStorage[KEPT] = JSON.stringify(people) }
 /** What can be missing, as `/performers/query` calls it. */
 export const LACKS: [string, string][] = [['photo', 'Photo'], ['birthdate', 'Birthday'], ['database', 'Database link']]
-export const SORTS: [string, string][] = [['scenes', 'Scenes'], ['name', 'Name'], ['rating', 'Rating'], ['age', 'Age'], ['height', 'Height'], ['photo_size', 'Photo size'], ['added', 'Added']]
+export const SORTS: [string, string][] = [['scenes', 'Scenes'], ['name', 'Name'], ['rating', 'Rating'], ['sparks', 'Sparks'], ['age', 'Age'], ['height', 'Height'], ['photo_size', 'Photo size'], ['added', 'Added']]
 const set = (v: unknown) => v != null && (Array.isArray(v) ? v.length > 0 : typeof v === 'object' ? Object.values(v as object).some(x => x != null) : true)
 export const has = (...k: (keyof Details)[]) => k.some(k => set(people.f[k]))
 /** The question for the server. */

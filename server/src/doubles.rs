@@ -182,7 +182,7 @@ const OF_STASH: [&str; 4] = ["stash_links", "stash_agreed", "stash_choices", "st
 const FILLED: [&str; 17] = ["gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "weight_kg", "measurements", "breast_type", "tattoos", "piercings", "details", "picture"];
 #[derive(Serialize, Deserialize, Default)]
 struct Gone {
-    performer: Row, /** What people picked between them and another */ #[serde(default)] picks: Vec<crate::picks::Was>, rows: Vec<(String, Vec<Row>)>, /** What a plugin made of their photo */ media: Vec<Row>,
+    performer: Row, /** What people picked between them and another */ #[serde(default)] picks: Vec<crate::picks::Was>, /** Sparks that were for them */ #[serde(default)] sparks: Vec<i64>, rows: Vec<(String, Vec<Row>)>, /** What a plugin made of their photo */ media: Vec<Row>,
     /** What the one that stays got */ got: Vec<(String, Row)>, scenes: Vec<i64>, /** Of a photo that went along */ got_media: Vec<Row>,
     /** Known to a Stash that knows the one that stays as well: which Stash, and the number it is under meanwhile */ aside: Vec<(String, i64)>,
     /** Known to a Stash that didn't know the one that stays: its links and what both sides agreed on, as they were */ moved: Vec<(String, Vec<Row>, Vec<Row>)>,
@@ -220,6 +220,7 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     }
     stash(c, &mut g, id, into)?;
     g.picks = crate::picks::goes(c, "performer", id, Some(into))?;
+    g.sparks = c.prepare_cached("UPDATE sparks SET performer_id=?2 WHERE performer_id=?1 RETURNING id")?.query_map([id, into], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     c.execute("DELETE FROM performers WHERE id=?1", [id])?;
     c.execute("DELETE FROM plugin_media WHERE item_kind='performer' AND item_id=?1", [id])?;
     c.execute("UPDATE performers SET updated_at=?2 WHERE id=?1", [into, db::now()])?;
@@ -290,6 +291,7 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<()> 
     for m in &g.media { let mut m = m.clone(); m.insert("item_id".into(), json!(id)); insert(c, "plugin_media", &m)?; }
     for m in &g.got_media { c.execute("DELETE FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND hash=?4", params![into, text(m, "plugin"), text(m, "kind"), text(m, "hash")])?; }
     for s in &g.scenes { c.execute("DELETE FROM scene_performers WHERE scene_id=?1 AND performer_id=?2", [*s, into])?; }
+    for s in &g.sparks { c.execute("UPDATE sparks SET performer_id=?3 WHERE id=?1 AND performer_id=?2", [*s, into, id])?; }
     if id == was { crate::picks::back(c, "performer", id, Some(into), &g.picks)?; }
     crate::merge::give_back(c, "performer", into, &g.got)?;
 
@@ -381,7 +383,7 @@ mod tests {
         let db = crate::db::Db::open(&t.path().join("x.db")).unwrap();
         let all: Vec<String> = db.read(|c| Ok(c.prepare("SELECT m.name FROM sqlite_master m WHERE m.type='table' AND (EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name IN ('performer_id','item_id','left_id')) OR (SELECT count(*) FROM pragma_table_info(m.name) WHERE name IN ('kind','item'))=2) ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
         // Runs and jobs are the past.
-        let mut known: Vec<&str> = super::OF_PERFORMER.iter().chain(&super::OF_ITEM).chain(&super::OF_STASH).copied().chain(["plugin_media", "picks", "pairs", "changes", "jobs"]).collect();
+        let mut known: Vec<&str> = super::OF_PERFORMER.iter().chain(&super::OF_ITEM).chain(&super::OF_STASH).copied().chain(["plugin_media", "picks", "sparks", "pairs", "changes", "jobs"]).collect();
         known.sort();
         assert_eq!(all, known);
     }

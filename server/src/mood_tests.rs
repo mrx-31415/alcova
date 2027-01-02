@@ -301,6 +301,9 @@ async fn what_is_personal_goes_by_profile_and_the_rest_by_person() {
     let total = async |c: &Client| c.ask("POST", "/scenes/query", Some(rated.clone())).await.json()["total"].clone();
     assert_eq!((total(own).await, total(other).await), (json!(1), json!(0)));
     assert_eq!(other.ask("GET", "/me/moods", None).await.json()["moods"].as_array().unwrap().len(), 1);
+    assert!(own.ask("POST", "/me/sparks", Some(json!({"request": "a", "scene": 1, "performer": null, "seconds": 3.0}))).await.status.is_success());
+    assert!(own.ask("POST", "/me/sparks", Some(json!({"request": "b", "performer": 1}))).await.status.is_success());
+    for (c, n) in [(own, 1), (other, 0)] { assert_eq!((c.ask("GET", "/me/sparks?scene=1", None).await.json().as_array().unwrap().len(), c.ask("GET", "/performers/1", None).await.json()["my"]["sparks"].clone()), (n, json!(n))); }
     // What is the person's.
     assert!(own.ask("POST", "/me/keys", Some(json!({"name": "Backup", "scope": "read"}))).await.status.is_success());
     for c in [own, other] {

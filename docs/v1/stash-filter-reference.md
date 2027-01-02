@@ -62,7 +62,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `oshash`, `checksum`, `phash`, `phash_distance` | UI for oshash, checksum and distance; legacy phash API | `fingerprints` (checksum is MD5 in Stash); missing query/UI. | none |
 | `path` | UI | Partial. API played-file path eq/contains; FTS includes file words. Missing direct criterion, alternate files, and a path NULL predicate. #46 removed that unsupported operator from the catalog. | Emits `path`, subject to these differences. |
 | `file_count` | UI | API/UI `file_count`: files the person can see, also missing ones. | none |
-| `rating100`, `o_counter`, `play_count`, `last_played_at`, `resume_time` | UI | Partial. `ratings/history/progress` are per caller. API `my.rating/my.o/my.plays/my.last_played/my.resume`. UI rating range and zero plays. Last-played and resume defaults/units differ from a Stash translation. | Emits all except `resume_time`. Timestamp strings require conversion. |
+| `rating100`, `o_counter`, `play_count`, `last_played_at`, `resume_time` | UI | Partial. `ratings/history/progress` are per caller. API `my.rating/my.sparks/my.plays/my.last_played/my.resume`. UI rating range and zero plays. Last-played and resume defaults/units differ from a Stash translation. | Emits all except `resume_time`. Timestamp strings require conversion. |
 | `organized` | UI | Exact for explicit booleans. Stored; API `organized eq`; missing UI. | Emits `organized eq`. |
 | `duplicated` | UI | Fingerprints, title, links and external IDs stored; missing duplicate query/UI and visible-only duplicate grouping. | none |
 | `resolution` | UI | Partial. Played file height numeric filter and minimum height UI. Missing Stash buckets and short-side computation. | none |

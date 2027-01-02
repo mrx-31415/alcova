@@ -4978,3 +4978,40 @@ test('a filter is saved as a mood, and a mood is changed with all the filters', 
   expect(JSON.stringify(kept.filter)).toContain('height'); await page.request.delete('/api/v1/me/moods/' + kept.id, { headers })
   await page.goto('/#/scenes'); await expect(bar).toHaveCount(0); await expect(total(page)).not.toHaveText(everything); expect(await page.evaluate(() => sessionStorage['alcova.scenes'])).toContain('"unplayed":true')
 })
+
+test('a scene gets sparks where the video is, for everyone in it or one of them, and each can be taken back', async ({ page }, info) => {
+  await open(page); const headers = { origin: new URL(page.url()).origin }
+  const post = async (path: string, data: unknown) => (await page.request.post('/api/v1' + path, { headers, data })).json(), get = async (path: string) => (await page.request.get('/api/v1' + path)).json()
+  const all: { id: number; performers: { id: number; name: string }[] }[] = (await post('/scenes/query', { limit: 200 })).items, mine = all.filter(s => s.performers.length > 1)
+  // The clients share an account and run at the same time, so each has a scene of its own.
+  const n = info.config.projects.findIndex(p => p.name === info.project.name); expect(mine.length).toBeGreaterThan(n); const { id } = mine[n]
+  for (const s of await get('/me/sparks?scene=' + id)) await page.request.delete('/api/v1/me/sparks/' + s.id, { headers })
+  const given = async (): Promise<[number | null, number | null][]> => (await get('/me/sparks?scene=' + id)).map((s: { seconds: number | null; performer: number | null }) => [s.seconds, s.performer])
+  await page.goto('/#/scene/' + id); const video = page.locator('.player video'), player = page.locator('.player'); await expect(video).toBeAttached()
+  // Not every test browser plays the video, so where it is, is said here.
+  await video.evaluate((v: HTMLVideoElement) => { let at = 2; Object.defineProperties(v, { paused: { get: () => false, configurable: true }, currentTime: { get: () => at, set: (t: number) => { at = t }, configurable: true } }); (window as unknown as { to: (t: number) => void }).to = t => (at = t) })
+  const button = page.locator('.rrow .spark'), faces = player.getByRole('group'), was = Number((await button.getAttribute('aria-label'))!.match(/\d+/)![0]), count = (n: number) => expect(button).toHaveAccessibleName(`Give a spark, ${was + n} given`)
+  const press = () => (info.project.name === 'tv' ? button.focus().then(() => page.keyboard.press('Enter')) : button.click())
+  // Two in a row are one question, and the answer is for both.
+  await press(); await press(); await count(2); await expect(faces).toHaveAccessibleName('Who was it for?'); await expect(player.locator('.fleck')).toHaveCount(1); await noSideScroll(page)
+  await expect.poll(given).toEqual([[2, null], [2, null]])
+  const cast = (await get('/scenes/' + id)).cast as { id: number; name: string }[], one = faces.getByRole('button', { name: 'For ' + cast[0].name })
+  await expect(faces.getByRole('button')).toHaveCount(cast.length + 1); await one.click(); await expect(one).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(given).toEqual([[2, cast[0].id], [2, cast[0].id]]); await expect(faces).toHaveCount(0)
+  // By key, further on: a mark of its own. Undo takes back that one only.
+  await page.evaluate(() => { (window as unknown as { to: (t: number) => void }).to(40); (document.activeElement as HTMLElement)?.blur() }); await page.keyboard.press('o'); await count(3); await expect(player.locator('.fleck')).toHaveCount(2)
+  await expect.poll(given).toHaveLength(3); await faces.getByRole('button', { name: 'Undo' }).click(); await count(2); await expect(faces).toHaveCount(0); await expect.poll(given).toHaveLength(2)
+  await page.reload(); await count(2); await expect(player.locator('.fleck')).toHaveCount(1)
+  for (const s of await get('/me/sparks?scene=' + id)) await page.request.delete('/api/v1/me/sparks/' + s.id, { headers })
+})
+
+test('a performer gets a spark on their own page, and one that cannot be saved is said and not counted', async ({ page }, info) => {
+  await open(page); const people = (await (await page.request.get('/api/v1/performers')).json()).items as { id: number }[], { id } = people[info.config.projects.findIndex(p => p.name === info.project.name) % people.length]
+  await page.goto('/#/performer/' + id); const button = page.locator('.rrow .spark'), undo = page.locator('.rrow').getByRole('button', { name: 'Undo' }); await expect(button).toBeVisible()
+  // The number also counts what the other clients do in scenes, so only the change is looked at.
+  const was = Number((await button.getAttribute('aria-label'))!.match(/\d+/)![0]), count = (n: number) => expect(button).toHaveAccessibleName(`Give a spark, ${was + n} given`), press = () => (info.project.name === 'tv' ? button.focus().then(() => page.keyboard.press('Enter')) : button.click())
+  const sent = page.waitForRequest(r => r.url().endsWith('/me/sparks') && r.method() === 'POST'); await press(); expect((await sent).postDataJSON()).toMatchObject({ performer: id }); await count(1); await noSideScroll(page)
+  const gone = page.waitForResponse(r => /\/me\/sparks\/\d+$/.test(r.url()) && r.request().method() === 'DELETE'); await undo.click(); expect((await gone).status()).toBe(204); await count(0); await expect(undo).toHaveCount(0)
+  await page.route('**/api/v1/me/sparks', r => r.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Made up', field: null } } }))
+  await press(); await expect(page.getByText('Your spark couldn’t be saved. Made up')).toBeVisible(); await count(0)
+})

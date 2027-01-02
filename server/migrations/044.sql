@@ -45,6 +45,18 @@ CREATE TABLE progress_new (
 ) STRICT, WITHOUT ROWID;
 INSERT INTO progress_new(profile_id,scene_id,resume_at,watched,updated_at) SELECT person_id,scene_id,resume_at,watched,updated_at FROM progress;
 
+CREATE TABLE sparks_new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,             -- never used twice, as undoing a merge finds sparks by it
+  profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
+  scene_id INTEGER REFERENCES scenes ON DELETE CASCADE,
+  performer_id INTEGER REFERENCES performers ON DELETE SET NULL, -- nobody of a scene: everyone in it
+  seconds REAL CHECK (seconds>=0),
+  at INTEGER NOT NULL,
+  request TEXT NOT NULL,                            -- the client's own name for it, so that sending it again changes nothing
+  CHECK (scene_id IS NOT NULL OR performer_id IS NOT NULL AND seconds IS NULL),
+  UNIQUE (profile_id, request)
+) STRICT;
+INSERT INTO sparks_new(id,profile_id,scene_id,performer_id,seconds,at,request) SELECT id,person_id,scene_id,performer_id,seconds,at,request FROM sparks;
 CREATE TABLE history_new (                             -- every play, and every o
   id INTEGER PRIMARY KEY,
   profile_id INTEGER NOT NULL REFERENCES profiles ON DELETE CASCADE,
@@ -143,8 +155,8 @@ CREATE TABLE sessions_new (
 INSERT INTO sessions_new(hash,person_id,device,created_at,used_at,expires_at,mood_id,mood_until) SELECT hash,person_id,device,created_at,used_at,expires_at,mood_id,mood_until FROM sessions;
 
 -- The numbers of picks go on from where they were, also if the last ones are gone.
-DELETE FROM sqlite_sequence WHERE name='picks_new';
-INSERT INTO sqlite_sequence SELECT 'picks_new',seq FROM sqlite_sequence WHERE name='picks';
+DELETE FROM sqlite_sequence WHERE name IN ('picks_new','sparks_new');
+INSERT INTO sqlite_sequence SELECT name||'_new',seq FROM sqlite_sequence WHERE name IN ('picks','sparks');
 
 -- Those that refer to others first, as dropping a table empties it.
 DROP TABLE sessions;
@@ -152,7 +164,9 @@ DROP TABLE plugin_pages;
 DROP TABLE ratings;
 DROP TABLE favorites;
 DROP TABLE progress;
+DROP TRIGGER performers_gone_sparks;
 DROP TABLE history;
+DROP TABLE sparks;
 DROP TABLE picks;
 DROP TABLE picks_rated;
 DROP TABLE pairs;
@@ -164,6 +178,7 @@ ALTER TABLE ratings_new RENAME TO ratings;
 ALTER TABLE favorites_new RENAME TO favorites;
 ALTER TABLE progress_new RENAME TO progress;
 ALTER TABLE history_new RENAME TO history;
+ALTER TABLE sparks_new RENAME TO sparks;
 ALTER TABLE picks_new RENAME TO picks;
 ALTER TABLE picks_rated_new RENAME TO picks_rated;
 ALTER TABLE pairs_new RENAME TO pairs;
@@ -177,7 +192,11 @@ PRAGMA legacy_alter_table=OFF;
 
 CREATE INDEX history_scene ON history (profile_id, scene_id, what, at);
 CREATE INDEX history_at ON history (profile_id, at);
+CREATE INDEX sparks_mine ON sparks (profile_id, scene_id);
+CREATE INDEX sparks_scene ON sparks (scene_id);
+CREATE INDEX sparks_performer ON sparks (performer_id);
 CREATE INDEX picks_left ON picks (kind, left_id);
 CREATE INDEX picks_right ON picks (kind, right_id);
 CREATE INDEX picks_scene ON picks (scene_id);
 CREATE INDEX pairs_scene ON pairs (scene_id);
+CREATE TRIGGER performers_gone_sparks BEFORE DELETE ON performers BEGIN DELETE FROM sparks WHERE performer_id=old.id AND scene_id IS NULL; END;

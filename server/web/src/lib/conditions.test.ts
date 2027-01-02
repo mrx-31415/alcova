@@ -151,13 +151,13 @@ describe('custom fields', () => {
 
 test('fields are in parts, the common ones first, and a few more are not hidden', () => {
   const f = (field: string, kind = 'number') => ({ field, label: field, kind, ops: ['eq'], sortable: false })
-  expect(['title', 'services', 'size', 'my.o', 'other'].map(n => partOf(f(n)))).toEqual(['Scene', 'Scene', 'Video', 'Watched and rated', 'Other'])
+  expect(['title', 'services', 'size', 'my.sparks', 'other'].map(n => partOf(f(n)))).toEqual(['Scene', 'Scene', 'Video', 'Watched and rated', 'Other'])
   const video = [f('width'), f('path'), f('size'), f('frame_rate'), f('duration'), f('tags', 'tags')]
   expect(inPart(video, 'Video').rows.map(x => x.field)).toEqual(['duration', 'size', 'width', 'path', 'frame_rate']); expect(inPart(video, 'Video').few).toBe(2)
   expect(inPart(video.slice(0, 3), 'Video').few).toBe(3); expect(inPart([f('x'), f('y'), f('z')], 'Other').few).toBe(3)
 })
 test('the name of a part finds what is in it, after what fits by itself', () => {
-  const f = (field: string) => ({ field, label: field, kind: 'number', ops: ['eq'], sortable: false }), l = [f('size'), f('my.o'), f('my.plays'), f('performer_count'), f('video_codec')]
-  expect(search(l, 'watched').map(x => x.field)).toEqual(['my.plays', 'my.o']); expect(search(l, 'performers').map(x => x.field)).toEqual(['performer_count']); expect(search(l, 'video').map(x => x.field)).toEqual(['video_codec', 'size'])
+  const f = (field: string) => ({ field, label: field, kind: 'number', ops: ['eq'], sortable: false }), l = [f('size'), f('my.sparks'), f('my.plays'), f('performer_count'), f('video_codec')]
+  expect(search(l, 'watched').map(x => x.field)).toEqual(['my.plays', 'my.sparks']); expect(search(l, 'performers').map(x => x.field)).toEqual(['performer_count']); expect(search(l, 'video').map(x => x.field)).toEqual(['video_codec', 'size'])
   expect([called('Tags of performers', 'perf'), called('Tags', 'ta'), called('Studios', 'dios')]).toEqual([true, false, false])
 })

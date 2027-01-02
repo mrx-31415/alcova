@@ -42,7 +42,7 @@ pub struct Card {
 }
 /// What is the asking person's own
 #[derive(Serialize, ToSchema, Clone, Default)]
-pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, pub o: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
+pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, /** Sparks I gave it, with those counted in Stash before */ pub sparks: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
 #[derive(Serialize, ToSchema)]
 pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>, /** Only those with a scene the person may see */ pub collections: Vec<Facet>, /** Tags of the performers in them */ pub performer_tags: Vec<Facet>,
     /** For moments: the tags of the scenes they are in, where `tags` are their own */ #[serde(skip_serializing_if = "Option::is_none")] pub scene_tags: Option<Vec<Facet>>,
@@ -96,7 +96,7 @@ pub fn fields() -> Vec<Field> {
      ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("audio_codec", "Audio codec, `none` for a file without sound", "choice", false), ("container", "Container", "choice", false), ("orientation", "`landscape`, `portrait` or `square`", "choice", false), ("file_count", "Number of files", "number", true),
      ("width", "Width of the picture", "number", true), ("frame_rate", "Frames a second", "number", true), ("bit_rate", "Bits a second", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
      ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("captions", "Captions beside the file, as of the last scan", "yesno", false), ("indexed", "Visual search has frames of the file", "yesno", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("cover_size", "Cover size, longest side in pixels", "number", true), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
-     ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true), ("my.unfinished", "Stopped part-way, so there is somewhere to go on", "yesno", true),
+     ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.sparks", "Sparks I gave it", "number", true), ("my.resume", "Where I stopped", "number", true), ("my.unfinished", "Stopped part-way, so there is somewhere to go on", "yesno", true),
      ("my.watched", "Seconds I watched it, all times together", "number", true), ("my.watched_part", "The same in percent of its length: 200 is twice", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field: field.into(), label: label.into(), kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],
@@ -191,7 +191,7 @@ pub fn cards(a: &App, c: &Connection, who: &Who, ids: &[i64]) -> Result<Vec<Card
         "SELECT s.id,s.title,s.date,f.duration,f.height,s.cover,t.id,t.name,(SELECT count(*) FROM markers WHERE scene_id=s.id),(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),f.id IS NULL OR f.missing_since IS NOT NULL,f.name,
             (SELECT rating FROM ratings WHERE profile_id=?2 AND kind='scene' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE profile_id=?2 AND kind='scene' AND item=s.id),
             (SELECT count(*) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='play'),(SELECT max(at) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='play'),
-            (SELECT count(*) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='o'),coalesce((SELECT resume_at FROM progress WHERE profile_id=?2 AND scene_id=s.id),0)
+            (SELECT count(*) FROM history WHERE profile_id=?2 AND scene_id=s.id AND what='o')+(SELECT count(*) FROM sparks WHERE profile_id=?2 AND scene_id=s.id),coalesce((SELECT resume_at FROM progress WHERE profile_id=?2 AND scene_id=s.id),0)
          FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN studios t ON t.id=s.studio_id WHERE s.id IN (SELECT value FROM json_each(?1))")?
         .query_map((&arg, who.profile), |r| {
             let (id, name): (i64, Option<String>) = (r.get(0)?, r.get(11)?);
@@ -199,7 +199,7 @@ pub fn cards(a: &App, c: &Connection, who: &Who, ids: &[i64]) -> Result<Vec<Card
             let hash: Option<String> = r.get(9)?;
             Ok((id, Card { id, title, date: r.get(2)?, duration: r.get(3)?, height: r.get(4)?, cover: r.get(5)?, studio: r.get::<_, Option<i64>>(6)?.map(|i| Ok::<_, rusqlite::Error>(Ref { id: i, name: r.get(7)? })).transpose()?,
                 performers: vec![], moments: r.get(8)?, has_preview: hash.is_some_and(|h| preview_file(a, &h).is_some()), missing: r.get(10)?,
-                my: Mine { rating: r.get(12)?, favorite: r.get(13)?, plays: r.get(14)?, last_played: r.get(15)?, o: r.get(16)?, resume_at: r.get(17)? } }))
+                my: Mine { rating: r.get(12)?, favorite: r.get(13)?, plays: r.get(14)?, last_played: r.get(15)?, sparks: r.get(16)?, resume_at: r.get(17)? } }))
         })?.collect::<rusqlite::Result<_>>()?;
     Ok(ids.iter().filter_map(|i| { let mut c = by_id.remove(i)?; c.performers = people.remove(i).unwrap_or_default(); Some(c) }).collect())
 }

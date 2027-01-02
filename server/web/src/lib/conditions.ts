@@ -43,7 +43,7 @@ const LOOK: Record<string, Look> = {
   'my.favorite': { name: 'Favourite', group: 'Watched and rated', also: 'liked heart' },
   'my.plays': { name: 'Times watched', group: 'Watched and rated', also: 'plays views played count not yet never unwatched' },
   'my.last_played': { name: 'Last watched', group: 'Watched and rated', also: 'played recently when' },
-  'my.o': { name: 'O count', group: 'Watched and rated' },
+  'my.sparks': { name: 'Sparks', group: 'Watched and rated', also: 'liked appreciation counter count' },
   'my.resume': { name: 'Where I stopped', group: 'Watched and rated', also: 'resume position', unit: 'min', scale: 60 },
   'my.unfinished': { name: 'Stopped part-way', group: 'Watched and rated', also: 'unfinished continue resume' },
   'my.watched': { name: 'Time watched', group: 'Watched and rated', also: 'total duration minutes long played', unit: 'min', scale: 60, near: 0.5 },

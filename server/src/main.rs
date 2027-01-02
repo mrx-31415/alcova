@@ -15,6 +15,7 @@ mod doubles;
 mod performers;
 mod pages;
 mod picks;
+mod sparks;
 mod pairing;
 mod pairs;
 mod ladder;
@@ -113,6 +114,8 @@ mod found_tests;
 mod recommend_tests;
 #[cfg(test)]
 mod pick_tests;
+#[cfg(test)]
+mod spark_tests;
 #[cfg(test)]
 mod source_tests;
 #[cfg(test)]
