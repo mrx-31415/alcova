@@ -66,6 +66,8 @@
     observer.observe(v.closest('.cover')!)
     window.addEventListener('blur', leave)
     window.addEventListener('hashchange', leave)
+    // The cover stays until it moves: Android's web view draws a grey placeholder for a video without a frame.
+    v.ontimeupdate = () => { if (v.currentTime > 0) { v.classList.add('on'); v.ontimeupdate = null } }
     v.muted = true; v.src = `/api/v1/scenes/${s.id}/preview`; v.play().catch(() => {})
     return { destroy() {
       observer.disconnect()
@@ -84,7 +86,7 @@
     onkeydown={key} onkeyup={e => { if (e.key === ' ') leave() }} onblur={() => { if (!press) leave() }}>
     <span class="pic">
       {#if s.cover}<Picture hash={s.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
-      {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={none}></video>{/if}
+      {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video class="clip" use:preview loop playsinline muted onerror={none}></video>{/if}
       {#if s.missing}<span class="gonefile">File missing</span>{/if}
       {#if part}<span class="part" title="Part {part}">{part}</span>{/if}
       {#if holds}<span class="holds">{holds}</span>{/if}
