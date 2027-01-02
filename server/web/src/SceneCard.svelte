@@ -12,7 +12,7 @@
   let wait = 0, playing = $state(false)
   let press: { id: number; x: number; y: number } | undefined
   let skipClick = false
-  const allowed = $derived(s.has_preview && !s.missing && device.previews && !device.sfw)
+  const may = $derived(!s.missing && device.previews && !device.sfw), allowed = $derived(may && s.has_preview)
   /** What the card holds, said when it lifts. */
   const holds = $derived([allowed ? 'Plays a preview' : '', s.moments ? `${s.moments} ${s.moments === 1 ? 'moment' : 'moments'}` : ''].filter(Boolean).join(' · '))
   function leave() {
@@ -21,22 +21,23 @@
     playing = false
     if (stopPreview === leave) stopPreview = undefined
   }
+  // A page can be older than the preview, as one is made soon after a scene is added. So it is tried whatever the list said then.
   function start() {
-    if (!allowed) return
+    if (!may) return
     stopPreview?.()
     stopPreview = leave
     playing = true
   }
   function enter(e: PointerEvent) {
-    if (e.pointerType === 'mouse' && allowed) wait = window.setTimeout(start, 130)
+    if (e.pointerType === 'mouse' && may) wait = window.setTimeout(start, 130)
   }
   function down(e: PointerEvent) {
     skipClick = false
-    if (e.pointerType !== 'touch' || !e.isPrimary || !allowed) return
+    if (e.pointerType !== 'touch' || !e.isPrimary || !may) return
     leave()
     press = { id: e.pointerId, x: e.clientX, y: e.clientY }
     wait = window.setTimeout(() => {
-      if (!press || !allowed) return
+      if (!press || !may) return
       skipClick = true
       start()
     }, 350)
@@ -47,13 +48,16 @@
   function up(e: PointerEvent) { if (press?.id === e.pointerId) leave() }
   function key(e: KeyboardEvent) {
     if (e.key === 'Enter') skipClick = false
-    if (e.key === ' ' && allowed) {
+    if (e.key === ' ' && may) {
       e.preventDefault()
       if (!e.repeat) start()
     }
   }
-  $effect(() => { if (!allowed) leave() })
+  $effect(() => { if (!may) leave() })
   $effect(() => leave)
+
+  /** There is none, so the press counts as one on any card. */
+  function none() { leave(); skipClick = false }
 
   /** A muted preview that lets go of its download when it ends. */
   function preview(v: HTMLVideoElement) {
@@ -71,7 +75,7 @@
   }
 </script>
 <article class="card" data-id={s.id}>
-  <a class="cover" class:can-preview={allowed} href="#/scene/{s.id}" aria-label={s.title}
+  <a class="cover" class:can-preview={allowed} class:may href="#/scene/{s.id}" aria-label={s.title}
     onpointerenter={enter} onpointerleave={e => { if (e.pointerType === 'mouse') leave() }}
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onlostpointercapture={up}
     onclick={e => { if (skipClick) { e.preventDefault(); skipClick = false } }}
@@ -79,7 +83,7 @@
     onkeydown={key} onkeyup={e => { if (e.key === ' ') leave() }} onblur={leave}>
     <span class="pic">
       {#if s.cover}<Picture hash={s.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
-      {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={leave}></video>{/if}
+      {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={none}></video>{/if}
       {#if s.missing}<span class="gonefile">File missing</span>{/if}
       {#if part}<span class="part" title="Part {part}">{part}</span>{/if}
       {#if holds}<span class="holds">{holds}</span>{/if}
@@ -100,5 +104,5 @@
   .pic video { pointer-events: none; }
   .part { position: absolute; z-index: 1; top: 10px; left: 10px; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; display: grid; place-items: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; background: #000a; }
   :global([data-choosing]) .part { visibility: hidden; }
-  .can-preview { -webkit-touch-callout: none; }
+  .may { -webkit-touch-callout: none; }
 </style>

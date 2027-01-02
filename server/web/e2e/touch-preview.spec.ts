@@ -203,3 +203,11 @@ test('a faint wheel shows where to turn, until someone knows it', async ({ page 
   for (let i = 0; i < 2; i++) { await expect(here).toBeVisible(); await send('pointerdown', 0, 0); await expect(here).toBeHidden(); await send('pointermove', 25, 0); await send('pointermove', 0, 25); await send('pointerup', 0, 25); await film.dispatchEvent('pause') }
   await expect(here).toBeHidden(); await noSideScroll(page)
 })
+
+test('a preview made after the page was read plays too', async ({ page }) => {
+  // The list still says what it knew then.
+  await page.route('**/api/v1/scenes/query', async r => { const a = await r.fetch(), b = await a.json(); for (const s of b.items ?? []) s.has_preview = false; await r.fulfill({ response: a, json: b }) })
+  const asked = page.waitForRequest(r => r.url().endsWith('/preview')); asked.catch(() => {})
+  await page.goto('/#/scenes'); const cover = page.locator('.card a.cover').first(); await expect(cover).toBeVisible(); await expect(page.locator('.can-preview')).toHaveCount(0)
+  await cover.focus(); await page.keyboard.down(' '); await asked; await page.keyboard.up(' '); await expect(page.locator('.card video')).toHaveCount(0)
+})
