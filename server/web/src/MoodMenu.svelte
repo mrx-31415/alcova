@@ -4,7 +4,7 @@
   import { profiles } from './lib/profiles.svelte'
   import Icon from './Icon.svelte'
   /** The button in the bar and the list it opens: two presses, and everything that is listed follows. Who is watching stands above what they feel like.
-   *  The button says the mood, or else the profile, if there are several. */
+   *  The button says the mood, or else shows the icon of the profile, if there are several: its name is in the list, as it took too much of the bar. */
   let wrong = $state(''), button = $state<HTMLButtonElement>(), menu = $state<HTMLElement>()
   const now = $derived(moods.now), me = $derived(profiles.several ? profiles.now : null), what = $derived(me ? 'Profile and mood' : 'Mood')
   const says = $derived([me && `Profile: ${me.name}`, now && `Mood: ${now.name}`].filter(Boolean).join(', ') || 'Mood'), face = (p: { icon?: string | null }) => (p.icon ? iconOf(p) : 'people')
@@ -22,7 +22,7 @@
     menu.style.left = Math.max(12, Math.min(r.left, innerWidth - 300 - 12)) + 'px'; menu.style.top = r.bottom + 8 + 'px'
   }
 </script>
-<button class="icon moodb" class:on={!!now} popovertarget="moods" bind:this={button} aria-label={says} title={says}><Icon name={now || !me ? iconOf(now) : face(me)} /><span class="word">{now?.name ?? me?.name ?? 'Mood'}</span></button>
+<button class="icon moodb" class:on={!!now} class:alone={me && !now} popovertarget="moods" bind:this={button} aria-label={says} title={says}><Icon name={now || !me ? iconOf(now) : face(me)} />{#if now || !me}<span class="word">{now?.name ?? 'Mood'}</span>{/if}</button>
 <div id="moods" popover bind:this={menu} onbeforetoggle={place} role="group" aria-label={what}>
   {#if me}<h2>Profile</h2>
     <div class="all profs">{#each profiles.list as p (p.id)}<button aria-pressed={p.id === me.id} onclick={() => turn(p.id)}><Icon name={face(p)} /><span class="word">{p.name}</span>{#if p.id === me.id}<Icon name="check" />{/if}</button>{/each}</div>
@@ -44,6 +44,7 @@
 
 <style>
   .moodb { flex: none; max-width: 170px; } .moodb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .moodb.alone { width: 40px; padding: 0; justify-content: center; }
   .moodb.on { background: var(--accent); color: var(--on); }
   #moods { position: fixed; inset: 76px auto auto 12px; width: 300px; max-height: calc(100dvh - 96px); overflow-y: auto; margin: 0; padding: 8px; border: 0; border-radius: calc(18px * var(--rs)); background: var(--bg2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line), 0 20px 60px #0008; }
   h2 { padding: 8px 12px 4px; font-size: 13px; font-weight: 600; color: var(--dim); }

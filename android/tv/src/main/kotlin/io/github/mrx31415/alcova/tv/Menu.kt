@@ -81,7 +81,7 @@ val OK = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
                     o.head?.let { Text(it, Modifier.padding(start = 14.dp, top = if (i == 0) 4.dp else 14.dp, bottom = 6.dp), color = Ink.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     Surface({ menus.open = null; o.act() }, Modifier.fillMaxWidth().then(if (i == start) Modifier.focusRequester(first) else Modifier), shape = ClickableSurfaceDefaults.shape(round(12)), scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Ink.text, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on)) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { o.icon?.let { Drawn(it, Modifier.size(20.dp)) }; Text((if (o.now) "✓  " else "") + o.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { o.icon?.let { Drawn(it, Modifier.size(20.dp)) }; Text((if (o.now) "✓  " else "") + o.label, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }

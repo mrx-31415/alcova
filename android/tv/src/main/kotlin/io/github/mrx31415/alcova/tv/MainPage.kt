@@ -157,7 +157,8 @@ import kotlinx.coroutines.flow.first
     }
 }
 
-/** Who is watching, if there are several profiles, and which mood everything follows. With neither there is nothing to choose, and they are made in a browser. */
+/** Who is watching, if there are several profiles, and which mood everything follows. With neither there is nothing to choose, and they are made in a browser.
+ *  A profile is only its icon here, as its name took too much of the bar: the list has it. */
 @Composable private fun MoodButton(a: Alcova, page: Page) {
     val menus = LocalMenus.current; val now = a.moods.now; val all = a.profiles?.takeIf { it.profiles.size > 1 }; val me = all?.now
     fun face(p: Profile) = p.icon?.let(MoodIcons::of) ?: MoodIcons.PERSON
@@ -168,7 +169,7 @@ import kotlinx.coroutines.flow.first
         colors = ClickableSurfaceDefaults.colors(containerColor = if (now == null) Color.Transparent else Ink.up, contentColor = if (now == null) Ink.dim else Ink.accent, focusedContainerColor = Ink.accent, focusedContentColor = Ink.on)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Drawn(if (now == null && me != null) face(me) else MoodIcons.of(now?.icon), Modifier.size(20.dp))
-            Text(now?.name ?: me?.name ?: "Mood", Modifier.widthIn(max = 120.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (now != null || me == null) Text(now?.name ?: "Mood", Modifier.widthIn(max = 120.dp), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

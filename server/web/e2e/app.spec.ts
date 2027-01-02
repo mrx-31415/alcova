@@ -4946,10 +4946,10 @@ test('a profile is made, has only what is within its limit, and is left again', 
   await expect(page.getByLabel('Name of the profile')).toHaveValue(name); await expect(left).toHaveText(`Leaves ${n} scenes`)
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(row).toContainText(`${n} scenes · no editing`)
   // In it, the rest isn't there, and nothing says so.
-  // From the bar, where the button says which one it is. With a mood on, it says that.
+  // From the bar, where the button shows its icon and the list its name. With a mood on, the button says that.
   const button = page.locator('#bar .moodb'), choices = page.locator('#moods'), who = choices.locator('.profs button')
   await button.click(); await expect(who.filter({ hasText: first })).toHaveAttribute('aria-pressed', 'true'); await expect(choices).toBeInViewport({ ratio: 1 }); await expect(choices.getByRole('link', { name: 'Change profiles' })).toBeVisible(); await noSideScroll(page)
-  await who.filter({ hasText: name }).click(); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName('Profile: ' + name); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-sofa')
+  await who.filter({ hasText: name }).click(); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName('Profile: ' + name); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-sofa'); await expect(button).toHaveText('')
   await button.click(); await expect(who.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true'); await expect(choices.getByRole('link', { name: 'Change profiles' })).toHaveCount(0); await page.keyboard.press('Escape')
   expect((await page.request.get('/api/v1/scenes/' + out)).status()).toBe(404)
   await page.goto('/#/settings/profiles'); await expect(row).toContainText('This device is in it'); await expect(row).not.toContainText('scenes'); await expect(page.getByRole('link', { name: 'Make a profile' })).toHaveCount(0); await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0)

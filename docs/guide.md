@@ -107,7 +107,7 @@ with someone else.
 1. Open **Settings**, then **Profiles**, and press **Make a profile**.
 2. Give it a name. Under **Only** and **Never**, choose what is in it, as for a mood. Leave both empty for everything.
 3. Keep **Start with your taste** on to bring your ratings, favourites and picks along.
-4. Press **Save**. Then press the button with the moon at the top, which now shows your profile, and choose the other one under
+4. Press **Save**. Then press the button with the moon at the top, which now shows the icon of your profile, and choose the other one under
    **Profile**. The device stays in that profile until you switch again in the same place.
 
 What is outside the limit is not there at all: not in lists, not in search and not by its address. Nothing on the screen says
