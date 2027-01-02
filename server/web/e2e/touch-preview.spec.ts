@@ -22,6 +22,10 @@ test('holding a cover previews until release and tapping still opens the scene',
   await expect(video).toHaveCount(1)
   await expect(video).toHaveJSProperty('muted', true)
   const preview = await video.elementHandle()
+  // What Android does during a long hold: it wants to drag the picture, and takes the focus away.
+  expect(await cover.evaluate(a => a.querySelector('.pic')!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })))).toBe(false)
+  await cover.dispatchEvent('blur', { bubbles: false })
+  await expect(video).toHaveCount(1)
   await release(cover)
   await expect(video).toHaveCount(0)
   expect(await preview!.getAttribute('src')).toBeNull()

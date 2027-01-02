@@ -10,6 +10,7 @@
   import Picture from './Picture.svelte'
   let { scene: s, part }: { scene: Schemas['Card']; /** Its number in a collection */ part?: number } = $props()
   let wait = 0, playing = $state(false)
+  // While a finger holds it, Android can take the focus away. That isn't letting go.
   let press: { id: number; x: number; y: number } | undefined
   let skipClick = false
   const may = $derived(!s.missing && device.previews && !device.sfw), allowed = $derived(may && s.has_preview)
@@ -80,7 +81,7 @@
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onlostpointercapture={up}
     onclick={e => { if (skipClick) { e.preventDefault(); skipClick = false } }}
     oncontextmenu={e => { if (press || skipClick) e.preventDefault() }}
-    onkeydown={key} onkeyup={e => { if (e.key === ' ') leave() }} onblur={leave}>
+    onkeydown={key} onkeyup={e => { if (e.key === ' ') leave() }} onblur={() => { if (!press) leave() }}>
     <span class="pic">
       {#if s.cover}<Picture hash={s.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
       {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={none}></video>{/if}
