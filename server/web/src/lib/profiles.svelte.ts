@@ -14,6 +14,10 @@ class Profiles {
     // Another tab of this browser is in the same one.
     addEventListener('storage', e => { if (e.key === SAID && app.me) restart() })
   }
+  get now() { return this.list.find(p => p.id === this.current) ?? null }
+  /** With one there is nothing to choose, and nothing says that there could be more. */
+  get several() { return this.list.length > 1 }
+  clear() { this.list = []; this.current = null; this.manages = this.known = false }
   async load() {
     const r = await api.get<Schemas['Profiles']>('/me/profiles')
     this.list = r.profiles; this.current = r.current; this.manages = r.manages; this.known = true

@@ -10,6 +10,7 @@
   import Moods from './Moods.svelte'
   import MoodBar from './MoodBar.svelte'
   import MoodMenu from './MoodMenu.svelte'
+  import { profiles } from './lib/profiles.svelte'
   import { moods } from './lib/moods.svelte'
   import Performers from './Performers.svelte'
   import Tag from './Tag.svelte'
@@ -68,9 +69,9 @@
   let why = $state<Trouble | null>(null), momentsWhy = $state<Trouble | null>(null), peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null), studiosTotal = $state<number | null>(null)
   function filter() { if (app.page === 'tag' || (app.page === 'tags' && app.path[1])) { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/tags'; return } if (listed !== 'scenes' || app.page === 'scenes' || app.page === 'moments') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
   app.enter()
-  // Someone else on this tab has other moods.
+  // Someone else on this tab has other moods and profiles.
   let whose: number | null = null
-  $effect(() => { const id = app.me?.profile ?? null; untrack(() => { if (id === whose) return; if (whose != null) moods.clear(); whose = id; void moods.load() }) })
+  $effect(() => { const id = app.me?.profile ?? null; untrack(() => { if (id === whose) return; if (whose != null) { moods.clear(); profiles.clear() } whose = id; void moods.load(); if (id != null) profiles.load().catch(() => { /* the menu asks again */ }) }) })
   history.scrollRestoration = 'manual'
   $effect(() => { root.dataset.page = app.page === 'tags' && app.path[1] ? 'tidy' : app.page; root.classList.toggle('open', app.panel && (app.page === 'scenes' || app.page === 'moments' || listed !== 'scenes')) })
   // What a phone draws around the page, such as the bar with the time, gets the page's colour.

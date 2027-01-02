@@ -107,7 +107,8 @@ with someone else.
 1. Open **Settings**, then **Profiles**, and press **Make a profile**.
 2. Give it a name. Under **Only** and **Never**, choose what is in it, as for a mood. Leave both empty for everything.
 3. Keep **Start with your taste** on to bring your ratings, favourites and picks along.
-4. Press **Save**, and then **Switch** next to it. The device stays in that profile until you switch again in the same place.
+4. Press **Save**. Then press the button with the moon at the top, which now shows your profile, and choose the other one under
+   **Profile**. The device stays in that profile until you switch again in the same place.
 
 What is outside the limit is not there at all: not in lists, not in search and not by its address. Nothing on the screen says
 that something is left out, but everyone can see the names of your profiles in the list. There is no code to switch back yet.
@@ -115,7 +116,7 @@ that something is left out, but everyone can see the names of your profiles in t
 You should see the number of scenes change. Pages that look after the library, and your password and keys, are only in a profile
 without a limit that may make changes.
 
-On a TV, open **Settings** and press **Switch profile**. It shows once there are two.
+On a TV, press Left from **Home**, and then OK. The button shows once there are two. **Switch profile** in **Settings** does the same.
 
 **Undo:** switch to your own profile, press **Remove** next to the other one, and confirm. Its history and ratings go with it.
 

@@ -4044,7 +4044,7 @@ test('settings that moved open by their old address, and System has tabs', async
 test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
   await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
-  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(6)
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(7)
 })
 
 test('the menu says in how many scenes a plugin’s moments wait, counted when it opens', async ({ page }) => {
@@ -4946,11 +4946,15 @@ test('a profile is made, has only what is within its limit, and is left again', 
   await expect(page.getByLabel('Name of the profile')).toHaveValue(name); await expect(left).toHaveText(`Leaves ${n} scenes`)
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(row).toContainText(`${n} scenes · no editing`)
   // In it, the rest isn't there, and nothing says so.
-  await row.getByRole('button', { name: 'Switch to ' + name }).click(); await expect(total(page)).toHaveText(n)
+  // From the bar, where the button says which one it is. With a mood on, it says that.
+  const button = page.locator('#bar .moodb'), choices = page.locator('#moods'), who = choices.locator('.profs button')
+  await button.click(); await expect(who.filter({ hasText: first })).toHaveAttribute('aria-pressed', 'true'); await expect(choices).toBeInViewport({ ratio: 1 }); await expect(choices.getByRole('link', { name: 'Change profiles' })).toBeVisible(); await noSideScroll(page)
+  await who.filter({ hasText: name }).click(); await expect(total(page)).toHaveText(n); await expect(button).toHaveAccessibleName('Profile: ' + name); await expect(button.locator('use')).toHaveAttribute('href', '#i-mood-sofa')
+  await button.click(); await expect(who.filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true'); await expect(choices.getByRole('link', { name: 'Change profiles' })).toHaveCount(0); await page.keyboard.press('Escape')
   expect((await page.request.get('/api/v1/scenes/' + out)).status()).toBe(404)
   await page.goto('/#/settings/profiles'); await expect(row).toContainText('This device is in it'); await expect(row).not.toContainText('scenes'); await expect(page.getByRole('link', { name: 'Make a profile' })).toHaveCount(0); await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0)
   await page.goto('/#/settings/account'); await expect(page.getByRole('heading', { name: 'Signed-in devices' })).toBeVisible(); await expect(page.getByLabel('New password')).toHaveCount(0)
-  await page.goto('/#/settings/profiles'); await page.getByRole('button', { name: 'Switch to ' + first, exact: true }).click(); await expect(total(page)).toHaveText(everything)
+  await page.goto('/#/settings/profiles'); await page.getByRole('button', { name: 'Switch to ' + first, exact: true }).click(); await expect(total(page)).toHaveText(everything); await expect(button).toHaveAccessibleName('Profile: ' + first)
   // Changed and removed from one's own.
   await page.goto('/#/settings/profiles'); await row.getByRole('link', { name: 'Change ' + name }).click(); await page.getByRole('button', { name: 'Remove ' + never.name }).click(); await page.getByRole('switch', { name: 'Allow changes' }).click(); await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row).toContainText('Everything you see'); await expect(row).not.toContainText('no editing')
