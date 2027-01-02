@@ -259,6 +259,14 @@ async fn a_new_library_from_its_folder() {
     finish().await;
     assert!(image::load_from_memory(&me.ask("GET", "/moments/70/picture", None).await.body).is_ok());
     assert_eq!(me.ask("GET", "/moments/70/clip", None).await.status, 200);
+    // A preview by itself is news as well: a list that is open shows it without being opened again.
+    let hash: String = t.a.db.read(|c| Ok(c.query_row("SELECT p.value FROM scenes s JOIN fingerprints p ON p.file_id=s.file_id AND p.type='oshash' WHERE s.id=?1", [walk], |r| r.get(0))?)).unwrap();
+    fs::remove_file(work::made_file(&t.a, "previews", &hash, "mp4")).unwrap();
+    let mut events = t.a.work.events.subscribe();
+    assert_eq!(post("/scenes/make-pictures", json!({})).await.json()["scenes"], 1);
+    finish().await;
+    assert_eq!(me.ask("GET", &format!("/scenes/{walk}/preview"), None).await.status, 200);
+    assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, work::Event::Library(_))));
     let jobs = me.ask("GET", "/jobs", None).await.json();
     assert!(jobs["recent"].as_array().unwrap().iter().flat_map(|j| j["parts"].as_array().unwrap()).any(|p| p["name"] == "moments" && p["note"] == "1 of 1"), "{jobs}");
 
