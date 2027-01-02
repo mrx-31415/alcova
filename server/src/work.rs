@@ -505,7 +505,8 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
         Made::Phash(v) => { a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) })?; step(a, j.id, "fingerprint", took(), None); a.library_changed(&[]) }
         Made::Cover => { save_cover(a, j.item, &new_cover)?; step(a, j.id, "cover", took(), None); a.library_changed(&[j.item]) }
         Made::Sprites => { step(a, j.id, "timeline", took(), None); Ok(()) }
-        Made::Preview => { step(a, j.id, "preview", took(), None); Ok(()) }
+        // Cards say whether they have one, so lists that are open are read again.
+        Made::Preview => { step(a, j.id, "preview", took(), None); a.library_changed(&[]) }
         Made::Moment(_) => {
             made += 1;
             if let Some(p) = a.work.now.lock().unwrap().get_mut(&j.id).and_then(|n| n.pictures.as_mut()) { p.moments_made = made; }
