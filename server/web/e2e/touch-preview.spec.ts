@@ -215,3 +215,13 @@ test('a preview made after the page was read plays too', async ({ page }) => {
   await page.goto('/#/scenes'); const cover = page.locator('.card a.cover').first(); await expect(cover).toBeVisible(); await expect(page.locator('.can-preview')).toHaveCount(0)
   await cover.focus(); await page.keyboard.down(' '); await asked; await page.keyboard.up(' '); await expect(page.locator('.card video')).toHaveCount(0)
 })
+
+test('the cover stays until the preview moves', async ({ page, browserName }) => {
+  let go = () => {}; const asked = new Promise<void>(r => (go = r))
+  await page.route('**/preview', async r => { await asked; await r.continue().catch(() => {}) })
+  await open(page, '/#/scenes'); const cover = page.locator('.card a.can-preview').first(), video = page.locator('.card video')
+  await press(cover); await expect(video).toHaveCount(1); await expect(video).toHaveCSS('opacity', '0')
+  // The Linux WebKit bundle can reject the fixture MP4.
+  if (browserName !== 'webkit') { go(); await expect(video).toHaveCSS('opacity', '1') }
+  go(); await release(cover); await expect(video).toHaveCount(0)
+})
