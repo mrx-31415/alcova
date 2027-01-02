@@ -10,11 +10,11 @@
   import Photo from './Photo.svelte'
   /** A press says one liked this, just now. In a scene it remembers where the video is, and asks who it was for without stopping it. */
   let { scene, performer, cast = [], view = null, length = 0, total = $bindable(), saved = $bindable(0) }: { scene?: number; performer?: number; cast?: Schemas['Cast'][]; view?: Player | null; length?: number; total: number; /** Goes up with each change that arrived */ saved?: number } = $props()
-  type One = { key: string; seconds: number | null; id?: number; sent: Promise<number> }
+  type One = { key: string; seconds: number | null; id?: number; performer?: number | null; sent: Promise<number> }
   let before = $state.raw<Schemas['Spark'][]>([]), mine = $state.raw<One[]>([]), last = $state.raw<One[]>([]), chosen = $state<number | null>(null), row = $state<HTMLElement>(), inside = $state<HTMLButtonElement>()
   const all = $derived([...before.filter(b => !mine.some(m => m.id === b.id)), ...mine])
   $effect(() => { if (scene) api.get<Schemas['Spark'][]>('/me/sparks?scene=' + scene).then(l => (before = l), () => {}) })
-  $effect(() => { view?.sparks(spots(all, length)) })
+  $effect(() => { view?.sparks(spots(all, length), cast) })
   $effect(() => { view?.key('o', () => give()) })
 
   let timer: ReturnType<typeof setTimeout>
@@ -52,11 +52,11 @@
     })
   }
   function whose(id: number) {
-    const of = last, was = chosen, now = was === id ? null : id
-    chosen = now; close(now == null ? 6000 : 1500)
+    const of = last, was = chosen, now = was === id ? null : id, says = (p: number | null) => { for (const o of of) o.performer = p; mine = [...mine] }
+    chosen = now; says(now); close(now == null ? 6000 : 1500)
     void after(async () => {
       const ids = (await Promise.allSettled(of.map(o => o.sent))).flatMap(r => (r.status === 'fulfilled' ? [r.value] : []))
-      try { if (ids.length) { await api.put('/me/sparks/whose', { sparks: ids, performer: now }); saved++ } } catch (e) { if (last === of) chosen = was; saving.say(`Who it was for couldn’t be saved. ${why(e)}`) }
+      try { if (ids.length) { await api.put('/me/sparks/whose', { sparks: ids, performer: now }); saved++ } } catch (e) { says(was); if (last === of) chosen = was; saving.say(`Who it was for couldn’t be saved. ${why(e)}`) }
     })
   }
   const move = (e: HTMLElement, into: HTMLElement) => { into.append(e); return { destroy() { e.remove() } } }
