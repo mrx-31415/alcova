@@ -17,6 +17,7 @@
   import Improve from './Improve.svelte'
   import { bothOf, type Pair } from './lib/better'
   import SceneCard from './SceneCard.svelte'
+  import SparkPlaces from './SparkPlaces.svelte'
   import Sparks from './Sparks.svelte'
   import TableHead from './TableHead.svelte'
   /** One performer: who they are, and their scenes. */
@@ -100,6 +101,7 @@
     </div>
   </div>
   <Custom kind="performer" id={p.id} />
+  {#if p.my.sparks}<SparkPlaces performer={p.id} />{/if}
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span><button class="do" onclick={() => app.only({ kind: 'performers', id: p!.id, name: p!.name })}>Filter scenes</button></div>
   <div class="grid" {@attach steady}>{#if device.cards === 'table'}<TableHead />{/if}{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
